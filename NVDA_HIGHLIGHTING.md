@@ -98,6 +98,32 @@ NVDA's magnifier is relatively new (introduced ~2026.1) and has documented rough
 - **No smooth edges** for text/images (#20774), and **no reporting of Windows Magnifier actions** (#15243).
 - Detection/conflict and feature gaps mean many low-vision users still rely on Windows Magnifier (or ZoomIt) for reliability and smoothness.
 
+## 4. Possible solutions / approaches for an add-on (replace or enhance the magnifier)
+
+If you want to build an add-on that fixes or enhances magnification, these are the main approaches:
+
+### A. Enhance integration with Windows Magnifier (winMag-style)
+- Keep using Windows Magnifier (mature, smooth, reliable) and make NVDA report/track its actions better.
+- Add tracking helpers, conflict handling, and extra shortcuts (as `CyrilleB79/winMag` does).
+- Pros: low risk, smooth rendering, maintained by OS. Cons: cannot fix OS limitations; depends on Windows version.
+
+### B. Reimplement/patch NVDA's built-in magnifier
+- Provide a hardened copy of NVDA's `_magnifier` (exception handling, separate caret tracking, smoother updates, conflict detection via `MagUIClass`).
+- Pros: stays in NVDA architecture; fixes known crashes/flicker. Cons: fragile across NVDA versions; still limited by Windows Magnification API.
+
+### C. Fully custom magnifier (screen capture + rendering)
+- Capture the screen (Desktop Duplication API / DXGI) and render a magnified view in a topmost window with bilinear/bicubic interpolation and custom tracking.
+- Pros: smooth animation, independent of Windows Magnification API, can add reading-text highlighting, color filters, multi-monitor support. Cons: high complexity, GPU/CPU load, input-transform mapping, UIAccess for topmost-above-everything, potential flicker/seizure risk.
+
+### D. Hybrid
+- Use Windows Magnification API for base magnification (reliability) plus a custom overlay for smooth animation/highlights.
+
+### Recommendations
+- For reliability and low maintenance: Approach A (enhance Windows Magnifier integration).
+- For fixing NVDA built-in magnifier bugs: Approach B (hardened reimplementation), contributing fixes upstream where possible.
+- For advanced visual features (smooth zoom, reading highlight): Approach C, but start small and profile performance.
+- Always handle exceptions in tracking (avoid crashes/flicker), measure delays, and consider UIAccess, multi-monitor, and secure-desktop scenarios.
+
 ## 3. Other built-in visual aids
 
 - **Screen Curtain** (`NVDA+control+escape`): blacks out the screen (privacy).
