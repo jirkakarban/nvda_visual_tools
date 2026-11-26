@@ -70,6 +70,23 @@ NVDA includes a full-screen magnifier (Settings → Magnifier, `NVDA+shift+w`) t
 - Mouse and touch input may be inaccurate while the NVDA magnifier is enabled.
 - Incompatible/overlapping concerns with Windows Magnifier inverted colours + Screen Curtain.
 
+## 2b. Known problems / limitations of NVDA's built-in magnifier (why some users still use Windows Magnifier)
+
+NVDA's magnifier is relatively new (introduced ~2026.1) and has documented rough edges. Reported issues include:
+
+- **Conflict with Windows Magnifier at 100% zoom**: NVDA detects another magnifier only when its first full-screen transform call fails; at 100% Windows Magnifier does not hold the transform, so NVDA starts and the two compete (issue #21152; fix PR #21153 in progress).
+- **Tracking freezes**: focus-manager errors (e.g. UIA `COMError`/`Could not clone range`) can stop position updates until the magnifier is toggled off/on (#20488).
+- **Flicker / crash & self-reactivation**: on virtual-buffer errors the magnifier can crash and re-activate several times (seizure risk), sometimes ending disabled (#20860); exception-filtering fix (#20992) in progress.
+- **Caret tracking**: focus and caret are treated as one target; caret at end-of-line (e.g. VS Code) may not be followed, jumping to a different position (#20821); separate caret tracking requested (#20360).
+- **Mouse/touch input inaccuracy in portable or temporary copies** of NVDA (#21156, documented under portable restrictions).
+- **Non-smooth updates**: view jumps instantly instead of animating like Windows Magnifier (#20060).
+- **Screen overview**: cannot be ended early; can get stuck if reading the focus fails (#21148, #21111).
+- **Browseable messages**: browse-mode cursor not highlighted or followed by the magnifier (#20410).
+- **Alt-key pan commands close open menus** (#20951).
+- **Fixed zoom increment** (0.5× steps) with no user-configurable step (#19492).
+- **No smooth edges** for text/images (#20774), and **no reporting of Windows Magnifier actions** (#15243).
+- Detection/conflict and feature gaps mean many low-vision users still rely on Windows Magnifier (or ZoomIt) for reliability and smoothness.
+
 ## 3. Other built-in visual aids
 
 - **Screen Curtain** (`NVDA+control+escape`): blacks out the screen (privacy).
