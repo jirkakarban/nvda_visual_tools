@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.nvda-addon
+.vscode/
+.idea/
+*.zip
+build/
+dist/
