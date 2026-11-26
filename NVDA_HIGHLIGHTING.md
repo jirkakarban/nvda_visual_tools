@@ -70,6 +70,17 @@ NVDA includes a full-screen magnifier (Settings → Magnifier, `NVDA+shift+w`) t
 - Mouse and touch input may be inaccurate while the NVDA magnifier is enabled.
 - Incompatible/overlapping concerns with Windows Magnifier inverted colours + Screen Curtain.
 
+## 2a. How NVDA's magnifier works (implementation)
+
+NVDA's magnifier is a **wrapper around the Windows Magnification API**, not a custom renderer. It does not draw or rasterise screen content itself; the OS compositor performs the actual magnification.
+
+- Full-screen magnification uses `MagInitialize` / `MagSetFullscreenTransform` (zoom + origin) and `MagSetFullscreenColorEffect` (color filters) from `Magnification.dll`.
+- NVDA computes the target coordinates (from focus/caret/review/navigator/mouse) and calls these APIs; the OS magnifies the screen accordingly.
+- `MagSetInputTransform` is used (when UIAccess is available) to map mouse/pointer input back to the unmagnified coordinate space, so clicks land correctly.
+- Color filters (normal/grayscale/inverted) are applied via `MagSetFullscreenColorEffect` with filter matrices.
+- NVDA adds tracking logic (focus manager, mouse hook), panning, zoom steps, screen overview ("spotlight") animation, and recovery/retry logic on top of the API.
+- Because it depends on the Windows Magnification API, it conflicts with other magnifiers (e.g. Windows Magnifier) that also hold the full-screen transform, and inherits API limitations (e.g. detection only when a transform call fails).
+
 ## 2b. Known problems / limitations of NVDA's built-in magnifier (why some users still use Windows Magnifier)
 
 NVDA's magnifier is relatively new (introduced ~2026.1) and has documented rough edges. Reported issues include:
