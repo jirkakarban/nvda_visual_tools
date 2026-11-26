@@ -23,18 +23,52 @@ Source: `source/visionEnhancementProviders/NVDAHighlighter.py` (contexts `FOCUS`
 
 **Not highlighted by the built-in Visual Highlight:** physical caret position, mouse pointer, foreground window, review cursor as a separate target (it reuses the navigator highlight), and text currently being spoken/read.
 
-## 2. Built-in: Magnifier
+## 2. Built-in: Magnifier (detailed)
 
-NVDA's full-screen magnifier can track and follow several positions (Settings → Magnifier, or `NVDA+shift+w`):
+NVDA includes a full-screen magnifier (Settings → Magnifier, `NVDA+shift+w`) that enlarges the whole screen while following tracked targets. It does not draw persistent highlight rectangles; it zooms/pan the view around the tracked target.
 
-- Mouse pointer
-- System focus
-- Review cursor
-- Navigator object
+### Commands
 
-Tracking modes: Center (keep tracked element centred) and Relative (keep relative screen position). Zoom 1.0–50.0x, colour filters, panning step size.
+| Action | Key | Notes |
+|---|---|---|
+| Toggle magnifier | `NVDA+shift+w` | Starts/stops; state persists across sessions |
+| Increase zoom (starts magnifier if off) | `NVDA+shift+equals` | |
+| Decrease zoom | `NVDA+shift+minus` | |
+| Cycle color filters | `NVDA+shift+i` | Normal / Grayscale / Inverted |
+| Cycle tracking mode | (unassigned) | Assign via Input Gestures dialog |
+| Show entire screen overview | `NVDA+shift+l` | Zooms out to 1.0x, monitors mouse, auto zooms back after ~2s stillness |
+| Pan left/right/up/down | `NVDA+alt+arrows` | By configured panning step size |
+| Pan to edge | `NVDA+shift+alt+arrows` | Jumps to screen edge |
+| Move mouse to view | (unassigned) | Moves mouse to centre of magnified view |
 
-Note: The magnifier follows positions but does not draw persistent highlight rectangles; it zooms the screen around the tracked target.
+### Zoom levels
+- Range 1.0 (100%, no magnification) to 50.0 (5000% max). Default 200%.
+- Adjustable on the fly with zoom in/out commands.
+
+### Color filters
+- Normal (default), Grayscale (reduce eye strain / improve contrast), Inverted (light text on dark / photophobia).
+
+### Tracking targets (each independently toggleable, all enabled by default)
+- Follow mouse
+- Follow system focus
+- Follow review cursor
+- Follow navigator object
+
+### Tracking modes
+- **Center**: magnified area centred on tracked position; clamps to screen edge.
+- **Relative**: magnified area keeps the tracked element's relative position on screen.
+
+### Panning
+- Manual pan commands move the magnified view independent of tracking mode.
+- Panning step size 1–100% (default 10%) of the visible magnified window; auto-adjusts with zoom level.
+
+### Screen overview
+- Temporarily shows the whole screen (zoom 1.0x), useful for presentations/context; auto returns to prior zoom after ~2s of mouse stillness; moving the mouse extends the overview.
+
+### Limitations / notes
+- Magnifier follows positions but draws no highlight rectangles (use Visual Highlight for rectangles).
+- Mouse and touch input may be inaccurate while the NVDA magnifier is enabled.
+- Incompatible/overlapping concerns with Windows Magnifier inverted colours + Screen Curtain.
 
 ## 3. Other built-in visual aids
 
