@@ -158,6 +158,16 @@ Separate from screen highlighting, NVDA reports text that is marked/highlighted 
 - `highlight-color` is a format field attribute; announced as “highlight”/“hlght”.
 - Search highlights announced (e.g. Start menu).
 
+## IP / patent considerations (avoiding patented technology)
+
+When building a magnifier add-on, prefer approaches that rely on **public, documented OS APIs and standard algorithms** rather than reverse-engineering or copying proprietary implementations from commercial magnifiers (e.g. ZoomText, JAWS MAGic, SuperNova).
+
+- **Safe to use**: Windows Magnification API (`Magnification.dll`), standard interpolation (nearest-neighbour, bilinear, bicubic), GDI/Direct2D/DirectX rendering of your own overlays, standard tracking of focus/caret/mouse, color matrices, and OS-provided color filters.
+- **Avoid**: decompiling or copying code/behaviour from proprietary magnifiers; reusing patented features such as vendor-specific "smart invert", proprietary font smoothing/enhancement, patented tracking heuristics, or trademarked UI. Implement equivalent functionality independently using documented techniques.
+- **Prefer OS-provided functionality** where possible (Windows Magnifier, Windows color filters) and wrap/enhance it rather than reimplementing patented rendering.
+- **Document provenance**: note that the add-on uses only public Windows APIs and original code; keep a clean-room implementation; consult legal counsel if unsure about a specific technique.
+- **Licensing**: choose an open-source license compatible with NVDA (GPL-2.0-or-later is typical); ensure any third-party libraries (e.g. WinMagnification) have compatible licenses (MIT is compatible).
+
 ## Implications for an add-on project (e.g. nvda_visual_tools)
 
 - To highlight focus/navigator/browse-mode cursor, use or extend the built-in Vision Highlighter (no custom drawing needed).
