@@ -158,6 +158,22 @@ Separate from screen highlighting, NVDA reports text that is marked/highlighted 
 - `highlight-color` is a format field attribute; announced as “highlight”/“hlght”.
 - Search highlights announced (e.g. Start menu).
 
+## Enhanced per-object highlighting (feasibility)
+
+Yes — an add-on can implement enhanced highlighting of individual objects with per-type styling (border color/width/style and optional background color). Feasible approach:
+
+- **Provider type**: Create a custom `VisionEnhancementProvider` (like `NVDAHighlighter`) that subscribes to `post_focusChange`, `post_reviewMove`, `post_browseModeMove`, etc.
+- **Object classification**: In each handler, inspect the target NVDAObject (e.g. `obj.role`, `obj.controlTypes`, window class) and map it to a configured style profile.
+- **Drawing**: Reuse the layered highlight-window pattern (topmost, transparent). Draw outlines with GDI+ pens (color/width/dash). For background fills, use GDI+ brushes; **semi-transparent fills require per-pixel alpha** (via `UpdateLayeredWindow` with an alpha bitmap) because the built-in window uses `SetLayeredWindowAttributes` (color-key + uniform alpha), which does not support per-pixel alpha blending. Solid fills would obscure underlying content.
+- **Settings**: Store per-type profiles (e.g. in `config.conf` or a JSON file) and expose a settings panel (custom `SettingsPanel` or auto-generated from `DriverSetting`s). Dynamic/arbitrary types need a custom editor.
+- **Scope**: Typically highlight only the current focus/navigator/browse-mode object (as the built-in does) but style it by type. Highlighting *all* objects on screen is possible but expensive and usually unnecessary.
+- **Caveats**: Handle overlapping highlights, dirty-rect repaint, multi-monitor, and avoid conflicts with the built-in Visual Highlight (disable one or coordinate).
+
+### Practical recommendation
+- Start with **per-focus-type outline styles** (straightforward, matches built-in architecture).
+- Add **optional background fill** only after implementing per-pixel alpha rendering (or accept solid fills with a toggle).
+- Provide a settings UI for defining profiles by object type (role/control type).
+
 ## IP / patent considerations (avoiding patented technology)
 
 When building a magnifier add-on, prefer approaches that rely on **public, documented OS APIs and standard algorithms** rather than reverse-engineering or copying proprietary implementations from commercial magnifiers (e.g. ZoomText, JAWS MAGic, SuperNova).
