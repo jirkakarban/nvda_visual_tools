@@ -5,10 +5,16 @@ Empty starter project for an NVDA screen reader add-on.
 ## Layout
 
 - `manifest.ini` - add-on metadata (required).
-- `globalPlugins/` - global plugins (add `.py` modules here).
-- `appModules/` - app modules (add `.py` modules here).
+- `globalPlugins/` - global plugins (`nvdaVisualTools/` package for the plugin and magnifier).
+- `visionEnhancementProviders/` - the custom highlighter provider.
+- `installTasks.py` - restores built-in features on uninstall.
+- `appModules/` - app modules (not used yet).
 - `locale/` - translations (optional).
 - `readme.html` - user documentation.
+- `DESIGN.md` - design document (v0.3) and implementation guardrails.
+- `NVDA_HIGHLIGHTING.md` - research notes on NVDA highlighting and magnification.
+- `M0_REPORT.md` - compatibility-spike report template.
+- `UPSTREAM.md` - upstream provenance and private-import tracking (decision D1).
 
 ## Prerequisites (installed)
 
@@ -18,10 +24,12 @@ Empty starter project for an NVDA screen reader add-on.
 ## Build
 
 ```powershell
-python -m zipfile -c nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins appModules locale readme.html
+python -m zipfile -c nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins visionEnhancementProviders installTasks.py locale readme.html
 ```
 
-Or with 7-Zip (UTF-8 names): `7z a -tzip -mcu=on nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins appModules locale readme.html`
+Or with 7-Zip (UTF-8 names): `7z a -tzip -mcu=on nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins visionEnhancementProviders installTasks.py locale readme.html`
+
+Do not include `DESIGN.md`, `NVDA_HIGHLIGHTING.md`, or `M0_REPORT.md` in the add-on bundle.
 
 ## Test
 
