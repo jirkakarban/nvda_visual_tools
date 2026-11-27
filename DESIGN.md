@@ -1,170 +1,653 @@
-# NVDA Visual Tools — Design Document (draft)
+# NVDA Visual Tools — Design Document (v0.2, post-review)
 
-> Status: design review before implementation. No code changes yet.
+> Status: design reviewed; **implementation blocked pending approval**.
+> Review basis: NVDA 2026.3.1 installed build plus `nvaccess/nvda` sources (master, November 2026).
+> This revision corrects blocking issues found in v0.1. Review findings are in §14.
+
+## 0. Review verdict
+
+The overall direction is sound: use the **Windows Magnification API** for magnification and a
+**custom `VisionEnhancementProvider`** for per-type outlines. However, v0.1 contained several
+technical assumptions that would fail during implementation:
+
+1. The proposed add-on package layout is not importable by NVDA, and a top-level `_magnifier`
+   package would not shadow NVDA's `_magnifier` — it would simply not load.
+2. The built-in magnifier's configuration path was wrong, startup ordering was not considered,
+   and the design could leave the built-in magnifier permanently disabled after uninstall.
+3. Gesture takeover was not addressed, so `NVDA+shift+w` and `NVDA+shift+=` would still control
+   the built-in magnifier.
+4. "Reimplement from scratch" would duplicate fixes that already exist upstream and would depend
+   on private NVDA modules; the fork/upstream strategy needs an explicit decision.
+5. The highlighter's "object type" model, overlap rules, DPI handling, math/browse-mode context,
+   and settings storage were underspecified.
+
+The revised design below fixes these points and adds a compatibility spike (M0) before feature work.
 
 ## 1. Goals
 
-1. **Reimplement and fix NVDA's built-in magnifier** as an add-on:
-   - Reliable tracking (focus, caret, review cursor, navigator, mouse) with graceful degradation.
-   - Conflict detection with other magnifiers (including Windows Magnifier at 100% zoom).
-   - No flicker/crash loops; exception isolation in tracking.
-   - Smoother updates where feasible (within Windows Magnification API limits).
-   - Better multi-monitor and secure-desktop handling.
-2. **Enhanced highlighting** of the current object with **per-type styling**:
-   - Border color, width, and style (dash) per object type.
-   - No background fill for now.
-3. **Mutual exclusivity**: when an add-on feature is enabled, the corresponding built-in NVDA feature (magnifier / Visual Highlight) is disabled; restored when disabled.
+1. **Replace NVDA's built-in magnifier** with an add-on magnifier that:
+   - uses the Windows Magnification API (no proprietary renderer);
+   - keeps all full-screen commands working (zoom, filters, panning, overview, follow modes);
+   - fixes or mitigates the issues that matter most to low-vision users:
+     conflict detection, tracking freezes, flicker/recovery loops, caret tracking, configurable
+     zoom step, and early exit from screen overview;
+   - degrades gracefully when the OS API cannot do something (smooth edges, UIAccess input remap).
+2. **Enhanced per-type highlighting** of the currently highlighted object(s):
+   - border color, width, dash style, and margin per object type;
+   - outline only (no background fill in v1);
+   - contexts: system focus, navigator object, browse-mode cursor (including OCR/math).
+3. **Mutual exclusivity** with the built-in features:
+   - when the add-on magnifier is active, NVDA's magnifier is stopped and suppressed;
+   - when the add-on highlighter is active, NVDA's Visual Highlight provider is stopped and suppressed;
+   - suppression is **session-scoped** and never leaves a built-in feature disabled on disk.
 
-## 2. Non-goals (initial scope)
+## 2. Scope and non-goals
 
-- No custom screen-capture/rendering pipeline (approach C) initially; rely on Windows Magnification API.
-- No background fills (outlines only).
-- No smooth-edge font enhancement or other patented rendering.
-- No multi-monitor advanced beyond best-effort.
+### In scope (v1)
 
-## 3. Architecture
+- Full-screen magnifier with feature parity for the built-in full-screen view:
+  zoom 1.0–50.0, color filters, follow mouse/focus/review/navigator, center/relative tracking,
+  manual panning, screen overview, configurable zoom step.
+- Per-type outlines for focus/navigator/browse-mode, with a settings panel.
+- Session-scoped suppression of the built-in magnifier and Visual Highlight.
+- Gesture routing so the built-in magnifier cannot be started accidentally while the add-on
+  magnifier is active.
+- Diagnostics: status, last error, "restore built-in features" action.
 
-```
-nvdaVisualTools (addon)
-├── globalPlugins/nvdaVisualTools.py        # lifecycle, conflict toggles, gestures
-├── _magnifier/                             # magnifier reimplementation (hardened)
-│   ├── magnifier.py                        # base tracking + timer
-│   ├── fullscreenMagnifier.py              # Windows Mag API wrapper
-│   ├── config.py
-│   ├── commands.py
-│   └── utils/ (focusManager, filterHandler, spotlightManager, errorHandling)
-├── visionEnhancementProviders/
-│   └── enhancedHighlighter.py              # per-type outline highlighter
-├── settings/ (panels)
-└── manifest.ini
-```
+### Out of scope (v1)
 
-- Magnifier: reuse NVDA's proven structure but harden (exception handling, conflict detection, caret separation).
-- Highlighter: custom `VisionEnhancementProvider` with per-type profiles.
+- Fixed, docked, and lens magnifier views (the built-in has all four; see §12 decision D2).
+- Background fills (outlines only). The renderer is designed so fills can be added later.
+- Custom screen capture / DXGI rendering, smooth-edge font enhancement, or proprietary effects.
+- Highlighting every object on screen; only the current context objects are outlined.
+- Highlighting the physical caret, mouse pointer, or foreground object as separate contexts.
+- Multi-monitor magnification beyond best-effort primary-display support.
+- Reporting Windows Magnifier actions (that is the separate `winMag` add-on's job).
 
-## 4. Magnifier design
+## 3. Verified NVDA facts (review evidence)
 
-### 4.1 Backend
-- Use **Windows Magnification API** (`Magnification.dll`) via ctypes/winBindings (same as NVDA): `MagInitialize`, `MagSetFullscreenTransform`, `MagSetFullscreenColorEffect`, `MagSetInputTransform`, `MagUninitialize`.
-- Conflict detection: check for `MagUIClass` window (Windows Magnifier) before starting; probe transform as fallback. Refuse to start with the existing message if another magnifier is running.
+These were verified against the installed build and current NVDA sources; they drive the design.
 
-### 4.2 Tracking targets (independently toggleable)
-- System focus, text caret, review cursor, navigator object, mouse.
-- Treat caret separately from focus (fix #20360): attempt caret only when the focused control is editable; fall back to focus rectangle without spamming logs.
-
-### 4.3 Tracking robustness
-- Wrap each tracking update in try/except; on failure, keep last known position; log at debug; after >1s of continuous failure, announce "Magnifier tracking unavailable" once (per #21111).
-- Never crash the magnifier loop; never auto-restart in a loop (avoid flicker/seizure risk, per #20860).
-
-### 4.4 Update strategy
-- Timer-driven updates with a configurable interval.
-- Exception isolation: a failing source falls back to last position inside the focus manager.
-- Smoothness: where feasible, interpolate between positions (optional, low priority; keep immediate updates as default to avoid lag).
-
-### 4.5 Features
-- Zoom 1.0–50.0 with configurable step (default 0.5, allow 0.1/0.25/0.5/1.0).
-- Color filters: normal / grayscale / inverted (via `MagSetFullscreenColorEffect`).
-- Tracking modes: center / relative (per target).
-- Panning: manual pan commands with configurable step %.
-- Screen overview (spotlight): zoom out to 1.0, monitor mouse, auto zoom back after idle; allow early termination on second invocation.
-- Secure desktop: pause updates when secure desktop active; reinitialize on return.
-- Multi-monitor: best-effort (primary display initially).
-
-### 4.6 Input transform
-- Use `MagSetInputTransform` when UIAccess is available; otherwise disable input remapping and document the limitation.
-
-### 4.7 Recovery
-- Capped recovery attempts (max 1) to avoid flicker; on failure, stop magnifier and announce "Magnifier stopped due to an error."
-
-## 5. Enhanced highlighter design
-
-### 5.1 Provider
-- Custom `VisionEnhancementProvider` subscribing to focus/navigator/browse-mode events.
-- Draws outline rectangles for the current object, styled by object type.
-
-### 5.2 Object classification
-- Map NVDAObject to a profile key using `role` / control type / window class (e.g. "button", "edit", "link", "list", "default").
-- Allow user-defined profiles keyed by type.
-
-### 5.3 Style profiles (per type)
-- Border color (RGB), width (px), style (solid/dash/dot/dash-dot).
-- No background fill (out of scope).
-
-### 5.4 Rendering
-- Layered topmost highlight window (outline only).
-- Dirty-rect repaint: invalidate previous + current rectangles.
-- Handle focus+navigator overlap (merge styles) as built-in does.
-
-### 5.5 Settings
-- Enable/disable per profile; default profile for unclassified objects.
-- Color/width/style editors in a settings panel.
-
-## 6. Mutual exclusivity with built-in features
-
-- On enabling magnifier: disable NVDA's built-in magnifier (`config.conf["vision"]["..."]` or via `Magnifier.enableInConfig(False)` if available; otherwise set config and restart prompt). Show a notification.
-- On enabling highlighter: disable built-in Visual Highlight provider.
-- On disabling either: optionally re-enable the built-in (ask or default to previous state).
-- Store previous state to restore correctly.
-- Prevent both running simultaneously to avoid conflicts (Windows Magnification API / overlay conflicts).
-
-## 7. Settings schema
-
-### Magnifier
-- enabled (bool)
-- zoomLevel, zoomStep
-- colorFilter (normal/grayscale/inverted)
-- followMouse, followFocus, followCaret, followReview, followNavigator (bool)
-- trackingMode (center/relative) per target or global
-- panStepPercent
-- updateIntervalMs
-- announceTrackingFailure (bool)
-
-### Highlighter
-- enabled (bool)
-- profiles: list of {type, color, width, style, enabled}
-- defaultProfile
-
-## 8. NVDA integration
-
-- `manifest.ini` with minimumNVDAVersion/lastTestedNVDAVersion.
-- Global plugin: lifecycle, input gestures, settings registration, conflict toggles.
-- Settings panels under NVDA Settings → Vision (or a dedicated category).
-- Use `addonHandler.initTranslation()` for i18n.
-- Logging via `logHandler`.
-
-## 9. Risks & mitigations
-
-| Risk | Mitigation |
+| Fact | Evidence |
 |---|---|
-| Fragile across NVDA versions | Target stable API; test on each NVDA release; keep code modular |
-| Windows Mag API conflicts | Detect other magnifiers before start; refuse with message |
-| Crashes/flicker | Exception isolation; capped recovery; no auto-restart loops |
-| Performance (tracking) | Throttle updates; measure; fallback on failure |
-| UIAccess requirements | Graceful degradation for input transform |
-| Patent/IP | Use only public OS APIs and standard algorithms; clean-room code |
+| Add-ons may extend only `appModules`, `brailleDisplayDrivers`, `globalPlugins`, `synthDrivers`, `visionEnhancementProviders`. | `source/addonHandler/packaging.py`, `initializeModulePackagePaths()` |
+| A global plugin may be a package: `globalPlugins/<name>/__init__.py` defining `GlobalPlugin`. | `source/globalPluginHandler.py`, `listPlugins()` |
+| Vision providers are discovered from `visionEnhancementProviders` and must expose a `VisionEnhancementProvider` class with a unique settings ID. | `source/vision/visionHandler.py`, `_getProvidersFromFileSystem()` |
+| The vision handler singleton is `vision.handler`; provider list is populated in a queued `postGuiInit`, so `getProviderInfo()` may raise `LookupError` during plugin init. | `source/vision/__init__.py`, `source/vision/visionHandler.py` |
+| The built-in highlighter provider ID is `NVDAHighlighter`; `terminateProvider()` disables it in config, `initializeProvider()` re-enables it. | `source/visionEnhancementProviders/NVDAHighlighter.py`, `source/vision/visionHandler.py` |
+| The built-in magnifier config is top-level `config.conf["magnifier"]` (`enabled`, `zoom`, `filter`, follow flags, `magnifiedView`, `panStep`), not `config.conf["vision"]`. | `source/config/configSpec.py`, `source/_magnifier/config.py` |
+| Global plugins initialize before `_magnifier.initialize()` at NVDA startup. | `source/core.py` (plugin init ~line 923, magnifier init ~line 1067) |
+| Global-plugin scripts are searched before `globalCommands`, so an add-on can shadow built-in magnifier gestures. | `source/scriptHandler.py`, `_findScript()` |
+| The built-in magnifier has four views: fullscreen, fixed, docked, lens. | `source/_magnifier/__init__.py`, `createMagnifier()` |
+| Current master already has a 12 ms timer, capped recovery (`_MAX_RECOVERY_ATTEMPTS = 1`), secure-desktop pause, screen-curtain handling, and a caret end-of-line fallback. | `source/_magnifier/magnifier.py`, `fullscreenMagnifier.py`, `utils/focusManager.py` |
+| `MagSetInputTransform` requires UIAccess; the installed NVDA has it, portable copies may not. | `source/_magnifier/fullscreenMagnifier.py`, `systemUtils.hasUiAccess()` |
+| A `MagUIClass` check is **not** in current master; issue #21152 / PR #21153 are still relevant. | source search, issue tracker |
+| The built-in highlighter uses a topmost layered window with `SetLayeredWindowAttributes` color-key transparency and GDI+ pens; `HighlightStyle` includes a margin. | `source/visionEnhancementProviders/NVDAHighlighter.py` |
+| Provider settings live under `config.conf["vision"][providerId]` and are profile-aware. | `source/config/configSpec.py`, `source/vision/providerBase.py` |
+| `config.pre_configSave`, `post_configSave`, `pre/post_configProfileSwitch`, and `post_configReset` are available. | `source/config/__init__.py` |
 
-## 10. IP / patent notes
+## 4. Architecture
 
-- Use only public Windows Magnification API and standard algorithms.
-- No reverse engineering of proprietary magnifiers.
-- Clean-room implementation; document provenance.
-- License: GPL-2.0-or-later (NVDA-compatible).
+```text
+nvdaVisualTools (add-on)
+├── manifest.ini
+├── globalPlugins/
+│   └── nvdaVisualTools/
+│       ├── __init__.py              # GlobalPlugin: lifecycle, gesture routing
+│       ├── coordinator.py           # session-scoped exclusivity state machine
+│       ├── magnifier/
+│       │   ├── __init__.py
+│       │   ├── base.py              # ported/hardened Magnifier
+│       │   ├── fullscreen.py        # Windows Magnification API wrapper
+│       │   ├── focusManager.py      # ported tracking logic + caret fixes
+│       │   ├── filterHandler.py
+│       │   ├── spotlight.py
+│       │   ├── errorHandling.py
+│       │   └── config.py            # add-on magnifier settings
+│       ├── highlightWindow.py       # shared layered window + GDI+ renderer
+│       ├── objectTypes.py           # role/rule matching and style lookup
+│       ├── settingsPanels.py
+│       └── shared.py                # constants/state only (no provider imports)
+├── visionEnhancementProviders/
+│   └── nvdaVisualToolsHighlighter.py  # provider; imports globalPlugins.nvdaVisualTools.shared
+├── installTasks.py                  # onUninstall: restore built-in features
+└── locale/
+```
 
-## 11. Milestones
+### Why this layout
 
-1. M1: Scaffold + magnifier core (tracking, zoom, filters) with conflict detection.
-2. M2: Hardening (exception isolation, tracking-failure announce, capped recovery).
-3. M3: Enhanced highlighter (per-type outlines + settings).
-4. M4: Mutual-exclusivity toggles + settings panels + gestures.
-5. M5: Testing, docs, packaging.
+- `globalPlugins/nvdaVisualTools/` is a package, so `globalPlugins.nvdaVisualTools.*` is importable
+  through NVDA's extended package path. A top-level `_magnifier/` at the add-on root is **not**
+  importable and must not be used.
+- Do not name any add-on package `_magnifier` or `vision`; those are NVDA private/package names and
+  create confusion even when they do not technically collide.
+- The vision provider module must live in `visionEnhancementProviders/`. It imports only
+  `globalPlugins.nvdaVisualTools.shared` (constants/state), never the plugin `__init__`, to avoid a
+  circular import.
+- The magnifier is owned by the global plugin, not by a vision provider. The highlighter is owned by
+  the vision framework, not by the global plugin.
+- Shared rendering code lives in `highlightWindow.py` so a future caret/mouse context can reuse it.
 
-## 12. Open questions
+Alternative (acceptable but less conventional): put the shared code in a top-level
+`nvdaVisualTools/` package and load it with `addonHandler.getCodeAddon().loadModule(...)`.
+The package-under-`globalPlugins` layout is preferred because it uses NVDA's documented extension point.
 
-- Should the magnifier default to replacing NVDA's built-in or be opt-in?
-- Should we contribute fixes upstream to NVDA instead of duplicating?
-- Multi-monitor support scope for v1?
-- Caret tracking: how to detect editable controls reliably?
+## 5. Magnifier design
+
+### 5.1 Backend
+
+Use the Windows Magnification API through NVDA's `winBindings.magnification`:
+
+- `MagInitialize` / `MagUninitialize`
+- `MagSetFullscreenTransform` (zoom + origin)
+- `MagSetFullscreenColorEffect` (filters)
+- `MagSetInputTransform` (only when UIAccess is available)
+
+The add-on does not render screen content. The OS compositor magnifies; the add-on computes
+coordinates and applies transforms. This keeps the implementation public-API-only and avoids a
+custom capture pipeline.
+
+### 5.2 Strategy: port, don't rewrite
+
+Port the existing `_magnifier` structure (GPL-2.0-or-later) and apply targeted fixes. Do **not**
+rewrite `FocusManager` from scratch: current master already contains priority ordering, mouse-drag
+priority, focus stickiness, caret fallback, RTL handling, and broad COM/UIA exception handling.
+A rewrite would regress these.
+
+Porting rules:
+
+- Preserve NVDA copyright headers and add the add-on's GPL notice; keep a `NOTICE`/provenance note.
+- Isolate every private NVDA import in a small compatibility module (`nvdaCompat.py`) so a future
+  NVDA change is a one-file fix.
+- Pin development to NVDA 2026.3.1 and gate startup on a supported-version check. Log a clear
+  warning (do not crash) on untested versions.
+- Audit the issue list against the pinned version before claiming a fix; several v0.1 "fixes" are
+  already upstream.
+
+### 5.3 Tracking targets
+
+Independently toggleable: system focus, caret (within focus), review cursor, navigator object, mouse.
+
+Caret policy (fixes #20821, addresses #20360):
+
+1. If the focused object has a usable caret (`api.getCaretPosition()`), track the caret.
+2. If the caret is collapsed at end-of-line, use the previous character's right edge (current
+   `_getPointAtStart` fallback).
+3. If caret retrieval fails (UIA `COMError`, `NotImplementedError`, etc.), fall back to the focus
+   object rectangle, then to the last valid position.
+4. Expose a "prefer caret over focus rectangle" toggle. Do **not** add a separate "follow caret"
+   source that competes with focus; that would duplicate the existing priority logic.
+5. Rate-limit failure logs and back off after repeated failures; never let a failing caret query
+   stop the magnifier loop.
+
+### 5.4 Conflict detection
+
+The current API probe (`MagSetFullscreenTransform`) only detects another magnifier when that
+magnifier holds the transform. Windows Magnifier at 100% may not, which is issue #21152.
+
+Use a layered check:
+
+1. **Process check**: detect `Magnify.exe` (Windows Magnifier) via a public process/window query.
+2. **Window check**: best-effort `FindWindowW("MagUIClass", None)` (undocumented class name; do not
+   rely on it as the only check; verify on Windows 10/11).
+3. **Transform probe**: attempt a no-op/neutral transform and treat failure as a conflict.
+4. If any check indicates a conflict, refuse to start with a clear message. Do not retry in a loop.
+
+If all checks are inconclusive, start and let the first real transform fail; the normal recovery
+path then stops the magnifier with the existing message.
+
+### 5.5 Tracking robustness and recovery
+
+- Wrap each timer tick and each event handler in exception isolation; keep the last valid position.
+- Use the existing thresholds: 12 ms timer, 5 consecutive errors before recovery, at most 1 recovery
+  attempt. Do not auto-restart indefinitely (seizure/flicker risk, #20860).
+- On unrecoverable failure: stop, set `active = False`, announce once, and leave `enabled` (user
+  intent) unchanged so the user can retry from settings.
+- Announce tracking failure at most once per activation; make it optional.
+- Never call `MagSetInputTransform` while the secure desktop is active (known access-denied error).
+
+### 5.6 Update strategy
+
+- Keep the 12 ms one-shot timer and the event-driven mouse path.
+- Optional smooth interpolation is **experimental and off by default**. `MagSetFullscreenTransform`
+  jumps by design; interpolating every 12 ms can add lag and CPU load. Measure before enabling.
+- Define acceptance metrics (see §13) rather than promising "smooth like Windows Magnifier".
+
+### 5.7 Features and commands
+
+- Zoom 1.0–50.0, configurable step (0.1/0.25/0.5/1.0), default 0.5.
+- Filters: normal, grayscale, inverted (via color matrices).
+- Tracking mode: center / relative, per full-screen session (not per target in v1).
+- Panning: manual pan commands with configurable step 1–100%; edge jumps.
+- Screen overview: zoom to 1.0, follow mouse, auto-return after idle; second invocation ends it
+  immediately (fixes #21148/#21111 behavior).
+- Secure desktop: pause timer on entry, restart on exit.
+- Screen curtain: when screen curtain is enabled, stop the magnifier (the curtain owns the color
+  effect); restore only if the magnifier was active before the curtain.
+- Display changes: re-read display orientation and reapply the transform; handle display removal
+  without crashing.
+- Multi-monitor: primary display only in v1; document the limitation and test negative coordinates.
+
+### 5.8 Input transform
+
+- Use `MagSetInputTransform` only when `systemUtils.hasUiAccess()` is true.
+- Installed NVDA has UIAccess; portable/temporary copies may not. If unavailable, continue without
+  input remapping, log once at debug, and document that mouse clicks may be inaccurate (#21156).
+- Do not attempt to elevate or acquire UIAccess from the add-on; that is outside NVDA's process model.
+
+### 5.9 What cannot be fixed within this approach
+
+Be explicit in the readme:
+
+- Smooth edges / font enhancement (#20774) require a custom renderer; out of scope.
+- Perfect smooth animation (#20060) is limited by the API; interpolation is optional/experimental.
+- Windows Magnifier at 100% may evade API-based detection; the layered check is best-effort.
+- Portable copies cannot remap input without UIAccess.
+- Alt-key pan gestures may close menus (#20951); choose non-Alt defaults where possible.
+
+## 6. Enhanced highlighter design
+
+### 6.1 Provider
+
+- Module: `visionEnhancementProviders/nvdaVisualToolsHighlighter.py`.
+- Exposes `VisionEnhancementProvider` (required by discovery) and a settings class with a unique ID,
+  e.g. `nvdaVisualToolsHighlighter`.
+- Registers: `post_focusChange`, `post_reviewMove`, `post_browseModeMove`, `post_mathNavigation`.
+- Uses the same layered topmost window approach as the built-in highlighter: `WS_EX_TOPMOST |
+  WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW`, color-key transparency,
+  GDI+ pens, dirty-rect invalidation.
+- Runs its paint loop on a dedicated thread with a 100 ms timer, as the built-in does.
+
+### 6.2 Object type model
+
+"Object type" means an NVDA object classification used to choose a style. The v1 key is:
+
+1. an optional **app/window override** (`appName`, `windowClassName`), then
+2. the object's **role** (`controlTypes.Role`, stored by enum name), then
+3. the **default profile**.
+
+Rules are ordered by an explicit `priority` integer (lower wins), so config ordering is stable.
+A rule may match on any combination of `appName`, `windowClassName`, and `role`; omitted fields are
+wildcards. This supports "buttons are red everywhere" and "buttons in app X are green".
+
+Do not use raw "control type" strings from the OS; NVDA's `Role` is the stable cross-API abstraction.
+Store role names (e.g. `"BUTTON"`, `"EDITABLETEXT"`, `"LINK"`) rather than integer values.
+
+### 6.3 Contexts and per-context styles
+
+Each context gets the style of its object type, with optional per-context overrides:
+
+| Context | Source | Default |
+|---|---|---|
+| Focus | focus object | role style |
+| Navigator | navigator object | role style |
+| Browse mode | browse-mode cursor object/rect (incl. OCR/math) | role style, or a dedicated browse style |
+| Focus + navigator overlap | same rectangle | dedicated overlap style, else focus style |
+
+Per-context override is useful because a browse-mode cursor on a document would otherwise inherit
+the document's role style rather than the familiar yellow cursor style. The settings panel should
+make this explicit rather than hiding it in "merge" logic.
+
+### 6.4 Style fields
+
+- `color`: `#RRGGBB` (use NVDA's `colors.RGB` internally).
+- `width`: 1–20 px, DPI-scaled (see below).
+- `style`: solid, dash, dot, dash-dot, dash-dot-dot (map to `winGDI.DashStyle*`).
+- `margin`: 0–20 px, DPI-scaled; expands the outline beyond the object rectangle.
+- `enabled`: per rule.
+- No background fill in v1.
+
+**DPI:** the built-in highlighter draws pens in device pixels after `toLogical()`/`toClient()`.
+On 150%/200% displays, a 3 px pen looks thinner. Scale width and margin by the target window's DPI
+(or document them as physical pixels). Test at 100%, 150%, and 200%.
+
+### 6.5 Rendering details
+
+- Reuse `vision.util.getContextRect(context, obj=...)` (private but proven) to get focus/navigator/
+  browse-mode rectangles, including OCR and math. Isolate the import in `nvdaCompat.py`.
+- Dirty-rect repaint: invalidate the previous and current rect for each context; expand by
+  `width + margin + 2` to erase anti-aliasing residue.
+- Draw order: navigator first, focus last (focus wins visually). If focus and navigator have the
+  same rectangle, draw only the overlap style.
+- Color-key layered windows can show halos on anti-aliased GDI+ edges. If edge quality is
+  insufficient, switch to per-pixel alpha via `UpdateLayeredWindow`; that also enables future
+  background fills. Decide after a rendering spike, not during M1.
+- Multi-monitor: cover the union of all displays (as the built-in does), with the bottom row
+  shortened by 1 px to preserve desktop hotkeys.
+- Settings changes: invalidate all rects and repaint immediately.
+
+### 6.6 Settings storage
+
+Use `config.conf["vision"]["nvdaVisualToolsHighlighter"]` so settings are profile-aware:
+
+```ini
+[vision]
+  [[nvdaVisualToolsHighlighter]]
+    enabled = true
+    defaultColor = "#FF0000"
+    defaultWidth = 3
+    defaultStyle = "solid"
+    defaultMargin = 5
+    [[[rules]]]
+      [[[[rule1]]]]
+        priority = 10
+        role = "BUTTON"
+        appName = ""
+        windowClassName = ""
+        color = "#FF0000"
+        width = 4
+        style = "dash"
+        margin = 5
+        enabled = true
+```
+
+`AutoSettings` cannot express this dynamic rule list, so implement a custom
+`getSettingsPanelClass()` panel. The panel owns the enable/disable checkbox and calls the
+coordinator, so enabling the provider cannot bypass mutual exclusivity. Add a schema version and a
+migration path; validate colors, widths, and role names on load.
+
+### 6.7 Provider lifecycle and exclusivity
+
+- `__init__`: start the paint thread; do not mutate built-in state here.
+- `registerEventExtensionPoints`: register only; no side effects.
+- `terminate`: stop the thread/window and release GDI+; do not restore the built-in highlighter
+  (terminate also runs on NVDA shutdown and profile switches).
+- Enabling/disabling goes through the coordinator, which snapshots and restores built-in state.
+- If the add-on provider fails to start, the coordinator restores the built-in highlighter and
+  reports the error; do not leave both disabled.
+
+## 7. Mutual exclusivity and gesture routing
+
+### 7.1 Principle: session-scoped suppression
+
+Never persist "built-in disabled" to disk. The built-in feature must work normally if the add-on is
+disabled, uninstalled, or fails to load. Suppression is applied in memory for the session and
+restored on add-on termination. A `pre_configSave`/`post_configSave` guard prevents an intermediate
+save from writing the suppressed value.
+
+This is the most important correction to v0.1: persisting `config.conf["magnifier"]["enabled"] =
+False` would leave users without a magnifier after uninstalling the add-on.
+
+### 7.2 Startup ordering (magnifier)
+
+1. `globalPluginHandler.initialize()` runs before `_magnifier.initialize()`.
+2. If the add-on magnifier is enabled in add-on config:
+   - set `config.conf["magnifier"]["enabled"] = False` in memory immediately;
+   - schedule the add-on start after GUI init (`wx.CallAfter` or `core.callLater`);
+   - if the built-in is already active (plugin reload), call `_magnifier.stop()`.
+3. `_magnifier.initialize()` then sees `False` and does not start the built-in.
+4. On `GlobalPlugin.terminate()`: restore the snapshot in memory and stop the add-on magnifier.
+   If the user disabled the feature at runtime, optionally start the built-in if the snapshot was
+   enabled.
+
+### 7.3 Runtime enabling (magnifier)
+
+1. Snapshot: built-in `enabled` value, built-in active state, and a timestamp.
+2. Set built-in `enabled = False` in memory; stop it if active.
+3. Start the add-on magnifier. On failure:
+   - stop the add-on;
+   - restore the built-in snapshot;
+   - announce the error and leave the add-on feature's user intent unchanged.
+4. On success, announce "Visual Tools magnifier enabled".
+
+### 7.4 Runtime disabling (magnifier)
+
+1. Stop the add-on magnifier.
+2. Restore the built-in snapshot **only if** the built-in config still has the value the coordinator
+   wrote (i.e. the user did not explicitly change it during takeover). If the user changed it,
+   respect the user's latest choice.
+3. Do not auto-start the built-in if the snapshot was disabled.
+
+### 7.5 Highlighter exclusivity
+
+- Snapshot `NVDAHighlighter.isEnabledInConfig()` and whether an instance is active.
+- Disable it in memory: if active, `vision.handler.terminateProvider(info)` (this also sets config
+  false); otherwise `info.providerClass.enableInConfig(False)`.
+- Restore on add-on highlighter disable/terminate: `info.providerClass.enableInConfig(snapshot)`;
+  if the snapshot was enabled and the user is still in the same session, optionally
+  `vision.handler.initializeProvider(info)`.
+- Defer all `vision.handler` access until after `postGuiInit`; handle `LookupError` by retrying with
+  `core.callLater`. During plugin init, `_allProviders` may still be empty.
+- On profile switch, re-apply suppression in `pre_configProfileSwitch` and re-check in
+  `post_configProfileSwitch`, because a profile can re-enable the built-in provider.
+
+### 7.6 Guard against manual re-enabling
+
+Register `config.post_configSave`, `config.post_configProfileSwitch`, and `config.post_configReset`.
+If an add-on feature is active and its built-in counterpart is enabled, suppress it again and
+announce once per session:
+
+> "Built-in magnifier disabled because Visual Tools magnifier is active."
+
+This makes the requirement enforceable even if the user toggles the built-in feature in NVDA's
+settings dialog. If the user wants the built-in back, they must disable the add-on feature first.
+
+### 7.7 Gesture routing
+
+Global-plugin scripts are searched before `globalCommands`, so bind the built-in magnifier gestures
+in the add-on plugin and route them:
+
+| Gesture | Add-on magnifier active | Add-on magnifier inactive |
+|---|---|---|
+| `NVDA+shift+w` | toggle add-on magnifier | delegate to `_magnifier.commands.toggleMagnifier()` |
+| `NVDA+shift+=` | add-on zoom in | delegate to built-in |
+| `NVDA+shift+-` | add-on zoom out | delegate to built-in |
+| `NVDA+shift+i` | add-on filter cycle | delegate to built-in |
+| `NVDA+alt+arrows` | add-on pan | delegate to built-in |
+| `NVDA+shift+alt+arrows` | add-on pan to edge | delegate to built-in |
+| `NVDA+shift+l` | add-on overview | delegate to built-in |
+| follow/tracking toggles | add-on equivalents | delegate to built-in |
+
+Binding all magnifier gestures is intentional: `NVDA+shift+=` starts the built-in magnifier if it is
+not running, so shadowing only the toggle is not enough. Keep the delegation table in one place and
+test every gesture.
+
+Avoid using `Alt` in new default gestures where possible (#20951). If a built-in gesture has no
+add-on equivalent in v1 (e.g. fixed/docked/lens view cycle), do not silently swallow it: either
+delegate to the built-in (which is suppressed and will report "not active") or show a clear
+"not available in Visual Tools" message.
+
+### 7.8 Uninstall/disable safety
+
+- `installTasks.py` `onUninstall()` restores the built-in magnifier/highlighter config values from
+  the snapshot stored in add-on config, then removes the add-on config section.
+- On add-on startup, if the add-on features are off but a stale snapshot exists, restore the
+  built-in values (repair after a crash or a disabled add-on).
+- Provide a "Restore built-in magnifier and highlight" button in settings as a manual escape hatch.
+- Never rely on `GlobalPlugin.terminate()` alone; it is not called when the add-on is disabled or
+  uninstalled.
+
+## 8. Settings schema
+
+### 8.1 Add-on magnifier (`config.conf["nvdaVisualTools"]["magnifier"]`)
+
+- `enabled` (bool): user intent; persists across sessions.
+- `zoomLevel` (int, 100–5000), `zoomStep` (int, 10–100).
+- `colorFilter` (`normal`/`grayscale`/`inverted`).
+- `followMouse`, `followFocus`, `followReview`, `followNavigator` (bool).
+- `preferCaret` (bool).
+- `trackingMode` (`center`/`relative`).
+- `panStepPercent` (1–100).
+- `updateIntervalMs` (int; default 12; advanced).
+- `announceTrackingFailure` (bool).
+- `conflictCheck` (`process`/`window`/`transform`/`all`; advanced).
+- `lastError` (string; diagnostics, not user-editable).
+
+### 8.2 Highlighter (`config.conf["vision"]["nvdaVisualToolsHighlighter"]`)
+
+- `enabled` (bool; managed by the vision framework).
+- `defaultColor`, `defaultWidth`, `defaultStyle`, `defaultMargin`.
+- `contextOverrides` (focus/navigator/browse/overlap; optional style overrides).
+- `rules`: ordered by `priority`; fields as in §6.6.
+- `schemaVersion` (int).
+
+### 8.3 Coordinator state (`config.conf["nvdaVisualTools"]["coordinator"]`)
+
+- `builtInMagnifierSnapshot` (bool), `builtInHighlighterSnapshot` (bool).
+- `snapshotTimestamp` (string).
+- `suppressBuiltIn` (bool; true while an add-on feature is active).
+- `restoreOnStartup` (bool; repair flag).
+
+Do not reuse NVDA's `["magnifier"]` section for add-on settings; it is validated by NVDA's config
+spec and is semantically the built-in feature's section.
+
+## 9. NVDA integration
+
+- `manifest.ini`: `minimumNVDAVersion` set to the first version whose private APIs are actually
+  used (likely 2026.1), `lastTestedNVDAVersion = 2026.3.1`; update after each test cycle.
+- `globalPlugins/nvdaVisualTools/__init__.py`: `GlobalPlugin` with lifecycle, scripts, and settings
+  registration.
+- Settings: a dedicated category (e.g. "Visual Tools") plus the provider panel under
+  Settings → Vision. The provider panel must include the enable checkbox and call the coordinator.
+- `addonHandler.initTranslation()` in every module containing translatable strings; use
+  `pgettext` with a stable context for script/setting labels.
+- Logging: `logHandler` at debug level, gated by a debug flag; never log every 12 ms tick. Include
+  a diagnostics section in settings (last error, active state, conflict check result).
+- Help: `readme.html` with commands, settings, known limitations, and the uninstall/restore note.
+
+## 10. Risks and mitigations
+
+| Risk | Severity | Mitigation |
+|---|---|---|
+| Private NVDA APIs change | High | `nvdaCompat.py` isolation; version gate; test each NVDA release; prefer upstream fixes |
+| Fork drifts from upstream | High | Track upstream changes; keep a diff list; contribute fixes upstream where possible |
+| Built-in left disabled after uninstall | High | Session-scoped suppression; save guard; `onUninstall` restore; repair on startup |
+| Gesture takeover breaks built-in use | High | Delegate when add-on feature is off; test all gestures; avoid broad gestures |
+| Windows Magnifier conflict at 100% | Medium | Layered process/window/transform check; clear error; no retry loop |
+| Flicker/seizure risk | Medium | Cap recovery; no auto-restart loop; respect 3 Hz flash guidance; test |
+| Tracking regressions | Medium | Port current `FocusManager`; targeted patches; regression tests |
+| Highlighter edge artifacts | Medium | Start with color-key; spike per-pixel alpha if needed; test DPI |
+| Performance (paint/tracking) | Medium | 100 ms paint; cache style lookups; profile CPU; dirty rects |
+| Secure desktop / screen curtain | Medium | Reuse NVDA hooks; pause input transform; coordinate color effect |
+| Multi-monitor / DPI | Medium | Primary-only v1; test 100/150/200%; document |
+| Accessibility of settings | Medium | Keyboard navigation, labels, contrast, high-contrast test |
+| IP/licensing | Low | GPL-compatible; preserve headers; public APIs only; no proprietary code |
+
+## 11. IP / licensing
+
+- The magnifier port is derived from NVDA's GPL-2.0-or-later `_magnifier`; preserve copyright
+  headers, include the NVDA license notice, and license the add-on GPL-2.0-or-later.
+- "Clean-room" in this project means **no proprietary magnifier code or patented techniques**, not
+  "no GPL code". Update the wording in the readme and design notes accordingly.
+- Use only public Windows APIs and standard algorithms (nearest/bilinear/bicubic interpolation,
+  GDI+/Direct2D drawing, color matrices, standard tracking).
+- Do not decompile or copy behavior from ZoomText, MAGic, SuperNova, or other proprietary tools.
+- The `MagUIClass` window class name is undocumented; using it as a best-effort conflict check is
+  acceptable, but do not make it the sole mechanism or claim it is a public API.
+
+## 12. Decisions needed before implementation
+
+| ID | Decision | Recommended option |
+|---|---|---|
+| D1 | Fork `_magnifier` vs. upstream-first vs. hybrid | **Hybrid**: upstream generally useful fixes; fork only what the add-on needs now, pinned to 2026.3.1 |
+| D2 | Fullscreen only vs. all four views | **Fullscreen only in v1**, documented; revisit fixed/docked/lens after parity is stable |
+| D3 | Highlighter contexts | **Focus + navigator + browse mode + math**; caret/mouse/foreground later |
+| D4 | Object type key | **Role first**, with optional app/window overrides; default profile fallback |
+| D5 | Built-in restoration policy | **Session-scoped suppression**, restore snapshot on disable/terminate/uninstall |
+| D6 | Target platforms | **Windows 10/11, NVDA 2026.1–2026.3.1**, installed and portable (with documented input limitation) |
+| D7 | Rendering quality | Start with color-key; spike `UpdateLayeredWindow` only if edges are unacceptable |
+
+## 13. Test plan and acceptance criteria
+
+### Automated / unit
+
+- Config schema validation and migration (colors, widths, role names, priority ordering).
+- Object-type matching precedence (app/window/role/default).
+- Style resolution for focus/navigator/browse/overlap.
+- Coordinator state machine (enable/disable/failure/restore; no stale suppression).
+- Gesture routing table (active vs. inactive).
+- Compatibility module imports on the pinned NVDA version.
+
+### Manual matrix
+
+- Windows 10 and 11; NVDA 2026.1, 2026.2, 2026.3.1.
+- DPI 100%, 150%, 200%; single and dual monitor; negative coordinates.
+- Installed vs. portable NVDA (input transform difference).
+- Windows Magnifier off, on at 100%, on at 200%.
+- Screen curtain on/off; secure desktop (UAC/lock screen).
+- NVDA restart, Reload Plugins, config profile switch, settings save/reset.
+- Add-on enable/disable/uninstall with features active; verify built-in restored.
+- Apps: Notepad, Explorer, Edge/Chrome, VS Code, Office, a Java app, a UIA app.
+- Browse mode, focus mode, OCR, math navigation.
+
+### Acceptance criteria (v1)
+
+- No crash or unhandled exception in a 30-minute soak test with tracking and highlighting active.
+- No recovery loop / screen flashing; failures stop cleanly with one announcement.
+- Built-in magnifier and highlighter are not both active with their add-on counterparts at any time.
+- Uninstalling the add-on restores the built-in features.
+- CPU usage during idle magnification is within an agreed budget (measure before/after; target
+  < 2–3% of one core on a typical machine, to be confirmed).
+- All magnifier gestures in the routing table work in both modes.
+- Highlighter outlines are visible at 100/150/200% DPI and on light/dark backgrounds.
+- Settings are fully keyboard accessible.
+
+## 14. Review findings (v0.1 → v0.2)
+
+### Blocking
+
+1. **Invalid package layout.** `_magnifier/` at the add-on root is not importable; only specific
+   package paths are extended. Fixed in §4.
+2. **Wrong built-in magnifier config path.** It is `config.conf["magnifier"]`, not
+   `config.conf["vision"]["..."]`. Fixed in §7/§8.
+3. **No startup ordering.** Built-in magnifier initializes after global plugins; the add-on must
+   suppress it in memory before `_magnifier.initialize()`. Fixed in §7.2.
+4. **Permanent disable on uninstall.** Persisting `enabled = False` would leave users without a
+   magnifier. Fixed by session-scoped suppression + save guard + `onUninstall` restore (§7.1, §7.8).
+5. **No gesture takeover.** Built-in gestures would still start the built-in magnifier. Fixed in §7.7.
+6. **Vision handler timing.** `getProviderInfo()` can raise `LookupError` before `postGuiInit`.
+   Fixed in §7.5.
+
+### High
+
+7. **Fork strategy unclear.** v0.1 implied a rewrite; current master already fixes several listed
+   issues. Fixed by "port, don't rewrite" and M0 audit (§5.2, §15).
+8. **Highlighter object model underspecified.** Added rule precedence, role storage, contexts,
+   overlap rules, margin, DPI, math navigation (§6).
+9. **Overlap/merge ambiguity.** Built-in merges identical focus/navigator rects; per-type styles
+   need explicit precedence. Fixed in §6.3/§6.5.
+10. **Settings storage.** `AutoSettings` cannot express dynamic rules; custom panel and schema
+    needed. Fixed in §6.6.
+11. **Caret design too vague.** Added a concrete caret policy and warned against duplicating the
+    existing priority logic (§5.3).
+
+### Medium
+
+12. **Conflict detection assumption.** `MagUIClass` is not in current master and is undocumented;
+    use a layered check (§5.4).
+13. **Screen curtain omitted.** Added coordination (§5.7).
+14. **Secure desktop input transform.** Added explicit restriction (§5.5).
+15. **Multi-monitor/DPI.** Added scope and test requirements (§5.7, §13).
+16. **Testing/acceptance criteria missing.** Added §13.
+17. **IP wording.** "Clean-room" was ambiguous; clarified GPL derivation vs. proprietary code (§11).
+
+### What v0.1 got right
+
+- Windows Magnification API is the right backend for a public-API-only add-on.
+- A custom `VisionEnhancementProvider` is the right mechanism for per-type outlines.
+- Outlines only (no background fill) is the right v1 scope.
+- Mutual exclusivity is the right requirement; it just needs a session-scoped implementation.
+- The risk list correctly identified version fragility, API conflicts, and flicker/seizure risk.
+
+## 15. Milestones (revised)
+
+0. **M0 — Compatibility spike (no user-facing features).**
+   - Verify package layout and provider discovery on 2026.3.1.
+   - Verify startup suppression of the built-in magnifier and highlighter.
+   - Verify gesture shadowing order and delegation.
+   - Verify private API imports and `vision.handler` timing.
+   - Verify Windows Magnifier detection at 100%/200%.
+   - Decide D1/D2/D7 based on results.
+1. **M1 — Magnifier core.** Port full-screen magnifier; zoom/filters/tracking/panning/overview;
+   settings; conflict detection; screen curtain/secure desktop.
+2. **M2 — Hardening.** Exception isolation, recovery caps, caret fixes, diagnostics, soak tests.
+3. **M3 — Highlighter core.** Provider, focus/navigator/browse/math contexts, object-type rules,
+   layered window rendering, DPI.
+4. **M4 — Coordinator and UI.** Exclusivity state machine, gesture routing, settings panels,
+   restore/uninstall safety, profile-switch guards.
+5. **M5 — Release.** Docs, localization, packaging, add-on store review, manual matrix.
 
 ---
 
-Please review this design. Once approved, I will start implementation (M1).
+**Approval requested:** confirm D1–D7 (or choose alternatives) and approve M0. No implementation
+will start before that.
