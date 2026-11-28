@@ -36,12 +36,16 @@ Record evidence (log lines, screenshots, exact exceptions) for each item.
 | 11 | Uninstall/disable leaves built-in features usable | ☐ pass ☐ fail | |
 | 12 | 10-minute soak: no crash, traceback, or recovery loop | ☐ pass ☐ fail | |
 | 13 | No `_magnifier` import is required anywhere (Option A) | ☐ pass ☐ fail | |
+| 14 | Highlighter swap: built-in fully terminated before add-on starts (no GDI+ overlap); restore on disable | ☐ pass ☐ fail | |
+| 15 | Forced provider `__init__` failure → built-in stays/restores active, announced once | ☐ pass ☐ fail | |
+| 16 | Profile switch keeps built-in suppressed while add-on active; restores correctly | ☐ pass ☐ fail | |
+| 17 | Rendering spike: non-black key + `SmoothingModeNone` crisp at 100/150/200% on light/dark; pen-width scaling measured | ☐ pass ☐ fail | |
 
-## Private API import results
+## NVDA import results (public surface)
 
-> v0.4 / D1 = A (confirmed): the magnifier is public-API; the `_magnifier*` rows are **not used**.
-> Only the small private/supported surface below is imported. `globalCommands.commands` is public and
-> is the delegation path.
+> v0.5: all imports below are **public** symbols (no leading `_`). The magnifier is public-API; the
+> `_magnifier*` rows are **not used**. `winGDI` is isolated in `nvdaCompat.py` because it is under
+> active refactor, not because it is private. `globalCommands.commands` is the delegation path.
 
 | Import | Works | Exact exception / notes |
 |---|---|---|
@@ -50,9 +54,10 @@ Record evidence (log lines, screenshots, exact exceptions) for each item.
 | `_magnifier.utils.focusManager` | not used (Option A) | |
 | `globalCommands.commands` (public) | ☐ yes ☐ no | delegation path |
 | `winBindings.magnification` | ☐ yes ☐ no | |
-| `winGDI` | ☐ yes ☐ no | |
+| `winGDI` | ☐ yes ☐ no | check for deprecation warnings |
 | `windowUtils.CustomWindow` | ☐ yes ☐ no | |
 | `vision.util.getContextRect` | ☐ yes ☐ no | |
+| `vision.handler` (terminate/initializeProvider, getProviderInstance) | ☐ yes ☐ no | exclusivity |
 | `systemUtils.hasUiAccess` | ☐ yes ☐ no | |
 | `winAPI.secureDesktop` | ☐ yes ☐ no | |
 
@@ -69,6 +74,7 @@ Record evidence (log lines, screenshots, exact exceptions) for each item.
 | Check | Result | Notes |
 |---|---|---|
 | Nested `[[[rules]]]` sections survive NVDA config save/load | ☐ pass ☐ fail | If fail, use `rulesJson` fallback (§6.6) |
+| Nested rules survive a config profile switch | ☐ pass ☐ fail | configSpec declares only `enabled`; extra scalars proven, nested sections not |
 | Add-on root section `["nvdaVisualTools"]` survives save/load | ☐ pass ☐ fail | |
 | Provider section `["vision"]["nvdaVisualToolsHighlighter"]` is profile-aware | ☐ pass ☐ fail | |
 
@@ -82,6 +88,16 @@ Record evidence (log lines, screenshots, exact exceptions) for each item.
 | `NVDA+shift+i` | | | |
 | `NVDA+alt+arrows` | | | |
 | `NVDA+shift+l` | | | |
+
+## Rendering spike (D7 refinement)
+
+| Check | Result | Notes |
+|---|---|---|
+| Non-black color key (magenta) allows black outlines | ☐ pass ☐ fail | |
+| `SmoothingModeNone` removes edge fringing on light background | ☐ pass ☐ fail | |
+| Crisp at 100% / 150% / 200% DPI | ☐ pass ☐ fail | |
+| Pen width scaling measured → width/margin semantics decided | ☐ pass ☐ fail | record physical vs DPI-scaled choice (§6.4) |
+| Per-pixel alpha fallback needed? | ☐ yes ☐ no | if yes, update D7 before M1 |
 
 ## D2/D7 confirmation (D1 resolved to Option A)
 

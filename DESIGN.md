@@ -1,11 +1,13 @@
-# NVDA Visual Tools — Design Document (v0.4, maintenance review)
+# NVDA Visual Tools — Design Document (v0.5, highlighter review)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
 > feature code starts before M0's exit criteria pass.
-> Review basis: NVDA 2026.3.1 installed build plus `nvaccess/nvda` sources (master, November 2026).
+> Review basis: NVDA 2026.3.1 installed build plus `nvaccess/nvda` `release-2026.3.1` tag sources
+> (highlighter review v0.5 verified against the exact release, not master).
 > Revision history: v0.1 draft; v0.2 post-review corrections; v0.3 decisions resolved + fix matrix +
-> M0 plan; v0.4 maintenance/private-API review (§16), D1 resolved to Option A. Findings in §14.
+> M0 plan; v0.4 maintenance/private-API review (§16), D1 resolved to Option A; v0.5 highlighter
+> review (§6, §7.5) against release-2026.3.1. Findings in §14.
 
 ## 0. Review verdict
 
@@ -64,7 +66,8 @@ explicit known-issue fix matrix (§5.9), and defines a compatibility spike (M0) 
 - Background fills (outlines only). The renderer is designed so fills can be added later.
 - Custom screen capture / DXGI rendering, smooth-edge font enhancement, or proprietary effects.
 - Highlighting every object on screen; only the current context objects are outlined.
-- Highlighting the physical caret, mouse pointer, or foreground object as separate contexts.
+- Highlighting the physical caret, mouse pointer, or foreground object as separate contexts
+  (v1.1 candidates — the public extension points exist; see §6.8).
 - Multi-monitor magnification beyond best-effort primary-display support.
 - Reporting Windows Magnifier actions (that is the separate `winMag` add-on's job).
 
@@ -92,6 +95,14 @@ These were verified against the installed build and current NVDA sources; they d
 | Public API = all NVDA symbols except underscore-prefixed ones, transitive imports, and packages. Private (any leading `_`, incl. `_magnifier`) "may change or disappear in any release without notice… at their own risk." | installed `developerGuide.html`, "Add-on API stability" |
 | Signature-breaking API changes are allowed only in the annual `.1` release; minor/patch releases preserve signatures but may change behavior. Breaks are preceded by deprecation warnings and listed in "Changes for Developers." | installed `developerGuide.html`, "The API release cycle" |
 | An add-on loads only if `minimumNVDAVersion <= current` AND `lastTestedNVDAVersion >= BACK_COMPAT_TO`; otherwise it is blocked until re-tested and the manifest is bumped. | `source/addonHandler/addonVersionCheck.py`, `isAddonCompatible()` |
+| The built-in highlighter color key is **black (0)** with `LWA_ALPHA \| LWA_COLORKEY` and default (anti-aliased) GDI+ smoothing → black outlines are impossible and edges fringe toward black on light backgrounds. | `source/visionEnhancementProviders/NVDAHighlighter.py`, `HighlightWindow` |
+| `winGDI.gdiPlusInitialize/gdiPlusTerminate` use a **single global token, not refcounted** — overlapping providers shut down GDI+ for each other. | `source/winGDI.py` |
+| `VisionHandler.terminateProvider(info, saveSettings=True)` saves settings, sets `enabled=False`, and **recreates all extension points** (remaining providers re-register). `initializeProvider` disables a provider in config if its `__init__` raises; startup errors are swallowed by `handleConfigProfileSwitch`. | `source/vision/visionHandler.py` |
+| `vision.initialize()` runs **before** `globalPluginHandler.initialize()`, but provider start is deferred to a queued `postGuiInit` that runs after plugin init → config-only suppression in `GlobalPlugin.__init__` works. | `source/core.py` (~845 vs ~934), `VisionHandler.__init__` |
+| `configSpec.py` declares only `enabled = boolean` under `[vision][[__many__]]`; the built-in stores extra scalar keys and NVDA validates with `preserve_errors=True`. Nested rule subsections are unproven. | `source/config/configSpec.py`, `source/config/__init__.py` |
+| Math content arrives as an explicit rect via `post_mathNavigation` (None on exit) and is drawn as the BROWSEMODE context; `Context` has no MATH member. `getContextRect` supports FOCUS/NAVIGATOR/REVIEW/BROWSEMODE/CARET/MOUSE. | `source/vision/visionHandlerExtensionPoints.py`, `vision/util.py`, `vision/constants.py` |
+| A provider's settings panel is constructed with `(parent, providerControl: VisionProviderStateControl)`; the built-in applies enable/disable immediately on checkbox via `providerControl.startProvider/terminateProvider`. | `source/vision/providerBase.py`, `NVDAHighlighterGuiPanel` |
+| `winGDI` is under active refactor: a `__getattr__` deprecation layer moves symbols to `winBindings`/`winAPI`; its pen/graphics helpers are the stable core. | `source/winGDI.py` |
 
 ## 4. Architecture
 
@@ -111,7 +122,7 @@ nvdaVisualTools (add-on)
 │       │   ├── spotlight.py
 │       │   ├── errorHandling.py
 │       │   └── config.py            # add-on magnifier settings
-│       ├── nvdaCompat.py            # isolated private/supported imports (no _magnifier)
+│       ├── nvdaCompat.py            # isolated public imports, refactor-prone winGDI (no _magnifier)
 │       ├── highlightWindow.py       # shared layered window + GDI+ renderer
 │       ├── objectTypes.py           # role/rule matching and style lookup
 │       ├── settingsPanels.py
@@ -140,8 +151,8 @@ Alternative (acceptable but less conventional): put the shared code in a top-lev
 `nvdaVisualTools/` package and load it with `addonHandler.getCodeAddon().loadModule(...)`.
 The package-under-`globalPlugins` layout is preferred because it uses NVDA's documented extension point.
 
-> **Note (v0.4 / D1 = A, confirmed):** the `magnifier/` subtree is a **public-API implementation with no
-> `_magnifier` port**. `nvdaCompat.py` holds only the small private/supported imports the highlighter
+> **Note (v0.5 / D1 = A, confirmed):** the `magnifier/` subtree is a **public-API implementation with no
+> `_magnifier` port**. `nvdaCompat.py` holds only the small public import surface the highlighter
 > and OS integration need (`winGDI`, `windowUtils`, `vision.util`, `systemUtils`, `winAPI.secureDesktop`).
 > There is no forked NVDA code. Built-in start/stop and gesture delegation go through the public
 > `globalCommands.commands` object and `config`, never through `_magnifier`.
@@ -150,13 +161,16 @@ The package-under-`globalPlugins` layout is preferred because it uses NVDA's doc
 
 These are non-negotiable rules for every milestone:
 
-1. **No private NVDA import outside `nvdaCompat.py`, and no `_magnifier` import at all (D1 = A).**
-   The only private/supported imports allowed are `winGDI`, `windowUtils`, `vision.util`,
-   `systemUtils.hasUiAccess`, and `winAPI.secureDesktop`, each through the compatibility module with a
-   comment naming the pinned NVDA version. Built-in magnifier control uses public `config` and
+1. **No `_magnifier` import at all (D1 = A); isolate the refactor-prone public surface.** The
+   highlighter/OS imports (`winGDI`, `windowUtils`, `vision.util`, `vision.handler`,
+   `systemUtils.hasUiAccess`, `winAPI.secureDesktop`) are all **public** symbols (no leading `_`), but
+   route them through `nvdaCompat.py` with a comment naming the pinned NVDA version — `winGDI` in
+   particular is being refactored. Built-in magnifier control uses public `config` and
    `globalCommands.commands`, never `_magnifier`.
 2. **All built-in suppression goes through `coordinator.py`.** No other module may change built-in
    `config`, call `NVDAHighlighter.enableInConfig()`, or `vision.handler.terminateProvider()`.
+   **Never let the built-in and add-on highlighter instances overlap:** GDI+ uses a single global
+   token, so fully terminate one before starting the other (§7.5).
 3. **Never persist a disabled built-in feature.** Suppression is in memory, guarded across config
    saves, and restored on terminate/uninstall. A stale snapshot may repair, never break, startup.
 4. **Every magnifier gesture is routed.** If the add-on magnifier is active, the add-on handles it;
@@ -210,7 +224,7 @@ Standing rules:
 - Audit the issue list against the pinned version before claiming a fix; several v0.1 "fixes" are
   already upstream.
 - Keep `UPSTREAM.md` accurate: under Option A no NVDA file is forked, so its derived-files table stays
-  empty; record only the small private/supported imports.
+  empty; record only the small public import surface.
 
 **Upstream contribution policy (answers "should I update NVDA directly?"):** contributing is allowed
 without any community membership (GPL-2.0-or-later), and a merged upstream fix lets you drop a local
@@ -347,10 +361,22 @@ What cannot be fixed within this approach (state this in the readme):
   ```
 
 - Registers: `post_focusChange`, `post_reviewMove`, `post_browseModeMove`, `post_mathNavigation`.
+  `registerEventExtensionPoints` may be called **multiple times** (the handler recreates all extension
+  points whenever any provider terminates), so registration must be idempotent and side-effect-free.
+- **Math contract:** `handleMathNavigation(rect)` receives the screen rect directly (or `None` when
+  math navigation exits). On `None`, clear and fall back to the browse-mode caret rect, as the
+  built-in does. There is no MATH context; math is drawn as BROWSEMODE.
+- Mirror the built-in `handleFocusChange`: when focus leaves the active tree interceptor, clear the
+  BROWSEMODE rect; otherwise refresh it.
+- Discovery imports this module and constructs the settings instance **even when the provider is
+  disabled**, so module import must be side-effect-free and `getSettings()` must never raise.
 - Uses the same layered topmost window approach as the built-in highlighter: `WS_EX_TOPMOST |
   WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW`, color-key transparency,
-  GDI+ pens, dirty-rect invalidation.
+  GDI+ pens, dirty-rect invalidation — but with a **non-black color key and `SmoothingModeNone`**
+  (§6.5).
 - Runs its paint loop on a dedicated thread with a 100 ms timer, as the built-in does.
+- `getSettingsPanelClass()` returns a panel constructed with `(parent, providerControl)`; the panel
+  drives start/stop through `providerControl` (§6.6), wrapped by the coordinator.
 - The module imports only `globalPlugins.nvdaVisualTools.shared` (constants/state). It must not
   import the plugin `__init__` or the coordinator at module import time; use lazy imports inside
   methods if the provider needs coordinator actions.
@@ -385,6 +411,10 @@ Per-context override is useful because a browse-mode cursor on a document would 
 the document's role style rather than the familiar yellow cursor style. The settings panel should
 make this explicit rather than hiding it in "merge" logic.
 
+For browse-mode and math rects, the role lookup uses the caret object (`api.getCaretObject()`) when
+available; math rects arrive without an object, so they use the browse/default style unless a
+dedicated browse override is set.
+
 ### 6.4 Style fields
 
 - `color`: `#RRGGBB` (use NVDA's `colors.RGB` internally).
@@ -394,9 +424,11 @@ make this explicit rather than hiding it in "merge" logic.
 - `enabled`: per rule.
 - No background fill in v1.
 
-**DPI:** the built-in highlighter draws pens in device pixels after `toLogical()`/`toClient()`.
-On 150%/200% displays, a 3 px pen looks thinner. Scale width and margin by the target window's DPI
-(or document them as physical pixels). Test at 100%, 150%, and 200%.
+**DPI (mechanism to be verified in M0):** the built-in maps rects with `toLogical()`/`toClient()`,
+which use the `PhysicalToLogicalPointForPerMonitorDPI` helpers; the net pen scaling at 150%/200% is
+**not yet measured**. The M0 rendering spike must measure how a fixed pen width renders across DPIs
+and then fix the semantics: either scale `width`/`margin` by the target window's DPI (recommended for
+consistent visual weight) or document them as physical pixels. Test at 100%, 150%, and 200%.
 
 ### 6.5 Rendering details
 
@@ -406,13 +438,26 @@ On 150%/200% displays, a 3 px pen looks thinner. Scale width and margin by the t
   `width + margin + 2` to erase anti-aliasing residue.
 - Draw order: navigator first, focus last (focus wins visually). If focus and navigator have the
   same rectangle, draw only the overlap style.
-- **D7 rendering decision:** v1 uses the color-key layered window (simplest, proven, no per-pixel
-  bitmap cost). Do a short rendering spike during M0: if anti-aliased edges are visibly poor on
-  light/dark backgrounds at 150%/200% DPI, switch the renderer to per-pixel alpha via
-  `UpdateLayeredWindow`. Do not add background fills in v1 either way.
+- **D7 rendering decision (refined v0.5):** v1 uses the color-key layered window (simplest, proven,
+  no per-pixel bitmap cost). Two changes from the built-in, confirmed in the M0 rendering spike:
+  - **Non-black color key** (e.g. magenta `0xFF00FF`). The built-in keys out black, which makes black
+    outlines impossible. With a magenta key, black/dark outlines work; a rule color equal to the key
+    color is rejected or nudged with a warning at load.
+  - **`SmoothingModeNone`** via `GdipSetSmoothingMode` (not exported by `winBindings.gdiplus`, so
+    declare the ctypes prototype in `nvdaCompat.py` — a documented OS API). Disabling anti-aliasing
+    makes every pixel either exact border color or exact key color, eliminating the dark fringing the
+    built-in shows on light backgrounds; borders stay crisp at all DPIs.
+  - If the spike still shows unacceptable artifacts at 150%/200%, fall back to per-pixel alpha via
+    `UpdateLayeredWindow` (accepting the full-window bitmap upload cost). No background fills either
+    way.
+- **Known limitation (v1):** rects update only on NVDA events, as the built-in. If a highlighted
+  object moves without a focus/review/browse event (e.g. mouse-wheel scroll of a focused list), the
+  outline can lag until the next event. `post_objectUpdate`-based refresh is a v1.1 candidate (§6.8).
 - Multi-monitor: cover the union of all displays (as the built-in does), with the bottom row
   shortened by 1 px to preserve desktop hotkeys.
-- Settings changes: invalidate all rects and repaint immediately.
+- Settings changes: invalidate the **whole window** (`InvalidateRect(None)`) and repaint immediately.
+  The built-in's `refresh()` only repaints changed rects, so a style change while stationary would not
+  repaint; do not inherit that behavior.
 
 ### 6.6 Settings storage
 
@@ -440,24 +485,47 @@ Use `config.conf["vision"]["nvdaVisualToolsHighlighter"]` so settings are profil
 ```
 
 `AutoSettings` cannot express this dynamic rule list, so implement a custom
-`getSettingsPanelClass()` panel. The panel owns the enable/disable checkbox and calls the
-coordinator, so enabling the provider cannot bypass mutual exclusivity. Add a schema version and a
-migration path; validate colors, widths, and role names on load.
+`getSettingsPanelClass()` panel. The framework constructs it with `(parent, providerControl)` where
+`providerControl` is a `VisionProviderStateControl` (`startProvider` / `terminateProvider` /
+`getProviderInstance`). The panel's enable checkbox must drive start/stop **through `providerControl`**
+(applied immediately on click, as the built-in panel does), wrapped by the coordinator so enabling
+cannot bypass mutual exclusivity. Do not call `vision.handler` directly from the panel. Add a schema
+version and a migration path; validate colors, widths, and role names on load.
 
-**Storage fallback:** M0 must verify that NVDA's `[vision][[__many__]]` validation preserves nested
-rule sections. If it does not, store the rules as a single schema-versioned `rulesJson` string under
-the provider section and let the panel serialize/deserialize it. Do not store rules in a separate
-file: that would lose configuration-profile awareness.
+**Storage validation (v0.5 evidence):** `configSpec.py` declares only `enabled = boolean` under
+`[vision][[__many__]]`. The built-in stores extra scalar keys (`highlightFocus`, …) and NVDA validates
+with `preserve_errors=True`, so extra scalars are proven safe. **Nested rule subsections are not
+proven.** M0 must round-trip the nested `rules` structure through save/load and a profile switch. If
+it does not survive, store the rules as a single schema-versioned `rulesJson` string under the
+provider section and let the panel serialize/deserialize it (prefer this if in doubt — simpler and
+equally profile-aware). Do not store rules in a separate file: that would lose configuration-profile
+awareness.
 
 ### 6.7 Provider lifecycle and exclusivity
 
-- `__init__`: start the paint thread; do not mutate built-in state here.
-- `registerEventExtensionPoints`: register only; no side effects.
-- `terminate`: stop the thread/window and release GDI+; do not restore the built-in highlighter
-  (terminate also runs on NVDA shutdown and profile switches).
+- `__init__`: `gdiPlusInitialize` and start the paint thread; do not mutate built-in state here.
+- `registerEventExtensionPoints`: idempotent registration only; no side effects (may be called again).
+- `terminate`: stop the thread/window and call `gdiPlusTerminate` **only under exclusivity** (single
+  global GDI+ token, §7.5); do not restore the built-in highlighter here (terminate also runs on NVDA
+  shutdown and profile switches).
 - Enabling/disabling goes through the coordinator, which snapshots and restores built-in state.
-- If the add-on provider fails to start, the coordinator restores the built-in highlighter and
-  reports the error; do not leave both disabled.
+- **Failure detection (v0.5):** `VisionHandler.initializeProvider` catches `__init__` exceptions,
+  disables our provider in config, and re-raises; at startup `handleConfigProfileSwitch` swallows the
+  error, so the coordinator cannot rely on catching it. After any start (panel or startup), schedule
+  a `core.callLater` check: if our provider is enabled in config but
+  `vision.handler.getProviderInstance(info)` is `None`, restore the built-in highlighter and announce
+  the failure once. The panel path additionally uses `providerControl.startProvider()`'s return value.
+  Never leave both highlighters disabled.
+
+### 6.8 Deferred enhancements (v1.1 candidates)
+
+Supported by public extension points, deliberately out of v1 scope:
+
+- **Physical caret context** in plain edit fields: register `post_caretMove` and use
+  `getContextRect(Context.CARET)`. The built-in does not highlight the caret outside browse mode.
+- **Object-move refresh**: register `post_objectUpdate` (property `location`) for currently
+  highlighted objects to fix stale outlines on scroll/animation. Budget the extra COM calls.
+- **Mouse / foreground contexts**: `Context.MOUSE` and `post_foregroundChange` exist; not needed for v1.
 
 ## 7. Mutual exclusivity and gesture routing
 
@@ -527,20 +595,33 @@ public `globalCommands.commands` object (or dynamic gesture binding). The add-on
    another magnifier is running). If the snapshot was disabled, leave the built-in disabled.
 4. Clear the coordinator's active suppression flag and save the add-on config.
 
-### 7.5 Highlighter exclusivity
+### 7.5 Highlighter exclusivity (mechanics verified v0.5)
 
 - Snapshot `NVDAHighlighter.isEnabledInConfig()` and whether an instance is active.
-- Disable it in memory: if active, `vision.handler.terminateProvider(info)` (this also sets config
-  false); otherwise `info.providerClass.enableInConfig(False)`.
+- Disable it in memory: if active, `vision.handler.terminateProvider(info, saveSettings=False)`;
+  otherwise `info.providerClass.enableInConfig(False)`. Verified side effects of `terminateProvider`:
+  it removes the instance, (optionally) saves settings, sets `enabled=False` in config, and
+  **recreates all extension points**, re-registering remaining providers — our provider's
+  `registerEventExtensionPoints` must therefore be idempotent. `saveSettings=False` avoids touching
+  the built-in's other settings.
+- **Strict ordering (GDI+):** `winGDI.gdiPlusInitialize/gdiPlusTerminate` share a single global token
+  (not refcounted). Fully terminate the built-in **before** starting the add-on provider, and fully
+  terminate the add-on **before** restarting the built-in. Never let both instances overlap, or one's
+  `gdiPlusTerminate` shuts down GDI+ for the other.
 - Restore on add-on highlighter disable: `info.providerClass.enableInConfig(snapshot)`; if the
   snapshot was enabled, `vision.handler.initializeProvider(info)` and report a failure if it cannot
   start.
 - On add-on terminate (NVDA shutdown/profile switch), only restore the config value in memory; do
   not start the built-in during shutdown.
-- Defer all `vision.handler` access until after `postGuiInit`; handle `LookupError` by retrying with
-  `core.callLater`. During plugin init, `_allProviders` may still be empty.
+- **Startup ordering:** `vision.initialize()` runs *before* `globalPluginHandler.initialize()`
+  (core.py), but provider start is deferred to a queued `postGuiInit` that runs after plugin init. So
+  the GlobalPlugin suppresses the built-in via `config` alone during `__init__`; no `vision.handler`
+  access is needed at startup. Defer any `vision.handler` access until after `postGuiInit`; handle
+  `LookupError` by retrying with `core.callLater` (`_allProviders` may be empty during plugin init).
 - On profile switch, re-apply suppression in `pre_configProfileSwitch` and re-check in
-  `post_configProfileSwitch`, because a profile can re-enable the built-in provider.
+  `post_configProfileSwitch`. The vision handler registers its own `post_configProfileSwitch` in
+  `postGuiInit`; verify in M0 that our suppression runs before the handler re-syncs providers, so a
+  profile cannot leave both highlighters active.
 
 ### 7.6 Guard against manual re-enabling
 
@@ -625,8 +706,8 @@ spec and is semantically the built-in feature's section.
 
 ## 9. NVDA integration
 
-- `manifest.ini`: `minimumNVDAVersion` set to the first version whose private APIs are actually
-  used (likely 2026.1), `lastTestedNVDAVersion = 2026.3.1`; update after each test cycle.
+- `manifest.ini`: `minimumNVDAVersion` set to the first version whose public API surface the add-on
+  relies on (likely 2026.1), `lastTestedNVDAVersion = 2026.3.1`; update after each test cycle.
 - `globalPlugins/nvdaVisualTools/__init__.py`: `GlobalPlugin` with lifecycle, scripts, and settings
   registration.
 - Settings: a dedicated category (e.g. "Visual Tools") plus the provider panel under
@@ -648,7 +729,9 @@ spec and is semantically the built-in feature's section.
 | Windows Magnifier conflict at 100% | Medium | Layered process/window/transform check; clear error; no retry loop |
 | Flicker/seizure risk | Medium | Cap recovery; no auto-restart loop; respect 3 Hz flash guidance; test |
 | Tracking regressions (Option A rebuild) | Medium | Port `FocusManager` algorithm/test cases conceptually against public APIs; modular tracker; regression tests |
-| Highlighter edge artifacts | Medium | Start with color-key; spike per-pixel alpha if needed; test DPI |
+| Highlighter edge artifacts | Low–Medium | Non-black color key + `SmoothingModeNone` (crisp, no AA fringe); M0 rendering spike at 100/150/200%; per-pixel alpha fallback only if needed |
+| GDI+ shared token / provider overlap | Medium | Strict terminate-before-start ordering in coordinator; never both highlighters active (§7.5) |
+| Silent provider start failure | Medium | Post-start configured-vs-active check restores built-in + announces once (§6.7) |
 | Performance (paint/tracking) | Medium | 100 ms paint; cache style lookups; profile CPU; dirty rects |
 | Secure desktop / screen curtain | Medium | Reuse NVDA hooks; pause input transform; coordinate color effect |
 | Multi-monitor / DPI | Medium | Primary-only v1; test 100/150/200%; document |
@@ -710,10 +793,19 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 - Gesture shadowing is proven: the add-on `NVDA+shift+w` handler wins over `globalCommands`, and
   delegation via the public `globalCommands.commands.script_toggleMagnifier(gesture)` (or dynamic
   gesture unbinding) works when the add-on feature is off. Confirm **no `_magnifier` import is needed**.
-- Every private/supported import the design actually uses (`winBindings.magnification`, `winGDI`,
-  `windowUtils`, `vision.util`, `systemUtils.hasUiAccess`, `winAPI.secureDesktop`) is importable and
-  behaves as expected; failures are recorded with the exact exception. `_magnifier` is **not used**
-  under Option A.
+- Every NVDA import the design uses (`winBindings.magnification`, `winGDI`, `windowUtils`,
+  `vision.util`, `vision.handler`, `systemUtils.hasUiAccess`, `winAPI.secureDesktop`) is importable
+  and behaves as expected; failures are recorded with the exact exception. These are all **public**
+  symbols (no leading `_`); `_magnifier` is **not used** under Option A.
+- Highlighter swap safety: enabling the add-on provider fully terminates the built-in first (no GDI+
+  overlap); disabling restores it; a forced provider `__init__` failure leaves the built-in active and
+  announces once (§6.7).
+- Config rules round-trip: the nested `rules` structure (or `rulesJson` fallback) survives save/load
+  and a profile switch; decide primary storage from the result (§6.6).
+- Rendering spike: non-black color key + `SmoothingModeNone` outlines are crisp on light/dark
+  backgrounds at 100/150/200% DPI; measure pen-width scaling and fix width/margin semantics (§6.4).
+- Profile switch with the add-on highlighter active keeps the built-in suppressed and restores it
+  correctly when the add-on is disabled in the new profile (§7.5).
 - Windows Magnifier detection is tested at 100% and 200%; the result of each layered check
   (process/window/transform) is recorded.
 - A 10-minute soak with the spike enabled produces no crash, no traceback, and no recovery loop.
@@ -743,7 +835,30 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 - Highlighter outlines are visible at 100/150/200% DPI and on light/dark backgrounds.
 - Settings are fully keyboard accessible.
 
-## 14. Review findings (v0.1 → v0.4)
+## 14. Review findings (v0.1 → v0.5)
+
+### v0.4 → v0.5 (highlighter review against release-2026.3.1 source)
+
+30. **Highlighter has zero private imports.** `winGDI`, `windowUtils.CustomWindow`,
+    `vision.util.getContextRect`, `vision.handler` are all public symbols. Only `winGDI` is under
+    active refactor (deprecation machinery moving symbols to `winBindings`/`winAPI`); keep it isolated.
+31. **GDI+ lifetime is a single global token**, not refcounted → strict terminate-before-start
+    ordering is mandatory (§7.5).
+32. **`terminateProvider` recreates all extension points** and writes config; use `saveSettings=False`;
+    idempotent registration (§6.1, §7.5).
+33. **Provider start failures are silent at startup** → configured-vs-active post-check restores the
+    built-in (§6.7).
+34. **Settings panel must use the framework `providerControl`**, applied immediately on checkbox (§6.6).
+35. **Math arrives as an explicit rect via `post_mathNavigation`** (no MATH context); browse-role
+    lookup clarified (§6.1, §6.3).
+36. **Rendering improvements:** non-black color key (black outlines possible) + `SmoothingModeNone`
+    (no anti-alias fringe), likely removing the per-pixel-alpha fallback (§6.5).
+37. **Config spec only declares `enabled`** for providers; nested rule sections unproven → M0
+    round-trip test, `rulesJson` fallback (§6.6).
+38. **Highlighter startup ordering verified:** `vision.initialize` before plugins, but provider start
+    deferred to `postGuiInit` after plugins → config-only suppression works (§7.5).
+39. **DPI pen-scaling mechanism unverified** → M0 rendering spike measures it; width/margin semantics
+    decided from evidence (§6.4).
 
 ### v0.3 → v0.4 (maintenance / private-API review)
 
@@ -878,13 +993,15 @@ From the installed developer guide and `addonHandler` source:
 | Windows Magnification API (`Magnification.dll` via ctypes) | public OS API | stable | magnifier |
 | `globalPlugins`, `visionEnhancementProviders` extension points | documented | stable | both |
 | `api`, `config`, `ui`, `NVDAObjects`, `controlTypes`, `extensionPoints` | public | breaks only at `.1`, with warning | tracking, highlighter |
-| `winGDI`, `windowUtils`, `vision.util.getContextRect`, `systemUtils.hasUiAccess`, `winAPI.secureDesktop` | public (no `_`) / supported | low risk | highlighter, input transform, secure desktop |
+| `winGDI`, `windowUtils`, `vision.util.getContextRect`, `vision.handler`, `systemUtils.hasUiAccess`, `winAPI.secureDesktop` | public (no `_`) | low risk; `winGDI` under active refactor (deprecations move symbols to `winBindings`/`winAPI`) — isolate in `nvdaCompat.py` | highlighter, input transform, secure desktop |
 | `winBindings.magnification` | thin ctypes wrapper over public OS API | stable | magnifier |
 | **`_magnifier` and `_magnifier.*`** | **PRIVATE** | **can change any release; actively developed** | **only if we fork/patch** |
 
 **Conclusion:** the only strongly-private, actively-changing dependency is `_magnifier`. Everything
 else is public or supported. The maintenance problem therefore reduces almost entirely to *whether we
-fork or patch `_magnifier`*. The highlighter (a vision provider) is already low-maintenance.
+fork or patch `_magnifier`*. The highlighter (a vision provider) is already low-maintenance: it has
+**no private imports at all**, and its only actively-refactoring surface is `winGDI`, whose
+pen/graphics helpers are stable-core.
 
 ### 16.3 Cost of the rejected fork approach (Option C)
 

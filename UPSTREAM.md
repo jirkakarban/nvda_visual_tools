@@ -3,17 +3,18 @@
 This file records every NVDA file the add-on derives from or depends on privately, per decision D1.
 It is a living document: update it at every NVDA release and before every add-on release.
 
-> **v0.4 / D1 = Option A (confirmed, §16 of DESIGN.md):** the magnifier is a **public-API
+> **v0.5 / D1 = Option A (confirmed, §16 of DESIGN.md):** the magnifier is a **public-API
 > implementation with no `_magnifier` fork**. No NVDA source file is copied, so the "Derived files"
-> table stays **empty**. Only the small private/supported import list below applies. Built-in
-> magnifier control and gesture delegation use public `config` and `globalCommands.commands`.
+> table stays **empty**. The highlighter likewise has **no private imports** — every NVDA symbol it
+> uses is public; `winGDI` is isolated only because it is under active refactor. Built-in magnifier
+> control and gesture delegation use public `config` and `globalCommands.commands`.
 
 ## Pinned baseline
 
 | Item | Value |
 |---|---|
 | NVDA version | 2026.3.1 |
-| Source reference | `nvaccess/nvda` master, November 2026 |
+| Source reference | `nvaccess/nvda` `release-2026.3.1` tag (highlighter review v0.5) |
 | License | GPL-2.0-or-later |
 
 ## Derived files
@@ -25,21 +26,23 @@ C (full fork), populate this table with every divergent file, its upstream versi
 |---|---|---|---|---|---|
 | _(none — Option A)_ | | | | | |
 
-## Private / supported imports
+## NVDA import surface (all public)
 
-Recorded by M0. Each private import must live in `nvdaCompat.py` and fail gracefully. Public symbols
-are listed for completeness but do not need the compatibility shim.
+Recorded by M0. Per the developer guide, every symbol below is **public** (no leading `_`). They are
+routed through `nvdaCompat.py` for refactor safety (especially `winGDI`) and must fail gracefully.
+There are **no private imports** under Option A.
 
 | Import | Public / private | Used for | Fallback if unavailable |
 |---|---|---|---|
 | `globalCommands.commands` | public | Built-in magnifier toggle / gesture delegation when add-on feature is off | Announce unavailable |
 | `config.conf["magnifier"]` | public | Session-scoped suppression of the built-in magnifier | n/a |
 | `winBindings.magnification` | public (ctypes over OS API) | Windows Magnification API | Add-on magnifier unavailable |
-| `winGDI` | private/supported | GDI+ pens and dash styles | Highlighter unavailable |
-| `windowUtils.CustomWindow` | private/supported | Layered highlight window | Highlighter unavailable |
-| `vision.util.getContextRect` | private/supported | Focus/navigator/browse/math rectangles | Highlighter unavailable |
-| `systemUtils.hasUiAccess` | private/supported | Input-transform capability check | Skip `MagSetInputTransform` |
-| `winAPI.secureDesktop` | supported | Pause during secure desktop | Best-effort timer guard |
+| `winGDI` | public (active refactor) | GDI+ pens and dash styles | Highlighter unavailable |
+| `windowUtils.CustomWindow` | public | Layered highlight window | Highlighter unavailable |
+| `vision.util.getContextRect` | public | Focus/navigator/browse/caret rectangles | Highlighter unavailable |
+| `vision.handler` | public | Built-in highlighter terminate/initialize; active-instance check | Announce unavailable |
+| `systemUtils.hasUiAccess` | public | Input-transform capability check | Skip `MagSetInputTransform` |
+| `winAPI.secureDesktop` | public | Pause during secure desktop | Best-effort timer guard |
 | `_magnifier` | **not used (Option A)** | — | — |
 
 ## Upstream contribution policy
