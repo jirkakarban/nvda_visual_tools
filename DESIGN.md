@@ -1,10 +1,11 @@
-# NVDA Visual Tools — Design Document (v0.3, decisions resolved)
+# NVDA Visual Tools — Design Document (v0.4, maintenance review)
 
-> Status: design revised per review; **D1–D7 are resolved** (§12). The next step is the M0
-> compatibility spike; no feature code starts before M0's exit criteria pass.
+> Status: D2–D7 resolved (§12). **D1 (magnifier strategy) is reopened** by the maintenance review
+> (§16): the recommended path is now a public-API magnifier with no `_magnifier` fork. Confirm the
+> magnifier approach (A/B/C in §16.5) before M0. No feature code starts before M0's exit criteria pass.
 > Review basis: NVDA 2026.3.1 installed build plus `nvaccess/nvda` sources (master, November 2026).
-> Revision history: v0.1 initial draft; v0.2 post-review corrections; v0.3 decisions resolved,
-> fix matrix added, M0 plan made executable. Review findings are in §14.
+> Revision history: v0.1 draft; v0.2 post-review corrections; v0.3 decisions resolved + fix matrix +
+> M0 plan; v0.4 maintenance/private-API review (§16), D1 reopened. Review findings are in §14.
 
 ## 0. Review verdict
 
@@ -88,6 +89,9 @@ These were verified against the installed build and current NVDA sources; they d
 | The built-in highlighter uses a topmost layered window with `SetLayeredWindowAttributes` color-key transparency and GDI+ pens; `HighlightStyle` includes a margin. | `source/visionEnhancementProviders/NVDAHighlighter.py` |
 | Provider settings live under `config.conf["vision"][providerId]` and are profile-aware. | `source/config/configSpec.py`, `source/vision/providerBase.py` |
 | `config.pre_configSave`, `post_configSave`, `pre/post_configProfileSwitch`, and `post_configReset` are available. | `source/config/__init__.py` |
+| Public API = all NVDA symbols except underscore-prefixed ones, transitive imports, and packages. Private (any leading `_`, incl. `_magnifier`) "may change or disappear in any release without notice… at their own risk." | installed `developerGuide.html`, "Add-on API stability" |
+| Signature-breaking API changes are allowed only in the annual `.1` release; minor/patch releases preserve signatures but may change behavior. Breaks are preceded by deprecation warnings and listed in "Changes for Developers." | installed `developerGuide.html`, "The API release cycle" |
+| An add-on loads only if `minimumNVDAVersion <= current` AND `lastTestedNVDAVersion >= BACK_COMPAT_TO`; otherwise it is blocked until re-tested and the manifest is bumped. | `source/addonHandler/addonVersionCheck.py`, `isAddonCompatible()` |
 
 ## 4. Architecture
 
@@ -135,6 +139,11 @@ Alternative (acceptable but less conventional): put the shared code in a top-lev
 `nvdaVisualTools/` package and load it with `addonHandler.getCodeAddon().loadModule(...)`.
 The package-under-`globalPlugins` layout is preferred because it uses NVDA's documented extension point.
 
+> **Note (v0.4 / D1):** the `magnifier/` subtree above is drawn for the fork case (Option C). Under the
+> recommended Option A it is a public-API implementation with **no `_magnifier` port**, and
+> `nvdaCompat.py` holds only the few small private imports the highlighter needs. Under Option B there
+> is no `magnifier/` port at all — only a small patch module. The layout is finalized once D1 is confirmed.
+
 ### Implementation guardrails
 
 These are non-negotiable rules for every milestone:
@@ -168,37 +177,35 @@ The add-on does not render screen content. The OS compositor magnifies; the add-
 coordinates and applies transforms. This keeps the implementation public-API-only and avoids a
 custom capture pipeline.
 
-### 5.2 Strategy: port, don't rewrite
+### 5.2 Strategy: minimize the private-API surface (revised by §16)
 
-Port the existing `_magnifier` structure (GPL-2.0-or-later) and apply targeted fixes. Do **not**
-rewrite `FocusManager` from scratch: current master already contains priority ordering, mouse-drag
-priority, focus stickiness, caret fallback, RTL handling, and broad COM/UIA exception handling.
-A rewrite would regress these.
+The v0.2/v0.3 guidance was "port `_magnifier`, don't rewrite." The maintenance review (§16) reverses
+that default: `_magnifier` is the **only strongly-private, actively-changing dependency** in the whole
+design, and forking it is the dominant recurring maintenance cost for a solo developer outside the
+NVDA community. The recommended strategy is now:
 
-Porting rules:
+- **Option A (recommended): public-API magnifier.** Build on the Windows Magnification API plus NVDA's
+  public APIs (`api`, `NVDAObjects`, `controlTypes`, `config`, `ui`) and documented extension points
+  (`post_focusChange`, `post_reviewMove`, …). Do **not** import `_magnifier` for the core. Achieve
+  mutual exclusion through `config.conf["magnifier"]` and gesture shadowing, not through `_magnifier`
+  internals. This removes fork drift; per-release cost drops to the mandatory re-test + manifest bump.
+- **Option B: targeted, version-gated patches** on the built-in magnifier (no fork, no full rewrite).
+- **Option C: full fork** (the previous default) — highest ongoing maintenance; not recommended here.
 
-- Preserve NVDA copyright headers and add the add-on's GPL notice; keep a `NOTICE`/provenance note.
-- Isolate every private NVDA import in a small compatibility module (`nvdaCompat.py`) so a future
-  NVDA change is a one-file fix.
-- Pin development to NVDA 2026.3.1 and gate startup on a supported-version check. Log a clear
-  warning (do not crash) on untested versions.
+The choice between A/B/C is **D1, reopened**; see §16.5. Whichever is chosen:
+
+- Isolate any private NVDA import in `nvdaCompat.py` so a future NVDA change is a one-file fix.
+- Pin development to NVDA 2026.3.1; gate startup on a supported-version check; log a clear warning
+  (do not crash) on untested versions.
 - Audit the issue list against the pinned version before claiming a fix; several v0.1 "fixes" are
   already upstream.
+- If Option C is chosen, preserve NVDA copyright headers, add the add-on GPL notice, and track every
+  divergent file in `UPSTREAM.md`.
 
-**D1 hybrid policy (resolved):**
-
-- **Upstream-first.** Any fix that is generally useful to NVDA (recovery, caret fallback, conflict
-  detection, secure-desktop handling) should be prepared as an upstream PR. The add-on may carry a
-  temporary local copy until the fix ships.
-- **Fork scope is deliberately narrow.** The fork covers the full-screen magnifier, tracking,
-  filters, spotlight, and the compatibility/coordinator layer. It does not fork unrelated NVDA
-  modules, and it does not add fixed/docked/lens views in v1.
-- **Track the divergence.** Keep `UPSTREAM.md` listing every changed upstream file, the reason, the
-  upstream issue/PR number, and the NVDA version it was taken from. Update it at every NVDA release.
-- **Pin and verify.** Development targets 2026.3.1. `nvdaCompat.py` declares the supported range and
-  logs a warning (not a crash) on untested versions. M0 records which private APIs actually work.
-- **No silent drift.** If upstream changes a private API, the compatibility layer fails fast with a
-  clear log message and the add-on disables only the affected feature, not all of NVDA.
+**Upstream contribution policy (answers "should I update NVDA directly?"):** contributing is allowed
+without any community membership (GPL-2.0-or-later), and a merged upstream fix lets you drop a local
+copy. But upstream acceptance is slow and uncertain for an outsider, so it must be **opportunistic,
+never a dependency**: the add-on ships and works on its own regardless of whether any PR is merged.
 
 ### 5.3 Tracking targets
 
@@ -651,7 +658,7 @@ so M0–M5 can be checked against it.
 
 | ID | Decision | Implementation consequence |
 |---|---|---|
-| D1 | **Hybrid** fork strategy | Upstream generally useful fixes; fork only the full-screen magnifier/tracking/coordinator, pinned to 2026.3.1; keep `UPSTREAM.md`; no unrelated NVDA forks |
+| D1 | **Minimize private-API surface** (REOPENED by §16; confirm A/B/C) | Recommended **A**: public-API magnifier, no `_magnifier` fork. Alternatives: **B** targeted version-gated patches, **C** full fork (highest maintenance). Upstream contributions optional, never a dependency. See §16.5 |
 | D2 | **Full-screen only in v1** | Fixed/docked/lens are not implemented; view-cycle gesture announces the limitation; settings documents it; revisit after parity |
 | D3 | **Focus + navigator + browse mode + math** | Register `post_focusChange`, `post_reviewMove`, `post_browseModeMove`, `post_mathNavigation`; no caret/mouse/foreground contexts in v1 |
 | D4 | **Role first**, optional app/window overrides | Rules match `role`, `appName`, `windowClassName`; sort by explicit `priority`; default profile fallback; store role enum names |
@@ -807,7 +814,92 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
    restore/uninstall safety, profile-switch guards.
 5. **M5 — Release.** Docs, localization, packaging, add-on store review, manual matrix.
 
+## 16. Maintenance model and private-API surface (v0.4 review)
+
+This section answers two questions raised by the maintainer, who is **not** an NVDA team/community
+member: (1) should fixes go into NVDA directly, and (2) does depending on private NVDA code raise
+maintenance cost when NVDA updates?
+
+### 16.1 What NVDA actually guarantees (authoritative)
+
+From the installed developer guide and `addonHandler` source:
+
+- **Public vs private.** The public add-on API is every NVDA Python symbol *except* underscore-prefixed
+  symbols, transitive imports, and packages. Anything with a leading `_` — including anything "below"
+  it, e.g. `_magnifier`, `_magnifier.utils.focusManager` — is **private** and "may change or disappear
+  in any release without notice. Add-ons relying on private symbols do so at their own risk."
+- **Release cycle.** Signature-breaking changes are permitted **only in the annual `.1` release**.
+  Minor/patch releases preserve signatures but may change behavior (bug fixes). Breaks are preceded by
+  deprecation warnings and listed in "Changes for Developers" / the API announcements group.
+- **Compatibility gate.** `isAddonCompatible()` requires `minimumNVDAVersion <= current` **and**
+  `lastTestedNVDAVersion >= BACK_COMPAT_TO`. When NVDA advances `BACK_COMPAT_TO` past your
+  `lastTestedNVDAVersion`, the add-on is **blocked** until you re-test and bump the manifest. This is a
+  forced recurring task *even if your code still works*.
+
+### 16.2 Private-API surface inventory
+
+| Dependency | Public / private | Stability | Used by |
+|---|---|---|---|
+| Windows Magnification API (`Magnification.dll` via ctypes) | public OS API | stable | magnifier |
+| `globalPlugins`, `visionEnhancementProviders` extension points | documented | stable | both |
+| `api`, `config`, `ui`, `NVDAObjects`, `controlTypes`, `extensionPoints` | public | breaks only at `.1`, with warning | tracking, highlighter |
+| `winGDI`, `windowUtils`, `vision.util.getContextRect`, `systemUtils.hasUiAccess`, `winAPI.secureDesktop` | public (no `_`) / supported | low risk | highlighter, input transform, secure desktop |
+| `winBindings.magnification` | thin ctypes wrapper over public OS API | stable | magnifier |
+| **`_magnifier` and `_magnifier.*`** | **PRIVATE** | **can change any release; actively developed** | **only if we fork/patch** |
+
+**Conclusion:** the only strongly-private, actively-changing dependency is `_magnifier`. Everything
+else is public or supported. The maintenance problem therefore reduces almost entirely to *whether we
+fork or patch `_magnifier`*. The highlighter (a vision provider) is already low-maintenance.
+
+### 16.3 Cost of the current fork approach (Option C)
+
+- You own a divergent copy of a private module that upstream is actively fixing — the very issues this
+  add-on targets. Every release you must diff/merge upstream changes or drift and miss fixes.
+- Forced per-release work regardless of approach: re-test + bump `lastTestedNVDAVersion` (compat gate).
+- At each annual `.1`, private signatures can break without deprecation → likely rework.
+- Rough cadence: ~4 NVDA releases/year. The fork adds a merge + regression pass on top of the mandatory
+  re-test each time. For a solo outsider this is the dominant recurring cost.
+
+### 16.4 Should you contribute to NVDA directly? (question 1)
+
+- **No membership is required.** NVDA is GPL-2.0-or-later and accepts outside pull requests; the add-on
+  store is the sanctioned distribution path for non-team developers.
+- **But upstream-first is a poor primary strategy for a solo outsider:** review latency is high,
+  acceptance is uncertain, and you cannot ship until a fix is merged. Treat upstream as *opportunistic*.
+- **Silver lining:** a generally-useful fix that *is* merged upstream lets you delete your local copy,
+  reducing maintenance. So contribute broadly-useful fixes when convenient, but never gate the add-on
+  on acceptance.
+
+### 16.5 Options to reduce maintenance (revised D1 — confirm before M0)
+
+| Option | What it is | Upfront cost | Per-NVDA-release cost | Owns correctness? |
+|---|---|---|---|---|
+| **A — public-API magnifier (recommended)** | Windows Mag API + NVDA public APIs + documented extension points; no `_magnifier` import for the core; exclusivity via config + gesture shadowing | Higher (rebuild tracking) | Low: mandatory re-test + manifest bump + verify small stable public surface | Yes (you own tracking) |
+| **B — targeted version-gated patches** | Keep NVDA's magnifier; override only the specific behaviors; auto-skip a patch once upstream lands the fix | Lowest | Low–medium: re-test + rework a few guarded patches at `.1` | No (rides upstream) |
+| **C — full fork (previous default)** | Port `_magnifier` and maintain a divergent copy | Medium | **High: re-test + merge upstream `_magnifier` every release** | Yes |
+
+**Recommendation: A.** It matches the original "reimplement and fix" goal and has the lowest
+*release-induced* maintenance, which is exactly the stated concern. Choose **B** if you prefer to ride
+upstream and the desired fixes are small enough to patch. **C is not recommended** as the default given
+the maintenance concern.
+
+**Honest trade-off / why this reverses v0.2:** v0.2 said "port, don't rewrite" to optimize for
+correctness and effort *now* (upstream `FocusManager` already handles mouse-drag priority, focus
+stickiness, RTL, COM/UIA errors). You have now said long-term maintenance as a solo outsider dominates.
+That is a different objective, so the recommendation changes. Option A's price is rebuilding tracking
+logic and its regression risk; mitigate by porting the *algorithm and test cases* conceptually and
+keeping the tracker modular, not by blind rewrite. There is no option that is both zero-upfront-risk
+and zero-maintenance.
+
+### 16.6 Per-release maintenance checklist (all options)
+
+1. Read "Changes for Developers" / API announcements for the new NVDA version.
+2. Re-run the M0-style import/behavior checks on the new version.
+3. Re-test the manual-matrix subset; bump `lastTestedNVDAVersion`.
+4. Option B/C only: diff upstream `_magnifier`; merge or rework patches.
+5. Option A: verify the public APIs are unchanged; no fork merge needed.
+
 ---
 
-**Next step:** execute M0 per §13/§15. D1–D7 are resolved; M1 starts only after M0's exit criteria
-pass and `M0_REPORT.md` is committed.
+**Next step:** confirm the magnifier approach (D1: A recommended / B / C, §16.5), then execute M0 per
+§13/§15. D2–D7 are resolved. M1 starts only after M0's exit criteria pass and `M0_REPORT.md` is committed.

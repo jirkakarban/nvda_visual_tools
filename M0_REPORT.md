@@ -38,6 +38,10 @@ Record evidence (log lines, screenshots, exact exceptions) for each item.
 
 ## Private API import results
 
+> v0.4 / D1: under the recommended Option A (public-API magnifier) the `_magnifier*` rows are **not
+> required** and should be marked "not used". They apply only if Option B/C is chosen. The remaining
+> rows are the small private/supported surface the highlighter and OS integration need.
+
 | Import | Works | Exact exception / notes |
 |---|---|---|
 | `_magnifier` | ☐ yes ☐ no | |

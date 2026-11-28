@@ -1,8 +1,12 @@
 # Upstream tracking
 
-This file records every NVDA file the add-on derives from or depends on privately, per decision D1
-(hybrid fork strategy). It is a living document: update it at every NVDA release and before every
-add-on release.
+This file records every NVDA file the add-on derives from or depends on privately, per decision D1.
+It is a living document: update it at every NVDA release and before every add-on release.
+
+> **v0.4 / D1 reopened (§16 of DESIGN.md):** the recommended approach is **Option A — a public-API
+> magnifier with no `_magnifier` fork**. If A is confirmed, the "Derived files" table below stays
+> **empty** (nothing is forked) and only the small private-import list applies. The derived-files
+> table is populated only if Option B (patches) or C (full fork) is chosen instead.
 
 ## Pinned baseline
 
