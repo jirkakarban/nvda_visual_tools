@@ -31,22 +31,24 @@ Record evidence (log lines, screenshots, exact exceptions) for each item.
 | 6 | Add-on highlighter enabled → `NVDAHighlighter` is not active | ☐ pass ☐ fail | |
 | 7 | Add-on highlighter disabled → built-in Visual Highlight restores | ☐ pass ☐ fail | |
 | 8 | Add-on `NVDA+shift+w` wins over `globalCommands` | ☐ pass ☐ fail | |
-| 9 | Delegation to `_magnifier.commands.toggleMagnifier()` works when add-on feature is off | ☐ pass ☐ fail | |
+| 9 | Delegation via public `globalCommands.commands.script_toggleMagnifier(gesture)` (or dynamic unbinding) works when add-on feature is off | ☐ pass ☐ fail | |
 | 10 | Config save guard does not persist a disabled built-in feature | ☐ pass ☐ fail | |
 | 11 | Uninstall/disable leaves built-in features usable | ☐ pass ☐ fail | |
 | 12 | 10-minute soak: no crash, traceback, or recovery loop | ☐ pass ☐ fail | |
+| 13 | No `_magnifier` import is required anywhere (Option A) | ☐ pass ☐ fail | |
 
 ## Private API import results
 
-> v0.4 / D1: under the recommended Option A (public-API magnifier) the `_magnifier*` rows are **not
-> required** and should be marked "not used". They apply only if Option B/C is chosen. The remaining
-> rows are the small private/supported surface the highlighter and OS integration need.
+> v0.4 / D1 = A (confirmed): the magnifier is public-API; the `_magnifier*` rows are **not used**.
+> Only the small private/supported surface below is imported. `globalCommands.commands` is public and
+> is the delegation path.
 
 | Import | Works | Exact exception / notes |
 |---|---|---|
-| `_magnifier` | ☐ yes ☐ no | |
-| `_magnifier.commands` | ☐ yes ☐ no | |
-| `_magnifier.utils.focusManager` | ☐ yes ☐ no | |
+| `_magnifier` | not used (Option A) | |
+| `_magnifier.commands` | not used (Option A) | |
+| `_magnifier.utils.focusManager` | not used (Option A) | |
+| `globalCommands.commands` (public) | ☐ yes ☐ no | delegation path |
 | `winBindings.magnification` | ☐ yes ☐ no | |
 | `winGDI` | ☐ yes ☐ no | |
 | `windowUtils.CustomWindow` | ☐ yes ☐ no | |
@@ -81,9 +83,9 @@ Record evidence (log lines, screenshots, exact exceptions) for each item.
 | `NVDA+alt+arrows` | | | |
 | `NVDA+shift+l` | | | |
 
-## D1/D2/D7 confirmation
+## D2/D7 confirmation (D1 resolved to Option A)
 
-- **D1 hybrid fork:** confirmed / needs change:
+- **D1 public-API magnifier (Option A):** resolved; M0 verifies no `_magnifier` import is needed.
 - **D2 full-screen only:** confirmed / needs change:
 - **D7 color-key rendering:** confirmed / switch to per-pixel alpha:
 

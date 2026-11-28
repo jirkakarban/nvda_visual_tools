@@ -11,7 +11,7 @@ Empty starter project for an NVDA screen reader add-on.
 - `appModules/` - app modules (not used yet).
 - `locale/` - translations (optional).
 - `readme.html` - user documentation.
-- `DESIGN.md` - design document (v0.3) and implementation guardrails.
+- `DESIGN.md` - design document (v0.4) and implementation guardrails.
 - `NVDA_HIGHLIGHTING.md` - research notes on NVDA highlighting and magnification.
 - `M0_REPORT.md` - compatibility-spike report template.
 - `UPSTREAM.md` - upstream provenance and private-import tracking (decision D1).

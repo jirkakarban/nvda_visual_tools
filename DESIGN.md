@@ -1,11 +1,11 @@
 # NVDA Visual Tools — Design Document (v0.4, maintenance review)
 
-> Status: D2–D7 resolved (§12). **D1 (magnifier strategy) is reopened** by the maintenance review
-> (§16): the recommended path is now a public-API magnifier with no `_magnifier` fork. Confirm the
-> magnifier approach (A/B/C in §16.5) before M0. No feature code starts before M0's exit criteria pass.
+> Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
+> (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
+> feature code starts before M0's exit criteria pass.
 > Review basis: NVDA 2026.3.1 installed build plus `nvaccess/nvda` sources (master, November 2026).
 > Revision history: v0.1 draft; v0.2 post-review corrections; v0.3 decisions resolved + fix matrix +
-> M0 plan; v0.4 maintenance/private-API review (§16), D1 reopened. Review findings are in §14.
+> M0 plan; v0.4 maintenance/private-API review (§16), D1 resolved to Option A. Findings in §14.
 
 ## 0. Review verdict
 
@@ -104,13 +104,14 @@ nvdaVisualTools (add-on)
 │       ├── coordinator.py           # session-scoped exclusivity state machine
 │       ├── magnifier/
 │       │   ├── __init__.py
-│       │   ├── base.py              # ported/hardened Magnifier
+│       │   ├── base.py              # public-API magnifier core (no _magnifier fork)
 │       │   ├── fullscreen.py        # Windows Magnification API wrapper
-│       │   ├── focusManager.py      # ported tracking logic + caret fixes
+│       │   ├── focusManager.py      # tracking reimplemented on public APIs + caret fixes
 │       │   ├── filterHandler.py
 │       │   ├── spotlight.py
 │       │   ├── errorHandling.py
 │       │   └── config.py            # add-on magnifier settings
+│       ├── nvdaCompat.py            # isolated private/supported imports (no _magnifier)
 │       ├── highlightWindow.py       # shared layered window + GDI+ renderer
 │       ├── objectTypes.py           # role/rule matching and style lookup
 │       ├── settingsPanels.py
@@ -139,20 +140,23 @@ Alternative (acceptable but less conventional): put the shared code in a top-lev
 `nvdaVisualTools/` package and load it with `addonHandler.getCodeAddon().loadModule(...)`.
 The package-under-`globalPlugins` layout is preferred because it uses NVDA's documented extension point.
 
-> **Note (v0.4 / D1):** the `magnifier/` subtree above is drawn for the fork case (Option C). Under the
-> recommended Option A it is a public-API implementation with **no `_magnifier` port**, and
-> `nvdaCompat.py` holds only the few small private imports the highlighter needs. Under Option B there
-> is no `magnifier/` port at all — only a small patch module. The layout is finalized once D1 is confirmed.
+> **Note (v0.4 / D1 = A, confirmed):** the `magnifier/` subtree is a **public-API implementation with no
+> `_magnifier` port**. `nvdaCompat.py` holds only the small private/supported imports the highlighter
+> and OS integration need (`winGDI`, `windowUtils`, `vision.util`, `systemUtils`, `winAPI.secureDesktop`).
+> There is no forked NVDA code. Built-in start/stop and gesture delegation go through the public
+> `globalCommands.commands` object and `config`, never through `_magnifier`.
 
 ### Implementation guardrails
 
 These are non-negotiable rules for every milestone:
 
-1. **No private NVDA import outside `nvdaCompat.py`.** If code needs `_magnifier`, `winGDI`,
-   `windowUtils`, `vision.util`, `systemUtils.hasUiAccess`, or `winAPI.secureDesktop`, it goes
-   through the compatibility module with a comment naming the pinned NVDA version.
-2. **All built-in suppression goes through `coordinator.py`.** No other module may call
-   `_magnifier.stop()`, `NVDAHighlighter.enableInConfig()`, or `vision.handler.terminateProvider()`.
+1. **No private NVDA import outside `nvdaCompat.py`, and no `_magnifier` import at all (D1 = A).**
+   The only private/supported imports allowed are `winGDI`, `windowUtils`, `vision.util`,
+   `systemUtils.hasUiAccess`, and `winAPI.secureDesktop`, each through the compatibility module with a
+   comment naming the pinned NVDA version. Built-in magnifier control uses public `config` and
+   `globalCommands.commands`, never `_magnifier`.
+2. **All built-in suppression goes through `coordinator.py`.** No other module may change built-in
+   `config`, call `NVDAHighlighter.enableInConfig()`, or `vision.handler.terminateProvider()`.
 3. **Never persist a disabled built-in feature.** Suppression is in memory, guarded across config
    saves, and restored on terminate/uninstall. A stale snapshot may repair, never break, startup.
 4. **Every magnifier gesture is routed.** If the add-on magnifier is active, the add-on handles it;
@@ -177,30 +181,36 @@ The add-on does not render screen content. The OS compositor magnifies; the add-
 coordinates and applies transforms. This keeps the implementation public-API-only and avoids a
 custom capture pipeline.
 
-### 5.2 Strategy: minimize the private-API surface (revised by §16)
+### 5.2 Strategy: public-API magnifier, no `_magnifier` fork (D1 = A, confirmed)
 
-The v0.2/v0.3 guidance was "port `_magnifier`, don't rewrite." The maintenance review (§16) reverses
-that default: `_magnifier` is the **only strongly-private, actively-changing dependency** in the whole
-design, and forking it is the dominant recurring maintenance cost for a solo developer outside the
-NVDA community. The recommended strategy is now:
+The maintenance review (§16) showed `_magnifier` is the only strongly-private, actively-changing
+dependency in the design, and forking it is the dominant recurring cost for a solo developer outside
+the NVDA community. **D1 is resolved to Option A:**
 
-- **Option A (recommended): public-API magnifier.** Build on the Windows Magnification API plus NVDA's
-  public APIs (`api`, `NVDAObjects`, `controlTypes`, `config`, `ui`) and documented extension points
-  (`post_focusChange`, `post_reviewMove`, …). Do **not** import `_magnifier` for the core. Achieve
-  mutual exclusion through `config.conf["magnifier"]` and gesture shadowing, not through `_magnifier`
-  internals. This removes fork drift; per-release cost drops to the mandatory re-test + manifest bump.
-- **Option B: targeted, version-gated patches** on the built-in magnifier (no fork, no full rewrite).
-- **Option C: full fork** (the previous default) — highest ongoing maintenance; not recommended here.
+- Build the magnifier on the **Windows Magnification API** plus NVDA's **public** APIs (`api`,
+  `NVDAObjects`, `controlTypes`, `config`, `ui`) and **documented extension points**
+  (`post_focusChange`, `post_reviewMove`, …). **Do not import `_magnifier`** — not for the core, not
+  for tracking, not for delegation.
+- **Mutual exclusion** is achieved through `config.conf["magnifier"]` (session-scoped, §7) and gesture
+  shadowing, never through `_magnifier` internals.
+- **Gesture delegation when the add-on feature is off** uses the public built-in command object
+  `globalCommands.commands` (e.g. `script_toggleMagnifier(gesture)`), or dynamically binds/unbinds our
+  gestures via `ScriptableObject.bindGesture`/`removeGestureBinding` so the built-in handles them
+  natively. Both are public; M0 confirms which is cleaner (§13).
+- **Tracking** is reimplemented against public APIs. Port the *algorithm and test cases* of the
+  built-in `FocusManager` conceptually (priority ordering, mouse-drag priority, focus stickiness,
+  caret fallback, RTL, COM/UIA error handling) — do not copy the private module and do not blind-rewrite.
 
-The choice between A/B/C is **D1, reopened**; see §16.5. Whichever is chosen:
+Standing rules:
 
-- Isolate any private NVDA import in `nvdaCompat.py` so a future NVDA change is a one-file fix.
+- Isolate any private NVDA import in `nvdaCompat.py`. Under Option A this is only the small
+  highlighter/OS surface: `winGDI`, `windowUtils`, `vision.util`, `systemUtils`, `winAPI.secureDesktop`.
 - Pin development to NVDA 2026.3.1; gate startup on a supported-version check; log a clear warning
   (do not crash) on untested versions.
 - Audit the issue list against the pinned version before claiming a fix; several v0.1 "fixes" are
   already upstream.
-- If Option C is chosen, preserve NVDA copyright headers, add the add-on GPL notice, and track every
-  divergent file in `UPSTREAM.md`.
+- Keep `UPSTREAM.md` accurate: under Option A no NVDA file is forked, so its derived-files table stays
+  empty; record only the small private/supported imports.
 
 **Upstream contribution policy (answers "should I update NVDA directly?"):** contributing is allowed
 without any community membership (GPL-2.0-or-later), and a merged upstream fix lets you drop a local
@@ -214,8 +224,8 @@ Independently toggleable: system focus, caret (within focus), review cursor, nav
 Caret policy (fixes #20821, addresses #20360):
 
 1. If the focused object has a usable caret (`api.getCaretPosition()`), track the caret.
-2. If the caret is collapsed at end-of-line, use the previous character's right edge (current
-   `_getPointAtStart` fallback).
+2. If the caret is collapsed at end-of-line, use the previous character's right edge (equivalent of
+   the built-in end-of-line fallback).
 3. If caret retrieval fails (UIA `COMError`, `NotImplementedError`, etc.), fall back to the focus
    object rectangle, then to the last valid position.
 4. Expose a "prefer caret over focus rectangle" toggle. Do **not** add a separate "follow caret"
@@ -242,8 +252,8 @@ path then stops the magnifier with the existing message.
 ### 5.5 Tracking robustness and recovery
 
 - Wrap each timer tick and each event handler in exception isolation; keep the last valid position.
-- Use the existing thresholds: 12 ms timer, 5 consecutive errors before recovery, at most 1 recovery
-  attempt. Do not auto-restart indefinitely (seizure/flicker risk, #20860).
+- Use these thresholds (matching upstream): 12 ms timer, 5 consecutive errors before recovery, at most
+  1 recovery attempt. Do not auto-restart indefinitely (seizure/flicker risk, #20860).
 - On unrecoverable failure: stop, set `active = False`, announce once, and leave `enabled` (user
   intent) unchanged so the user can retry from settings.
 - Announce tracking failure at most once per activation; make it optional.
@@ -291,7 +301,7 @@ between the design and the release notes.
 |---|---|---|---|
 | #21152 | NVDA magnifier starts while Windows Magnifier runs at 100% | Layered process/window/transform detection; refuse with a clear message; no retry loop | Mitigated (best-effort) |
 | #21148, #21111 | Screen overview cannot end early; can get stuck | Second invocation ends overview; exception guard around focus reads | Fixed |
-| #20860, #20488 | Flicker/crash/re-activation; tracking freezes | Port upstream capped recovery and exception isolation; no auto-restart loop; tracking failure keeps last position | Mitigated/fixed |
+| #20860, #20488 | Flicker/crash/re-activation; tracking freezes | Implement capped recovery + exception isolation (mirroring upstream thresholds); no auto-restart loop; tracking failure keeps last position | Mitigated/fixed |
 | #20821, #20360 | Caret at end-of-line not followed; focus and caret conflated | Caret policy in §5.3; end-of-line fallback; focus-rect fallback; `preferCaret` toggle | Mitigated |
 | #20060 | View jumps instead of animating | Optional interpolation, off by default; measured before enabling | Not fixed (experimental) |
 | #21156 | Mouse/touch inaccurate in portable/temporary NVDA | UIAccess limitation; continue without input transform; document | Documented limitation |
@@ -479,13 +489,19 @@ GlobalPlugin.terminate():
 The same guard applies to the highlighter provider's `enabled` value. The goal is simple: the config
 file on disk always describes what should happen if the add-on disappears.
 
+**Option A mechanism (D1):** every interaction with the built-in magnifier — suppressing it, stopping
+it, restarting it, or delegating a gesture — goes through public `config.conf["magnifier"]` and the
+public `globalCommands.commands` object (or dynamic gesture binding). The add-on never imports
+`_magnifier`. "Stop/start the built-in" below means invoking the public built-in toggle command.
+
 ### 7.2 Startup ordering (magnifier)
 
 1. `globalPluginHandler.initialize()` runs before `_magnifier.initialize()`.
 2. If the add-on magnifier is enabled in add-on config:
    - set `config.conf["magnifier"]["enabled"] = False` in memory immediately;
    - schedule the add-on start after GUI init (`wx.CallAfter` or `core.callLater`);
-   - if the built-in is already active (plugin reload), call `_magnifier.stop()`.
+   - if the built-in is already active (plugin reload), turn it off via the public built-in toggle
+     (`globalCommands.commands`), not by importing `_magnifier`.
 3. `_magnifier.initialize()` then sees `False` and does not start the built-in.
 4. On `GlobalPlugin.terminate()`: stop the add-on magnifier, restore the snapshot in memory, and
    unregister the config hooks. Do **not** start the built-in during shutdown; the next NVDA start
@@ -544,7 +560,7 @@ in the add-on plugin and route them:
 
 | Gesture | Add-on magnifier active | Add-on magnifier inactive |
 |---|---|---|
-| `NVDA+shift+w` | toggle add-on magnifier | delegate to `_magnifier.commands.toggleMagnifier()` |
+| `NVDA+shift+w` | toggle add-on magnifier | delegate via public `globalCommands.commands.script_toggleMagnifier(gesture)` |
 | `NVDA+shift+=` | add-on zoom in | delegate to built-in |
 | `NVDA+shift+-` | add-on zoom out | delegate to built-in |
 | `NVDA+shift+i` | add-on filter cycle | delegate to built-in |
@@ -626,12 +642,12 @@ spec and is semantically the built-in feature's section.
 | Risk | Severity | Mitigation |
 |---|---|---|
 | Private NVDA APIs change | High | `nvdaCompat.py` isolation; version gate; test each NVDA release; prefer upstream fixes |
-| Fork drifts from upstream | High | Track upstream changes; keep a diff list; contribute fixes upstream where possible |
+| Public API changes at annual `.1` | Medium | Deprecation warnings precede breaks; read "Changes for Developers"; `nvdaCompat.py` isolation; re-test + bump manifest each release (§16.6) |
 | Built-in left disabled after uninstall | High | Session-scoped suppression; save guard; `onUninstall` restore; repair on startup |
 | Gesture takeover breaks built-in use | High | Delegate when add-on feature is off; test all gestures; avoid broad gestures |
 | Windows Magnifier conflict at 100% | Medium | Layered process/window/transform check; clear error; no retry loop |
 | Flicker/seizure risk | Medium | Cap recovery; no auto-restart loop; respect 3 Hz flash guidance; test |
-| Tracking regressions | Medium | Port current `FocusManager`; targeted patches; regression tests |
+| Tracking regressions (Option A rebuild) | Medium | Port `FocusManager` algorithm/test cases conceptually against public APIs; modular tracker; regression tests |
 | Highlighter edge artifacts | Medium | Start with color-key; spike per-pixel alpha if needed; test DPI |
 | Performance (paint/tracking) | Medium | 100 ms paint; cache style lookups; profile CPU; dirty rects |
 | Secure desktop / screen curtain | Medium | Reuse NVDA hooks; pause input transform; coordinate color effect |
@@ -641,8 +657,9 @@ spec and is semantically the built-in feature's section.
 
 ## 11. IP / licensing
 
-- The magnifier port is derived from NVDA's GPL-2.0-or-later `_magnifier`; preserve copyright
-  headers, include the NVDA license notice, and license the add-on GPL-2.0-or-later.
+- Under Option A the magnifier is **original add-on code** built on public Windows/NVDA APIs; no NVDA
+  source file is copied. License the add-on GPL-2.0-or-later. If any NVDA code is ever copied (e.g. a
+  future Option B/C change), preserve its copyright headers and the NVDA license notice.
 - "Clean-room" in this project means **no proprietary magnifier code or patented techniques**, not
   "no GPL code". Update the wording in the readme and design notes accordingly.
 - Use only public Windows APIs and standard algorithms (nearest/bilinear/bicubic interpolation,
@@ -658,7 +675,7 @@ so M0–M5 can be checked against it.
 
 | ID | Decision | Implementation consequence |
 |---|---|---|
-| D1 | **Minimize private-API surface** (REOPENED by §16; confirm A/B/C) | Recommended **A**: public-API magnifier, no `_magnifier` fork. Alternatives: **B** targeted version-gated patches, **C** full fork (highest maintenance). Upstream contributions optional, never a dependency. See §16.5 |
+| D1 | **Public-API magnifier, no `_magnifier` fork** (Option A, confirmed; §16) | Windows Mag API + NVDA public APIs + documented extension points; exclusivity via `config` + gesture shadowing; delegation via public `globalCommands.commands`; no forked NVDA code. Upstream contributions optional, never a dependency |
 | D2 | **Full-screen only in v1** | Fixed/docked/lens are not implemented; view-cycle gesture announces the limitation; settings documents it; revisit after parity |
 | D3 | **Focus + navigator + browse mode + math** | Register `post_focusChange`, `post_reviewMove`, `post_browseModeMove`, `post_mathNavigation`; no caret/mouse/foreground contexts in v1 |
 | D4 | **Role first**, optional app/window overrides | Rules match `role`, `appName`, `windowClassName`; sort by explicit `priority`; default profile fallback; store role enum names |
@@ -691,14 +708,16 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 - Startup suppression works for `NVDAHighlighter`: the built-in provider is not active while the
   add-on provider is configured, and is restored when the add-on provider is disabled.
 - Gesture shadowing is proven: the add-on `NVDA+shift+w` handler wins over `globalCommands`, and
-  delegation to `_magnifier.commands.toggleMagnifier()` works when the add-on feature is off.
-- Every private import needed by the design (`_magnifier`, `winBindings.magnification`, `winGDI`,
+  delegation via the public `globalCommands.commands.script_toggleMagnifier(gesture)` (or dynamic
+  gesture unbinding) works when the add-on feature is off. Confirm **no `_magnifier` import is needed**.
+- Every private/supported import the design actually uses (`winBindings.magnification`, `winGDI`,
   `windowUtils`, `vision.util`, `systemUtils.hasUiAccess`, `winAPI.secureDesktop`) is importable and
-  behaves as expected; failures are recorded with the exact exception.
+  behaves as expected; failures are recorded with the exact exception. `_magnifier` is **not used**
+  under Option A.
 - Windows Magnifier detection is tested at 100% and 200%; the result of each layered check
   (process/window/transform) is recorded.
 - A 10-minute soak with the spike enabled produces no crash, no traceback, and no recovery loop.
-- D1/D2/D7 assumptions are confirmed or the design is updated before M1.
+- D2/D7 assumptions are confirmed or the design is updated before M1 (D1 is resolved to Option A).
 
 ### Manual matrix
 
@@ -724,7 +743,22 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 - Highlighter outlines are visible at 100/150/200% DPI and on light/dark backgrounds.
 - Settings are fully keyboard accessible.
 
-## 14. Review findings (v0.1 → v0.3)
+## 14. Review findings (v0.1 → v0.4)
+
+### v0.3 → v0.4 (maintenance / private-API review)
+
+26. **Fork of `_magnifier` was the dominant maintenance cost.** §16 shows `_magnifier` is the only
+    strongly-private, actively-changing dependency; everything else is public/supported. D1 resolved to
+    **Option A** (public-API magnifier, no fork), reversing v0.2's "port, don't rewrite" because the
+    maintainer's priority is long-term maintenance as a solo outsider, not effort-now.
+27. **Forced per-release cost was not stated.** NVDA's compatibility gate blocks the add-on once
+    `BACK_COMPAT_TO` passes `lastTestedNVDAVersion`; re-test + manifest bump is mandatory every release
+    regardless of approach (§16.1, §16.6).
+28. **Upstream strategy clarified.** No community membership is required to contribute, but upstream is
+    opportunistic, never a dependency (§16.4).
+29. **Delegation can be fully public.** Built-in gestures live in `globalCommands` and forward to
+    `_magnifier.commands`; the add-on delegates via the public `globalCommands.commands` object or
+    dynamic `bindGesture`/`removeGestureBinding`, so no `_magnifier` import is needed (§5.2).
 
 ### v0.2 → v0.3 (decisions resolved and made testable)
 
@@ -804,8 +838,9 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
    - Verify Windows Magnifier detection at 100%/200%.
    - Record results in `M0_REPORT.md`; update this design if an assumption fails.
    - **Exit criteria:** §13 "M0 exit criteria" all pass. M1 does not start before this.
-1. **M1 — Magnifier core.** Port full-screen magnifier; zoom/filters/tracking/panning/overview;
-   settings; conflict detection; screen curtain/secure desktop. Full-screen only (D2).
+1. **M1 — Magnifier core.** Implement the public-API full-screen magnifier (Option A, no `_magnifier`
+   fork); zoom/filters/tracking/panning/overview; settings; conflict detection; screen curtain/secure
+   desktop. Full-screen only (D2).
 2. **M2 — Hardening.** Exception isolation, recovery caps, caret fixes, diagnostics, soak tests;
    verify the fix matrix in §5.9.
 3. **M3 — Highlighter core.** Provider, focus/navigator/browse/math contexts, object-type rules,
@@ -851,7 +886,7 @@ From the installed developer guide and `addonHandler` source:
 else is public or supported. The maintenance problem therefore reduces almost entirely to *whether we
 fork or patch `_magnifier`*. The highlighter (a vision provider) is already low-maintenance.
 
-### 16.3 Cost of the current fork approach (Option C)
+### 16.3 Cost of the rejected fork approach (Option C)
 
 - You own a divergent copy of a private module that upstream is actively fixing — the very issues this
   add-on targets. Every release you must diff/merge upstream changes or drift and miss fixes.
@@ -874,14 +909,13 @@ fork or patch `_magnifier`*. The highlighter (a vision provider) is already low-
 
 | Option | What it is | Upfront cost | Per-NVDA-release cost | Owns correctness? |
 |---|---|---|---|---|
-| **A — public-API magnifier (recommended)** | Windows Mag API + NVDA public APIs + documented extension points; no `_magnifier` import for the core; exclusivity via config + gesture shadowing | Higher (rebuild tracking) | Low: mandatory re-test + manifest bump + verify small stable public surface | Yes (you own tracking) |
+| **A — public-API magnifier (CHOSEN)** | Windows Mag API + NVDA public APIs + documented extension points; no `_magnifier` import; exclusivity via config + gesture shadowing; delegation via public `globalCommands.commands` | Higher (rebuild tracking) | Low: mandatory re-test + manifest bump + verify small stable public surface | Yes (you own tracking) |
 | **B — targeted version-gated patches** | Keep NVDA's magnifier; override only the specific behaviors; auto-skip a patch once upstream lands the fix | Lowest | Low–medium: re-test + rework a few guarded patches at `.1` | No (rides upstream) |
 | **C — full fork (previous default)** | Port `_magnifier` and maintain a divergent copy | Medium | **High: re-test + merge upstream `_magnifier` every release** | Yes |
 
-**Recommendation: A.** It matches the original "reimplement and fix" goal and has the lowest
-*release-induced* maintenance, which is exactly the stated concern. Choose **B** if you prefer to ride
-upstream and the desired fixes are small enough to patch. **C is not recommended** as the default given
-the maintenance concern.
+**Chosen: A (confirmed by maintainer).** It matches the original "reimplement and fix" goal and has the
+lowest *release-induced* maintenance, which is exactly the stated concern. B and C are recorded for
+context but are not the plan.
 
 **Honest trade-off / why this reverses v0.2:** v0.2 said "port, don't rewrite" to optimize for
 correctness and effort *now* (upstream `FocusManager` already handles mouse-drag priority, focus
@@ -901,5 +935,5 @@ and zero-maintenance.
 
 ---
 
-**Next step:** confirm the magnifier approach (D1: A recommended / B / C, §16.5), then execute M0 per
-§13/§15. D2–D7 are resolved. M1 starts only after M0's exit criteria pass and `M0_REPORT.md` is committed.
+**Next step:** execute M0 per §13/§15. D1–D7 are resolved (D1 = Option A, public-API magnifier). M1
+starts only after M0's exit criteria pass and `M0_REPORT.md` is committed.
