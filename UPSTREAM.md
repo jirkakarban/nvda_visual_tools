@@ -55,3 +55,11 @@ There are **no private imports** under Option A.
   own regardless of whether any PR is merged.
 - A generally-useful fix that is merged upstream reduces maintenance; record it here.
 - Never fork unrelated NVDA modules.
+
+## Supply-chain / security posture (DESIGN.md §17)
+
+- Runtime dependencies: Python standard library + NVDA public APIs only. **No third-party packages,
+  no bundled native binaries, no network code, no self-update mechanism.**
+- System DLLs are loaded only via NVDA `winBindings` or standard system search (no DLL planting).
+- The §17.4 forbidden-construct audit runs at M2, at M5 before add-on store submission, and at every
+  NVDA release (§16.6). Record audit results alongside this file each release.

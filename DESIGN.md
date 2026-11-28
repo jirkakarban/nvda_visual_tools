@@ -1,4 +1,4 @@
-# NVDA Visual Tools — Design Document (v0.6, localization + GUI access)
+# NVDA Visual Tools — Design Document (v0.7, security review)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
@@ -8,7 +8,7 @@
 > Revision history: v0.1 draft; v0.2 post-review corrections; v0.3 decisions resolved + fix matrix +
 > M0 plan; v0.4 maintenance/private-API review (§16), D1 resolved to Option A; v0.5 highlighter
 > review (§6, §7.5) against release-2026.3.1; v0.6 GUI access (§9.1) and localization (§9.2,
-> English + Czech required). Findings in §14.
+> English + Czech required); v0.7 security review (§17, binding rules + audit). Findings in §14.
 
 ## 0. Review verdict
 
@@ -62,6 +62,8 @@ explicit known-issue fix matrix (§5.9), and defines a compatibility spike (M0) 
 - Diagnostics: status, last error, "restore built-in features" action.
 - Localization: **all user-visible text in English (source) and Czech (`cs`)** — settings panels,
   script descriptions, announcements, help, manifest metadata (§9.2).
+- Security hardening: no known vulnerability classes introduced; binding rules, per-surface
+  analysis, and audits in §17.
 
 ### Out of scope (v1)
 
@@ -189,6 +191,9 @@ These are non-negotiable rules for every milestone:
    versions fall back to defaults and log a warning; never raise during provider startup.
 6. **No feature code before M0 passes.** M0 is a throwaway spike; its report updates this design
    before M1 begins.
+7. **Security rules (§17) are binding on every line of code.** No `eval`/`exec`/`pickle` on external
+   data, no subprocess/network/hooks/input synthesis, click-through outline overlays, secure-desktop
+   pause, system DLLs only. Static security audit at M2 and again at M5 (§17.4).
 
 ## 5. Magnifier design
 
@@ -315,6 +320,9 @@ path then stops the magnifier with the existing message.
 - Installed NVDA has UIAccess; portable/temporary copies may not. If unavailable, continue without
   input remapping, log once at debug, and document that mouse clicks may be inaccurate (#21156).
 - Do not attempt to elevate or acquire UIAccess from the add-on; that is outside NVDA's process model.
+- **The add-on never synthesizes keyboard or mouse input** (no `SendInput`/`keybd_event`/
+  `mouse_event`, no Windows hooks). The OS performs the coordinate remapping; panning and zoom
+  change the source rect/transform only (§17.3).
 
 ### 5.9 Known-issue fix matrix
 
@@ -468,6 +476,12 @@ consistent visual weight) or document them as physical pixels. Test at 100%, 150
 - Settings changes: invalidate the **whole window** (`InvalidateRect(None)`) and repaint immediately.
   The built-in's `refresh()` only repaints changed rects, so a style change while stationary would not
   repaint; do not inherit that behavior.
+- **Window styles are a security requirement (§17.3):** extended styles
+  `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`.
+  Click-through (the overlay can never intercept or redirect a click), never takes keyboard focus,
+  excluded from alt-tab. Outlines only — no text, no fills, no interactive content, so the overlay
+  cannot impersonate a dialog or security prompt. Hide the window on secure-desktop entry; destroy
+  it on terminate/uninstall so no orphaned topmost window survives.
 
 ### 6.6 Settings storage
 
@@ -510,6 +524,12 @@ it does not survive, store the rules as a single schema-versioned `rulesJson` st
 provider section and let the panel serialize/deserialize it (prefer this if in doubt — simpler and
 equally profile-aware). Do not store rules in a separate file: that would lose configuration-profile
 awareness.
+
+**Parsing is a security boundary (§17.3):** config files are user-editable and must be treated as
+untrusted input. Parse `rulesJson` with `json.loads` only (size-capped) — never `eval`, `exec`,
+`pickle`, or `yaml.load`. Validate every field on load (color regex, bounded numbers, role whitelist,
+rule-count cap); `appName`/`windowClassName` are match strings only and must never be used as file
+paths, commands, or format arguments.
 
 ### 6.7 Provider lifecycle and exclusivity
 
@@ -831,6 +851,10 @@ strings; removing the cs catalog must fall back to English cleanly.
 | Secure desktop / screen curtain | Medium | Reuse NVDA hooks; pause input transform; coordinate color effect |
 | Multi-monitor / DPI | Medium | Primary-only v1; test 100/150/200%; document |
 | Accessibility of settings | Medium | Keyboard navigation, labels, contrast, high-contrast test |
+| Config file as code-execution vector | High (if unmitigated) | `json.loads` + schema validation only; no `eval`/`pickle`; fuzz test (§17) |
+| Overlay input spoofing / focus theft | Medium | `WS_EX_TRANSPARENT`/`NOACTIVATE`, outlines only, click-through test (§17.3) |
+| Secure-desktop isolation weakened | High (if unmitigated) | Pause on entry; never render/capture/transform there; respect OS Mag API limits (§17.3) |
+| Supply chain / untrusted update channel | Low | No third-party deps, no network code, no self-update; add-on store review (§17.3) |
 | IP/licensing | Low | GPL-compatible; preserve headers; public APIs only; no proprietary code |
 
 ## 11. IP / licensing
@@ -912,7 +936,12 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 - DPI 100%, 150%, 200%; single and dual monitor; negative coordinates.
 - Installed vs. portable NVDA (input transform difference).
 - Windows Magnifier off, on at 100%, on at 200%.
-- Screen curtain on/off; secure desktop (UAC/lock screen).
+- Screen curtain on/off; secure desktop (UAC/lock screen): magnifier pauses, no overlay or
+  magnified content on the secure desktop, clean resume afterwards (§17.3).
+- Click **through** a highlight outline: the underlying control receives the click; the overlay
+  never takes focus (§17.4).
+- Corrupted add-on config (malformed `rulesJson`, out-of-range numbers, invalid colors, oversized
+  rule list): defaults + one warning, no crash, no code execution (§17.3).
 - NVDA restart, Reload Plugins, config profile switch, settings save/reset.
 - Add-on enable/disable/uninstall with features active; verify built-in restored.
 - Apps: Notepad, Explorer, Edge/Chrome, VS Code, Office, a Java app, a UIA app.
@@ -932,8 +961,29 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 - Settings are fully keyboard accessible.
 - All user-visible text available in English and Czech; no hardcoded user strings; English fallback
   works without the cs catalog (§9.2).
+- Security audit passes (§17.4): no forbidden constructs in the source; overlay click-through and
+  secure-desktop pause verified; corrupted config falls back to defaults without crash or code
+  execution.
 
-## 14. Review findings (v0.1 → v0.6)
+## 14. Review findings (v0.1 → v0.7)
+
+### v0.6 → v0.7 (security review)
+
+45. **Config is an attack surface:** user-editable config must be parsed with `json.loads` + schema
+    validation only — no `eval`/`exec`/`pickle`/`yaml.load` (code injection / unsafe deserialization,
+    CWE-94/502). Match strings never become paths or commands (§6.6, §17.3).
+46. **Overlay input-spoofing surface eliminated by construction:** click-through, no-activate,
+    tool-window extended styles; outlines only, no text/fills/interactive content; hidden on secure
+    desktop; destroyed on terminate (§6.5, §17.3).
+47. **Secure-desktop isolation is preserved, never worked around:** the Magnification API's OS-level
+    secure-desktop exclusion is respected; pause on entry via public `winAPI.secureDesktop`, no
+    input transform there (§5.5, §5.7, §17.3).
+48. **Forbidden-construct audit added (M2 + M5):** no subprocess/shell, no network/telemetry/
+    self-update, no Windows hooks or input synthesis, no cross-process memory access (§17.2, §17.4).
+49. **DLL-planting avoided:** system libraries only, via NVDA `winBindings`/standard system search;
+    no bundled native binaries, no DLL loading from add-on/CWD/user-writable paths (§17.3).
+50. **Privacy by construction:** no screen content ever written to disk or sent anywhere; logs carry
+    rectangles/roles/error codes only, never control text or caret content (§17.3).
 
 ### v0.5 → v0.6 (GUI access + localization, verified against release-2026.3.1)
 
@@ -1070,12 +1120,13 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
    fork); zoom/filters/tracking/panning/overview; settings; conflict detection; screen curtain/secure
    desktop. Full-screen only (D2).
 2. **M2 — Hardening.** Exception isolation, recovery caps, caret fixes, diagnostics, soak tests;
-   verify the fix matrix in §5.9.
+   verify the fix matrix in §5.9. **Security audit + config fuzzing (§17.4).**
 3. **M3 — Highlighter core.** Provider, focus/navigator/browse/math contexts, object-type rules,
    layered window rendering, DPI; verify the D7 rendering decision.
 4. **M4 — Coordinator and UI.** Exclusivity state machine, gesture routing, settings panels,
    restore/uninstall safety, profile-switch guards.
 5. **M5 — Release.** Docs, localization, packaging, add-on store review, manual matrix.
+   **Repeat the §17.4 security audit before store submission.**
 
 ## 16. Maintenance model and private-API surface (v0.4 review)
 
@@ -1162,6 +1213,91 @@ and zero-maintenance.
 3. Re-test the manual-matrix subset; bump `lastTestedNVDAVersion`.
 4. Option B/C only: diff upstream `_magnifier`; merge or rework patches.
 5. Option A: verify the public APIs are unchanged; no fork merge needed.
+6. Re-run the §17.4 static security audit and the security rows of the manual matrix.
+
+## 17. Security review (v0.7, binding)
+
+Requirement: the add-on must not introduce any known class of security vulnerability. No design can
+guarantee the absence of *all* bugs, but this section eliminates the known vulnerability classes **by
+construction** and covers the remainder with audits and tests. It is binding on every milestone
+(guardrail 7); the per-release checklist (§16.6) repeats the audit.
+
+### 17.1 Trust model and boundaries
+
+- The add-on runs **inside NVDA's process with NVDA's token**. It never elevates, never impersonates,
+  never requests privileges (§5.8). UIAccess is inherited from installed NVDA, not acquired.
+- **Untrusted inputs:** the config file (user-editable, possibly synced or corrupted); object data
+  reported by applications (rectangles, roles, names — a hostile app can report anything); screen
+  pixels (rendered live, never parsed or stored). Gesture identifiers come from NVDA core (trusted).
+- **Attacker goals addressed:** code execution via config; input interception or UI spoofing via the
+  overlay; weakening UAC/secure-desktop isolation; exfiltration of screen content; denial of service
+  via resource exhaustion; supply-chain compromise.
+
+### 17.2 Forbidden constructs (hard rules; audited at M2 and M5)
+
+| Forbidden | Vulnerability class avoided |
+|---|---|
+| `eval` / `exec` / `compile` on config or any external data | Code injection (CWE-94/95) |
+| `pickle` / `marshal` / `yaml.load` | Unsafe deserialization (CWE-502) |
+| `subprocess` / `os.system` / any shell call | Command injection (CWE-78); nothing in the design needs a subprocess |
+| Any network I/O (sockets, `urllib`, HTTP, telemetry) and self-update downloads | Data exfiltration; untrusted update channel (CWE-829/494). Updates only via the NVDA add-on store or manual `.nvda-addon` install |
+| `SetWindowsHookEx`, `SendInput`, `keybd_event`, `mouse_event` | Keystroke capture/injection (classic malware technique); would also fight NVDA's own input handling |
+| `OpenProcess` / `ReadProcessMemory` / `WriteProcessMemory` / `CreateRemoteThread` | Cross-process access/injection. Object data comes only from NVDA's public object APIs |
+| Screen capture to file; clipboard access | Privacy. The magnifier renders live pixels and never stores them |
+| Loading DLLs from the add-on dir, CWD, or user-writable paths; bundled native binaries | DLL planting (CWE-426/427). System libraries only, via NVDA `winBindings` or standard system search; ctypes prototypes are declared locally (§6.5) |
+| Registry writes, services, scheduled tasks, files outside the NVDA config API and the add-on's own directory; predictable temp files | Persistence / least privilege |
+| Executing scripts or gestures defined in config | Code injection. Gesture bindings map only to statically defined scripts |
+| Logging control text, values, or caret content | Sensitive-data exposure (CWE-532). Logs carry rectangles, roles, and error codes only |
+
+### 17.3 Per-surface analysis
+
+1. **Magnification API.** The OS itself excludes the secure desktop from magnification; never work
+   around that restriction. Pause on secure-desktop entry via public `winAPI.secureDesktop`, resume
+   on exit (§5.7). Coordinate with the screen curtain rather than fighting it (§5.7) — the curtain is
+   a privacy feature. Windows-Magnifier conflict detection is **read-only window enumeration**; the
+   add-on never manipulates another process.
+2. **Input transform.** `MagSetInputTransform` only when `systemUtils.hasUiAccess()`, never on the
+   secure desktop (§5.5, §5.8). The OS performs the remapping; the add-on never synthesizes input —
+   panning/zoom change the source rect/transform only. Without UIAccess (portable): degrade with one
+   announcement, no elevation attempts, no retry loop.
+3. **Highlight overlay.** Extended styles
+   `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE` (§6.5):
+   click-through, so the overlay can never intercept or redirect a click; never takes focus; excluded
+   from alt-tab. **Outlines only** — no text, no fills, no interactive content — so it cannot
+   impersonate a dialog or a security prompt. Hidden on secure-desktop entry; destroyed on
+   terminate/uninstall (no orphaned topmost window). The color-key collision handling (§6.5) is a
+   visual concern, not a security one.
+4. **Config and rules.** Treat the config file as attacker-controllable. `configSpec` + on-load
+   validation (guardrail 5): `#RRGGBB` regex, bounded numeric ranges (zoom, width, margin, update
+   interval, pan step), role-name whitelist, rule-count cap, schema version. `rulesJson` parsed with
+   `json.loads` only, size-capped (§6.6). `appName`/`windowClassName` are match strings only — never
+   file paths, commands, or format arguments. Malformed input → defaults + one warning; never an
+   exception during startup, never code execution.
+5. **installTasks.** `onInstall`/`onUninstall` only read/write NVDA config through the public config
+   API (§7.8). No shell, no network, no file operations outside the add-on's scope.
+6. **Privacy.** No telemetry, no network code, no screen content written to disk. Rate-limited logs
+   contain rectangles/roles/error codes only; never object values or caret text (password fields).
+7. **Supply chain and updates.** Standard library + NVDA public APIs only; **zero third-party runtime
+   dependencies**; no bundled binaries; GPL-2.0-or-later clean-room (§11). Distribution through the
+   NVDA add-on store (reviewed) or manual install; **no auto-update mechanism**. The manifest version
+   gate blocks untested NVDA versions, limiting exposure to changed behavior.
+8. **Robustness / DoS.** Recovery caps, rate-limited failure logs, bounded timers/zoom/pan, strict
+   GDI+ token lifecycle (guardrails, §5.5, §7.5) prevent resource exhaustion and log flooding.
+   Config fuzzing is part of M2 (§17.4).
+
+### 17.4 Verification
+
+- **Static audit (M2, repeated at M5 before store submission, and per §16.6 each release):**
+  grep-assisted manual review of the entire add-on source for the forbidden constructs in §17.2
+  (`eval`, `exec`, `compile`, `pickle`, `marshal`, `subprocess`, `os.system`, `socket`, `urllib`,
+  `http`, `SendInput`, `keybd_event`, `mouse_event`, `SetWindowsHookEx`, `OpenProcess`,
+  `ReadProcessMemory`, `WriteProcessMemory`, `CreateRemoteThread`, `winreg`, DLL loads from non-system
+  paths). Every hit is removed or explicitly justified in the audit record. Substring matches
+  (e.g. `literal_eval` inside NVDA itself) are reviewed manually, not auto-failed.
+- **Manual tests (matrix in §13):** UAC pause/resume with both features active; clicking *through*
+  an outline reaches the underlying control and the overlay never takes focus; corrupted config
+  falls back to defaults without crash; portable NVDA without UIAccess degrades gracefully.
+- **Acceptance:** the security audit is a v1 acceptance criterion (§13).
 
 ---
 

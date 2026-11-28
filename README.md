@@ -13,7 +13,7 @@ Empty starter project for an NVDA screen reader add-on.
   `locale/cs/manifest.ini` (Czech add-on summary/description). English is the source language.
 - `doc/en/readme.html`, `doc/cs/readme.html` - user documentation (NVDA picks the language
   automatically; a root-level readme.html would not be found).
-- `DESIGN.md` - design document (v0.6) and implementation guardrails.
+- `DESIGN.md` - design document (v0.7) and implementation guardrails.
 - `NVDA_HIGHLIGHTING.md` - research notes on NVDA highlighting and magnification.
 - `M0_REPORT.md` - compatibility-spike report template.
 - `UPSTREAM.md` - upstream provenance and private-import tracking (decision D1).
@@ -53,6 +53,14 @@ English is the source language; Czech (`cs`) is required for all user-visible te
 - Help: `doc/cs/readme.html` (English fallback `doc/en/readme.html`).
 - Update catalogs: `xgettext ... -o locale/nvda.pot`, then `msgmerge -U locale/cs/LC_MESSAGES/nvda.po locale/nvda.pot`.
 - Test with NVDA's interface language set to Czech (requires NVDA restart after changing language).
+
+## Security
+
+Binding security rules live in DESIGN.md §17 (guardrail 7). Summary: no `eval`/`exec`/`pickle` on
+config data (JSON + schema validation only), no subprocess/network/telemetry/self-update code, no
+Windows hooks or input synthesis, click-through outline overlays, secure-desktop pause, system DLLs
+only, no screen content ever stored or sent. A forbidden-construct audit runs at M2, at M5 before
+add-on store submission, and at every NVDA release (see UPSTREAM.md).
 
 ## Test
 
