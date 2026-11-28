@@ -1,4 +1,4 @@
-# NVDA Visual Tools — Design Document (v0.5, highlighter review)
+# NVDA Visual Tools — Design Document (v0.6, localization + GUI access)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
@@ -7,7 +7,8 @@
 > (highlighter review v0.5 verified against the exact release, not master).
 > Revision history: v0.1 draft; v0.2 post-review corrections; v0.3 decisions resolved + fix matrix +
 > M0 plan; v0.4 maintenance/private-API review (§16), D1 resolved to Option A; v0.5 highlighter
-> review (§6, §7.5) against release-2026.3.1. Findings in §14.
+> review (§6, §7.5) against release-2026.3.1; v0.6 GUI access (§9.1) and localization (§9.2,
+> English + Czech required). Findings in §14.
 
 ## 0. Review verdict
 
@@ -59,6 +60,8 @@ explicit known-issue fix matrix (§5.9), and defines a compatibility spike (M0) 
 - Gesture routing so the built-in magnifier cannot be started accidentally while the add-on
   magnifier is active.
 - Diagnostics: status, last error, "restore built-in features" action.
+- Localization: **all user-visible text in English (source) and Czech (`cs`)** — settings panels,
+  script descriptions, announcements, help, manifest metadata (§9.2).
 
 ### Out of scope (v1)
 
@@ -130,7 +133,14 @@ nvdaVisualTools (add-on)
 ├── visionEnhancementProviders/
 │   └── nvdaVisualToolsHighlighter.py  # provider; imports globalPlugins.nvdaVisualTools.shared
 ├── installTasks.py                  # onUninstall: restore built-in features
-└── locale/
+├── locale/
+│   ├── nvda.pot                     # extracted strings (repo only)
+│   └── cs/
+│       ├── manifest.ini             # Czech summary/description for add-on manager
+│       └── LC_MESSAGES/nvda.po/.mo  # Czech UI catalog (English = source, no catalog)
+└── doc/
+    ├── en/readme.html               # help; NVDA resolves doc/<lang>/<docFileName>
+    └── cs/readme.html
 ```
 
 ### Why this layout
@@ -717,10 +727,11 @@ spec and is semantically the built-in feature's section.
   Settings → Vision. The provider panel must include the enable checkbox and call the coordinator.
   Details in §9.1.
 - `addonHandler.initTranslation()` in every module containing translatable strings; use
-  `pgettext` with a stable context for script/setting labels.
+  `pgettext` with a stable context for script/setting labels. Full localization design: §9.2.
 - Logging: `logHandler` at debug level, gated by a debug flag; never log every 12 ms tick. Include
   a diagnostics section in settings (last error, active state, conflict check result).
-- Help: `readme.html` with commands, settings, known limitations, and the uninstall/restore note.
+- Help: `doc/en/readme.html` + `doc/cs/readme.html` with commands, settings, known limitations, and
+  the uninstall/restore note (language resolution: §9.2).
 
 ### 9.1 User configuration and GUI access
 
@@ -734,7 +745,7 @@ panels** and **gestures**. Both features are reachable from the NVDA menu (`NVDA
 | Magnifier settings panel | NVDA menu → Preferences → Settings → **Visual Tools** (dedicated category, `gui.SettingsPanel` registered by the GlobalPlugin) | Enable checkbox (user intent, §8.1); zoom level + step; tracking targets (focus/caret/review/navigator/mouse); `preferCaret`; center/relative tracking; color filter; pan step; advanced group (update interval, conflict check, failure announcements); **"Restore built-in magnifier and highlight"** button (§7.8); read-only diagnostics (active state, last error, conflict result) |
 | Highlighter settings panel | NVDA menu → Preferences → Settings → **Vision** → "Visual Tools Highlight" (location required by the vision framework) | Enable checkbox applied immediately via `providerControl` (§6.6); default color/width/style/margin; per-context overrides (§6.3); rule editor: add/remove/reorder rules matching role/app/window class (§6.2); color-key collision warning (§6.5) |
 | Quick commands | Gestures (§7.7); listed and remappable under NVDA menu → Preferences → **Input Gestures** | Toggle magnifier, zoom in/out, filter cycle, pan, overview. Every script defines a `category` (e.g. "Visual Tools") and a translatable `__doc__` so it is discoverable and grouped in the Input Gestures dialog |
-| Help | Add-on help (`readme.html`) via NVDA menu → Help | Commands, settings locations, limitations, uninstall/restore note |
+| Help | Add-on help (`doc/<lang>/readme.html`, English/Czech) via NVDA menu → Help | Commands, settings locations, limitations, uninstall/restore note |
 
 UX notes:
 
@@ -748,6 +759,59 @@ UX notes:
   immediately for parity with the built-in magnifier behavior — decide in M4 and keep it consistent.
 - All panels are standard wx controls with proper labels and tab order, usable with keyboard and
   screen reader; no custom-drawn-only controls.
+
+### 9.2 Localization (English + Czech required)
+
+Requirement: every user-visible string ships in **English** (source language) and **Czech (`cs`)**.
+Mechanics verified against release-2026.3.1 (`addonHandler`, `controlTypes`, `utils.displayString`).
+
+**Mechanism (all public API):**
+
+- `addonHandler.initTranslation()` at the top of every module containing user-visible strings
+  injects `_`, `ngettext`, `pgettext`, `npgettext` bound to the add-on catalog
+  `locale/<lang>/LC_MESSAGES/nvda.mo` (domain `nvda`). Language = NVDA's interface language
+  (`languageHandler.getLanguage()`); `fallback=True`, so missing translations fall back to the
+  English source string. English therefore needs no catalog file.
+- **Translated manifest:** `locale/cs/manifest.ini` overrides `summary`/`description` shown in the
+  add-on manager / add-on store (`_translatedManifestPaths`).
+- **Translated help:** `Addon.getDocFilePath` resolves `doc/<lang>/<docFileName>` with fallback
+  full language → base language → `en`. Ship `doc/en/readme.html` and `doc/cs/readme.html`;
+  manifest keeps `docFileName = "readme.html"`. (A root-level `readme.html` is **not** found.)
+- **Role labels in the rule editor:** display `controlTypes.Role.displayString` — NVDA core already
+  translates role labels (Czech included), so the editor gets Czech role names for free. Config
+  still stores enum names (§6.2); stored values are never translated.
+- `installTasks.py` messages may also call `initTranslation()` (supported by `addonHandler`).
+- Language change follows NVDA's interface language setting and applies after an NVDA restart
+  (standard NVDA behavior; catalogs are bound at module import).
+
+**What must be translatable:** script descriptions and categories (Input Gestures dialog), all
+settings panel labels and buttons (§9.1), the provider display name, the rule editor, every spoken
+announcement (conflict, start failure, limitation, restore), diagnostics labels, help pages, and
+manifest summary/description. **Not translated:** log messages, config keys/values, role enum names
+in storage, `#RRGGBB` colors, gesture identifiers.
+
+**Czech specifics:**
+
+- PO header: `Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;` — use
+  `ngettext` for every count-dependent string (e.g. rule counts).
+- Use `pgettext` with stable contexts for short ambiguous labels ("Style", "Margin", "Enabled").
+- Translator comments (`# Translators: ...`) on every non-obvious string.
+
+**Workflow:**
+
+- Extract: `xgettext` (Python, keywords `_`, `pgettext:1c,2`, `ngettext:1,2`, `npgettext:1c,2,3`,
+  `--from-code=UTF-8`) → `locale/nvda.pot`; update catalogs with `msgmerge -U`.
+- Compile: `msgfmt locale/cs/LC_MESSAGES/nvda.po -o locale/cs/LC_MESSAGES/nvda.mo`. Installed NVDA
+  bundles `msgfmt.exe` (`C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe`, verified);
+  `xgettext`/`msgmerge` are **not** bundled — install gettext tools for catalog maintenance.
+- Bundle ships compiled `.mo` files, `locale/cs/manifest.ini`, and `doc/en` + `doc/cs`; `.po`/`.pot`
+  sources live in the repo (including them in the bundle is harmless but unnecessary).
+- Strings must be written translatable from M1/M3/M4 onward (no retrofit at M5); M5 completes the
+  Czech catalog and runs the language matrix.
+
+**Testing:** manual matrix (§13) runs with NVDA interface in English **and Czech**: every panel,
+script description, announcement, and help page appears in Czech; audit for hardcoded user-visible
+strings; removing the cs catalog must fall back to English cleanly.
 
 ## 10. Risks and mitigations
 
@@ -853,6 +917,7 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 - Add-on enable/disable/uninstall with features active; verify built-in restored.
 - Apps: Notepad, Explorer, Edge/Chrome, VS Code, Office, a Java app, a UIA app.
 - Browse mode, focus mode, OCR, math navigation.
+- NVDA interface language: English and Czech (all panels, gestures, announcements, help; §9.2).
 
 ### Acceptance criteria (v1)
 
@@ -865,8 +930,25 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 - All magnifier gestures in the routing table work in both modes.
 - Highlighter outlines are visible at 100/150/200% DPI and on light/dark backgrounds.
 - Settings are fully keyboard accessible.
+- All user-visible text available in English and Czech; no hardcoded user strings; English fallback
+  works without the cs catalog (§9.2).
 
-## 14. Review findings (v0.1 → v0.5)
+## 14. Review findings (v0.1 → v0.6)
+
+### v0.5 → v0.6 (GUI access + localization, verified against release-2026.3.1)
+
+40. **Add-on translation mechanics verified:** `initTranslation()` binds `_`/`ngettext`/`pgettext`/
+    `npgettext` to `locale/<lang>/LC_MESSAGES/nvda.mo` (domain `nvda`), language from
+    `languageHandler.getLanguage()`, English fallback built in (§9.2).
+41. **Manifest and help are localizable:** `locale/<lang>/manifest.ini` overrides summary/description;
+    help resolves `doc/<lang>/<docFileName>` with `en` fallback — a root-level `readme.html` is not
+    found, so the scaffold moves to `doc/en/` + `doc/cs/` (§9.2).
+42. **Czech role names come free:** `controlTypes.Role.displayString` uses NVDA core translations;
+    the rule editor displays it while config stores enum names (§6.2, §9.2).
+43. **Tooling:** installed NVDA bundles only `msgfmt.exe` (`miscDeps/tools`); `xgettext`/`msgmerge`
+    must be installed separately for catalog maintenance (§9.2).
+44. **No documented menu extension point:** NVDA/Tools menu items are not an add-on extension point;
+    GUI access = settings panels + gestures (§9.1).
 
 ### v0.4 → v0.5 (highlighter review against release-2026.3.1 source)
 

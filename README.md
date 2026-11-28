@@ -9,27 +9,50 @@ Empty starter project for an NVDA screen reader add-on.
 - `visionEnhancementProviders/` - the custom highlighter provider.
 - `installTasks.py` - restores built-in features on uninstall.
 - `appModules/` - app modules (not used yet).
-- `locale/` - translations (optional).
-- `readme.html` - user documentation.
-- `DESIGN.md` - design document (v0.5) and implementation guardrails.
+- `locale/` - translations: `locale/cs/LC_MESSAGES/nvda.po` (Czech catalog),
+  `locale/cs/manifest.ini` (Czech add-on summary/description). English is the source language.
+- `doc/en/readme.html`, `doc/cs/readme.html` - user documentation (NVDA picks the language
+  automatically; a root-level readme.html would not be found).
+- `DESIGN.md` - design document (v0.6) and implementation guardrails.
 - `NVDA_HIGHLIGHTING.md` - research notes on NVDA highlighting and magnification.
 - `M0_REPORT.md` - compatibility-spike report template.
 - `UPSTREAM.md` - upstream provenance and private-import tracking (decision D1).
 
 ## Prerequisites (installed)
 
-- Python 3.13.17, Git 2.56.1, 7-Zip 26.06, VS Code 1.148, SCons 4.11.1, gettext (NVDA bundles msgfmt).
+- Python 3.13.17, Git 2.56.1, 7-Zip 26.06, VS Code 1.148, SCons 4.11.1.
+- gettext: NVDA bundles only `msgfmt.exe` (`miscDeps\tools`); install full gettext for
+  `xgettext`/`msgmerge` catalog maintenance.
 - NVDA 2026.3.1 for testing.
 
 ## Build
 
+Compile the Czech catalog first (NVDA bundles msgfmt; xgettext/msgmerge for catalog maintenance
+must be installed separately — see DESIGN.md §9.2):
+
 ```powershell
-python -m zipfile -c nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins visionEnhancementProviders installTasks.py locale readme.html
+& "C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe" locale\cs\LC_MESSAGES\nvda.po -o locale\cs\LC_MESSAGES\nvda.mo
 ```
 
-Or with 7-Zip (UTF-8 names): `7z a -tzip -mcu=on nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins visionEnhancementProviders installTasks.py locale readme.html`
+Then package (include `doc`, not a root readme.html):
+
+```powershell
+python -m zipfile -c nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins visionEnhancementProviders installTasks.py locale doc
+```
+
+Or with 7-Zip (UTF-8 names): `7z a -tzip -mcu=on nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins visionEnhancementProviders installTasks.py locale doc`
 
 Do not include `DESIGN.md`, `NVDA_HIGHLIGHTING.md`, or `M0_REPORT.md` in the add-on bundle.
+
+## Localization
+
+English is the source language; Czech (`cs`) is required for all user-visible text (DESIGN.md §9.2).
+
+- UI strings: `addonHandler.initTranslation()` + `locale/cs/LC_MESSAGES/nvda.po` → `.mo`.
+- Add-on manager summary/description: `locale/cs/manifest.ini`.
+- Help: `doc/cs/readme.html` (English fallback `doc/en/readme.html`).
+- Update catalogs: `xgettext ... -o locale/nvda.pot`, then `msgmerge -U locale/cs/LC_MESSAGES/nvda.po locale/nvda.pot`.
+- Test with NVDA's interface language set to Czech (requires NVDA restart after changing language).
 
 ## Test
 
