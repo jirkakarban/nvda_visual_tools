@@ -1107,6 +1107,8 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 
 ## 15. Milestones (revised)
 
+Task-level breakdown (work packages, sizes, verification, decision gates): `IMPLEMENTATION_PLAN.md`.
+
 0. **M0 — Compatibility spike (throwaway; no user-facing features).**
    - Create the minimal `globalPlugins/nvdaVisualTools/` package and a no-op highlighter provider.
    - Verify provider discovery and enable/disable from Settings → Vision.

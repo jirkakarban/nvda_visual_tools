@@ -14,6 +14,7 @@ Empty starter project for an NVDA screen reader add-on.
 - `doc/en/readme.html`, `doc/cs/readme.html` - user documentation (NVDA picks the language
   automatically; a root-level readme.html would not be found).
 - `DESIGN.md` - design document (v0.7) and implementation guardrails.
+- `IMPLEMENTATION_PLAN.md` - task-level implementation plan (M0-M5 work packages, decision gates).
 - `NVDA_HIGHLIGHTING.md` - research notes on NVDA highlighting and magnification.
 - `M0_REPORT.md` - compatibility-spike report template.
 - `UPSTREAM.md` - upstream provenance and private-import tracking (decision D1).
