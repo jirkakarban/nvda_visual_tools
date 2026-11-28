@@ -432,7 +432,7 @@ consistent visual weight) or document them as physical pixels. Test at 100%, 150
 
 ### 6.5 Rendering details
 
-- Reuse `vision.util.getContextRect(context, obj=...)` (private but proven) to get focus/navigator/
+- Reuse `vision.util.getContextRect(context, obj=...)` (public, proven) to get focus/navigator/
   browse-mode rectangles, including OCR and math. Isolate the import in `nvdaCompat.py`.
 - Dirty-rect repaint: invalidate the previous and current rect for each context; expand by
   `width + margin + 2` to erase anti-aliasing residue.
@@ -525,6 +525,9 @@ Supported by public extension points, deliberately out of v1 scope:
   `getContextRect(Context.CARET)`. The built-in does not highlight the caret outside browse mode.
 - **Object-move refresh**: register `post_objectUpdate` (property `location`) for currently
   highlighted objects to fix stale outlines on scroll/animation. Budget the extra COM calls.
+  Alternative: periodic position re-checks on the existing paint timer (the approach the
+  "NVDA Highlighter Plus" proof-of-concept uses to reduce flicker/stale rects); simpler, but costs
+  COM calls even when nothing moves. Choose between the two in v1.1 based on measured cost.
 - **Mouse / foreground contexts**: `Context.MOUSE` and `post_foregroundChange` exist; not needed for v1.
 
 ## 7. Mutual exclusivity and gesture routing
