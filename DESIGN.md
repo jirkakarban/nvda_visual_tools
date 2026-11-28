@@ -715,11 +715,39 @@ spec and is semantically the built-in feature's section.
   registration.
 - Settings: a dedicated category (e.g. "Visual Tools") plus the provider panel under
   Settings → Vision. The provider panel must include the enable checkbox and call the coordinator.
+  Details in §9.1.
 - `addonHandler.initTranslation()` in every module containing translatable strings; use
   `pgettext` with a stable context for script/setting labels.
 - Logging: `logHandler` at debug level, gated by a debug flag; never log every 12 ms tick. Include
   a diagnostics section in settings (last error, active state, conflict check result).
 - Help: `readme.html` with commands, settings, known limitations, and the uninstall/restore note.
+
+### 9.1 User configuration and GUI access
+
+NVDA has no traditional menu bar and **no documented extension point for adding NVDA/Tools menu
+items** (appending to `gui.mainFrame.sysTrayIcon.toolsMenu` is an undocumented wx surface — do not
+use it, per the maintenance policy). The documented, fully accessible GUI surfaces are **settings
+panels** and **gestures**. Both features are reachable from the NVDA menu (`NVDA+N`):
+
+| Surface | Path | Contents |
+|---|---|---|
+| Magnifier settings panel | NVDA menu → Preferences → Settings → **Visual Tools** (dedicated category, `gui.SettingsPanel` registered by the GlobalPlugin) | Enable checkbox (user intent, §8.1); zoom level + step; tracking targets (focus/caret/review/navigator/mouse); `preferCaret`; center/relative tracking; color filter; pan step; advanced group (update interval, conflict check, failure announcements); **"Restore built-in magnifier and highlight"** button (§7.8); read-only diagnostics (active state, last error, conflict result) |
+| Highlighter settings panel | NVDA menu → Preferences → Settings → **Vision** → "Visual Tools Highlight" (location required by the vision framework) | Enable checkbox applied immediately via `providerControl` (§6.6); default color/width/style/margin; per-context overrides (§6.3); rule editor: add/remove/reorder rules matching role/app/window class (§6.2); color-key collision warning (§6.5) |
+| Quick commands | Gestures (§7.7); listed and remappable under NVDA menu → Preferences → **Input Gestures** | Toggle magnifier, zoom in/out, filter cycle, pan, overview. Every script defines a `category` (e.g. "Visual Tools") and a translatable `__doc__` so it is discoverable and grouped in the Input Gestures dialog |
+| Help | Add-on help (`readme.html`) via NVDA menu → Help | Commands, settings locations, limitations, uninstall/restore note |
+
+UX notes:
+
+- The two features live in two settings categories (Vision is framework-mandated for the
+  highlighter). The Visual Tools panel includes a one-line pointer: "Outline highlighting is
+  configured under Settings → Vision → Visual Tools Highlight", so users do not have to guess.
+- Enabling either feature from its panel goes through the coordinator (§7); the panel never
+  bypasses mutual exclusivity. Disabling restores the built-in feature per the snapshot.
+- Settings changes apply immediately where the framework does so (highlighter enable checkbox);
+  magnifier panel changes apply on OK/Apply, except the enable checkbox which may start/stop
+  immediately for parity with the built-in magnifier behavior — decide in M4 and keep it consistent.
+- All panels are standard wx controls with proper labels and tab order, usable with keyboard and
+  screen reader; no custom-drawn-only controls.
 
 ## 10. Risks and mitigations
 
