@@ -1,0 +1,234 @@
+"""Session-scoped coordination between the add-on magnifier and NVDA's built-in features."""
+
+import datetime
+
+import ctypes
+
+import addonHandler
+
+addonHandler.initTranslation()
+
+import config  # noqa: E402
+import globalCommands  # noqa: E402
+import ui  # noqa: E402
+from logHandler import log  # noqa: E402
+
+from . import nvdaCompat, shared
+from .magnifier.base import MagnifierController
+from .magnifier.config import MagnifierSettings
+from .magnifier.errorHandling import MagnifierStartError
+
+COORDINATOR_PATH = ("nvdaVisualTools", "coordinator")
+
+
+class Coordinator:
+	def __init__(self):
+		self.settings = MagnifierSettings()
+		self.magnifier = MagnifierController(self.settings)
+		self._suppressMagnifier = False
+		self._snapshotMagnifier = None
+		self._saveGuardRegistered = False
+		self._secureDesktopRegistered = False
+
+	# --- lifecycle -------------------------------------------------------------------------
+
+	def onPluginInit(self):
+		"""Runs before `_magnifier.initialize()` in core.py; only config changes are safe here."""
+		shared.ensureVisionSpecs()
+		self._repairStaleSnapshot()
+		if self.settings.enabled:
+			self._takeOverMagnifier()
+		self._registerSecureDesktop()
+
+	def postStartup(self):
+		"""Runs after the core event loop starts; safe to touch wx/GUI and the Magnification API."""
+		log.info("Visual Tools: post-startup (enabled=%s)", self.settings.enabled)
+		if self.settings.enabled and not self.magnifier.isActive:
+			self._startMagnifier()
+
+	def onPluginTerminate(self):
+		try:
+			self.magnifier.stop(persist=False)
+		finally:
+			self._restoreBuiltInMagnifier(start=False)
+			self._unregisterSaveGuard()
+			self._unregisterSecureDesktop()
+
+	# --- magnifier user intent -------------------------------------------------------------
+
+	def setMagnifierEnabled(self, enabled):
+		if enabled:
+			if self.magnifier.isActive:
+				return
+			self._takeOverMagnifier()
+			self.settings.enabled = True
+			self.settings.save()
+			self._startMagnifier()
+		else:
+			if not self.magnifier.isActive:
+				self.settings.enabled = False
+				self.settings.save()
+				return
+			self.magnifier.stop(persist=True)
+			self._restoreBuiltInMagnifier(start=True)
+			# Translators: Announced when the Visual Tools magnifier is disabled.
+			ui.message(_("Visual Tools magnifier disabled"))
+
+	def toggleMagnifier(self):
+		self.setMagnifierEnabled(not self.magnifier.isActive)
+
+	def _startMagnifier(self):
+		try:
+			self.magnifier.start()
+		except MagnifierStartError as error:
+			self.settings.enabled = False
+			self.settings.lastError = error.message
+			self.settings.save()
+			self._restoreBuiltInMagnifier(start=True)
+			ui.message(error.message)
+		except Exception as error:
+			log.error("Visual Tools magnifier failed to start", exc_info=True)
+			self.settings.enabled = False
+			self.settings.lastError = str(error)
+			self.settings.save()
+			self._restoreBuiltInMagnifier(start=True)
+			# Translators: Announced when the magnifier fails unexpectedly.
+			ui.message(_("The magnifier could not start."))
+		else:
+			# Translators: Announced when the Visual Tools magnifier starts.
+			ui.message(_("Visual Tools magnifier enabled"))
+
+	# --- built-in suppression --------------------------------------------------------------
+
+	def _takeOverMagnifier(self):
+		if self._suppressMagnifier:
+			return
+		storedSuppress = shared.toBool(shared.readValue(COORDINATOR_PATH + ("suppressBuiltIn",), False))
+		if storedSuppress:
+			# Preserve the original snapshot across a crash/restart.
+			self._snapshotMagnifier = shared.toBool(
+				shared.readValue(COORDINATOR_PATH + ("builtInMagnifierSnapshot",), False),
+			)
+		else:
+			self._snapshotMagnifier = self._builtInMagnifierEnabled()
+		if self._builtInMagnificationActive():
+			try:
+				globalCommands.commands.script_toggleMagnifier(None)
+			except Exception:
+				log.debugWarning("Visual Tools: could not stop the built-in magnifier", exc_info=True)
+		config.conf["magnifier"]["enabled"] = False
+		self._suppressMagnifier = True
+		self._registerSaveGuard()
+		self._writeSnapshot()
+		log.info("Visual Tools: built-in magnifier suppressed (snapshot=%s)", self._snapshotMagnifier)
+
+	def _restoreBuiltInMagnifier(self, start):
+		if self._snapshotMagnifier is None:
+			return
+		config.conf["magnifier"]["enabled"] = self._snapshotMagnifier
+		wasSuppressed = self._suppressMagnifier
+		self._suppressMagnifier = False
+		if start and wasSuppressed and self._snapshotMagnifier:
+			if self.magnifier.detectsWindowsMagnifier():
+				log.info("Visual Tools: Windows Magnifier is running; not starting the built-in magnifier")
+			else:
+				try:
+					globalCommands.commands.script_toggleMagnifier(None)
+				except Exception:
+					log.debugWarning("Visual Tools: could not restore the built-in magnifier", exc_info=True)
+		self._writeSnapshot(active=False)
+
+	@staticmethod
+	def _builtInMagnifierEnabled():
+		return shared.toBool(shared.readValue(["magnifier", "enabled"], False))
+
+	@staticmethod
+	def _builtInMagnificationActive():
+		try:
+			effect = nvdaCompat.magnification.MAGCOLOREFFECT()
+			nvdaCompat.magnification.MagGetFullscreenColorEffect(ctypes.byref(effect))
+			return True
+		except Exception:
+			return False
+
+	# --- save guard ------------------------------------------------------------------------
+
+	def _registerSaveGuard(self):
+		if self._saveGuardRegistered:
+			return
+		config.pre_configSave.register(self._onPreSave)
+		config.post_configSave.register(self._onPostSave)
+		self._saveGuardRegistered = True
+
+	def _unregisterSaveGuard(self):
+		if not self._saveGuardRegistered:
+			return
+		try:
+			config.pre_configSave.unregister(self._onPreSave)
+			config.post_configSave.unregister(self._onPostSave)
+		except Exception:
+			pass
+		self._saveGuardRegistered = False
+
+	def _onPreSave(self):
+		if self._suppressMagnifier and self._snapshotMagnifier is not None:
+			config.conf["magnifier"]["enabled"] = self._snapshotMagnifier
+
+	def _onPostSave(self):
+		if self._suppressMagnifier:
+			config.conf["magnifier"]["enabled"] = False
+
+	# --- persisted snapshot / repair -------------------------------------------------------
+
+	def _writeSnapshot(self, active=True):
+		try:
+			shared.writeValue(COORDINATOR_PATH + ("builtInMagnifierSnapshot",), bool(self._snapshotMagnifier))
+			shared.writeValue(COORDINATOR_PATH + ("suppressBuiltIn",), bool(active))
+			shared.writeValue(
+				COORDINATOR_PATH + ("snapshotTimestamp",),
+				datetime.datetime.now().isoformat(timespec="seconds"),
+			)
+			if active:
+				config.conf.save()
+		except Exception:
+			log.debugWarning("Visual Tools: could not write coordinator snapshot", exc_info=True)
+
+	def _repairStaleSnapshot(self):
+		"""If the add-on feature is off but a suppression flag survived a crash, restore the built-in."""
+		try:
+			suppress = shared.toBool(shared.readValue(COORDINATOR_PATH + ("suppressBuiltIn",), False))
+			if suppress and not self.settings.enabled:
+				snapshot = shared.toBool(
+					shared.readValue(COORDINATOR_PATH + ("builtInMagnifierSnapshot",), False),
+				)
+				config.conf["magnifier"]["enabled"] = snapshot
+				shared.writeValue(COORDINATOR_PATH + ("suppressBuiltIn",), False)
+				log.info("Visual Tools: repaired a stale built-in magnifier suppression")
+		except Exception:
+			log.debugWarning("Visual Tools: stale snapshot repair failed", exc_info=True)
+
+	# --- secure desktop --------------------------------------------------------------------
+
+	def _registerSecureDesktop(self):
+		if self._secureDesktopRegistered or nvdaCompat.secureDesktop is None:
+			return
+		try:
+			nvdaCompat.secureDesktop.post_secureDesktopStateChange.register(self._onSecureDesktop)
+			self._secureDesktopRegistered = True
+		except Exception:
+			log.debugWarning("Visual Tools: secure desktop hook failed", exc_info=True)
+
+	def _unregisterSecureDesktop(self):
+		if not self._secureDesktopRegistered:
+			return
+		try:
+			nvdaCompat.secureDesktop.post_secureDesktopStateChange.unregister(self._onSecureDesktop)
+		except Exception:
+			pass
+		self._secureDesktopRegistered = False
+
+	def _onSecureDesktop(self, isSecureDesktop):
+		if isSecureDesktop:
+			self.magnifier.pause()
+		else:
+			self.magnifier.resume()

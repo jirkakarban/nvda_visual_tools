@@ -1,11 +1,10 @@
 # Czech translations for the NVDA Visual Tools add-on.
 # Distributed under the same license as the add-on (GPL-2.0-or-later).
-# Skeleton catalog: strings are extracted with xgettext during M1-M5 (DESIGN.md 9.2).
 msgid ""
 msgstr ""
 "Project-Id-Version: nvdaVisualTools 0.1.0\n"
 "Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-11-28 00:00+0100\n"
+"PO-Revision-Date: 2026-11-30 00:00+0100\n"
 "Last-Translator: Jirka <jirka@example.com>\n"
 "Language-Team: Czech\n"
 "Language: cs\n"
@@ -13,3 +12,135 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
+
+# Script category shown in NVDA's Input Gestures dialog.
+msgid "Visual Tools"
+msgstr "Vizuální nástroje"
+
+# Name of the outline highlighting provider.
+msgid "Visual Tools Highlight"
+msgstr "Zvýraznění Vizuálních nástrojů"
+
+# Announcements.
+msgid "Visual Tools magnifier enabled"
+msgstr "Zvětšovací lupa Vizuálních nástrojů zapnuta"
+
+msgid "Visual Tools magnifier disabled"
+msgstr "Zvětšovací lupa Vizuálních nástrojů vypnuta"
+
+msgid "The magnifier could not start."
+msgstr "Zvětšovací lupu se nepodařilo spustit."
+
+msgid "The magnification API is not available on this system."
+msgstr "Rozhraní pro zvětšování není v tomto systému dostupné."
+
+msgid "Cannot start the magnifier. Another magnifier application may already be running."
+msgstr "Zvětšovací lupu nelze spustit. Možná je již spuštěna jiná zvětšovací aplikace."
+
+msgid "Cannot start the magnifier while the screen curtain is active."
+msgstr "Zvětšovací lupu nelze spustit, dokud je aktivní clona obrazovky."
+
+msgid "The magnifier stopped because of repeated errors."
+msgstr "Zvětšovací lupa byla zastavena kvůli opakovaným chybám."
+
+# Announces the magnification level, e.g. "250 percent". Keep {zoom}.
+msgid "{zoom} percent"
+msgstr "{zoom} procent"
+
+msgid "Normal"
+msgstr "Normální"
+
+msgid "Grayscale"
+msgstr "Odstíny šedi"
+
+msgid "Inverted"
+msgstr "Invertované"
+
+msgid "Entire screen overview"
+msgstr "Přehled celé obrazovky"
+
+msgid "Back to normal view"
+msgstr "Zpět na normální zobrazení"
+
+# Announces a tracking toggle, e.g. "Follow mouse on". Keep {target} and {state}.
+msgid "Follow {target} {state}"
+msgstr "Sledovat {target}: {state}"
+
+msgid "on"
+msgstr "zapnuto"
+
+msgid "off"
+msgstr "vypnuto"
+
+msgid "mouse"
+msgstr "myš"
+
+msgid "system focus"
+msgstr "systémové ohnisko"
+
+msgid "review cursor"
+msgstr "kurzor prohlížení"
+
+msgid "navigator object"
+msgstr "objekt navigátoru"
+
+msgid "Only the full-screen magnifier view is available in Visual Tools."
+msgstr "V Vizuálních nástrojích je dostupné pouze zobrazení na celou obrazovku."
+
+msgid "This magnifier command is not available."
+msgstr "Tento příkaz lupy není dostupný."
+
+# Script descriptions (Input Gestures dialog).
+msgid "Toggles the Visual Tools magnifier"
+msgstr "Přepíná zvětšovací lupu Vizuálních nástrojů"
+
+msgid "Increases the magnifier zoom level"
+msgstr "Zvětší úroveň přiblížení lupy"
+
+msgid "Decreases the magnifier zoom level"
+msgstr "Zmenší úroveň přiblížení lupy"
+
+msgid "Cycles the magnifier color filter"
+msgstr "Přepíná barevný filtr lupy"
+
+msgid "Pans the magnified view left"
+msgstr "Posune zvětšené zobrazení doleva"
+
+msgid "Pans the magnified view right"
+msgstr "Posune zvětšené zobrazení doprava"
+
+msgid "Pans the magnified view up"
+msgstr "Posune zvětšené zobrazení nahoru"
+
+msgid "Pans the magnified view down"
+msgstr "Posune zvětšené zobrazení dolů"
+
+msgid "Pans the magnified view to the left edge"
+msgstr "Posune zvětšené zobrazení k levému okraji"
+
+msgid "Pans the magnified view to the right edge"
+msgstr "Posune zvětšené zobrazení k pravému okraji"
+
+msgid "Pans the magnified view to the top edge"
+msgstr "Posune zvětšené zobrazení k hornímu okraji"
+
+msgid "Pans the magnified view to the bottom edge"
+msgstr "Posune zvětšené zobrazení k dolnímu okraji"
+
+msgid "Temporarily shows an overview of the entire screen"
+msgstr "Dočasně zobrazí přehled celé obrazovky"
+
+msgid "Toggles magnifier mouse tracking"
+msgstr "Přepíná sledování myši lupou"
+
+msgid "Toggles magnifier system focus tracking"
+msgstr "Přepíná sledování systémového ohniska lupou"
+
+msgid "Toggles magnifier review cursor tracking"
+msgstr "Přepíná sledování kurzoru prohlížení lupou"
+
+msgid "Toggles magnifier navigator object tracking"
+msgstr "Přepíná sledování objektu navigátoru lupou"
+
+msgid "Cycles the magnifier view (full-screen only in this version)"
+msgstr "Přepíná zobrazení lupy (v této verzi pouze na celou obrazovku)"

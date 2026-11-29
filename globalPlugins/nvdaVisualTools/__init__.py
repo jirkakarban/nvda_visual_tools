@@ -1,69 +1,260 @@
-# NVDA Visual Tools add-on
-# M0 compatibility spike package. This module is throwaway code: it is replaced by the real
-# implementation in M1 after every M0 exit criterion passes (DESIGN.md 13/15).
-
-import os
+# NVDA Visual Tools add-on.
+# Full-screen magnifier implementation on public Windows/NVDA APIs (no `_magnifier` fork).
 
 import addonHandler
 
 addonHandler.initTranslation()
 
-import config  # noqa: E402
+import globalCommands  # noqa: E402
 import globalPluginHandler  # noqa: E402
-import logHandler  # noqa: E402
 import ui  # noqa: E402
 import wx  # noqa: E402
 from scriptHandler import script  # noqa: E402
 
-from . import m0probes  # noqa: E402
+from . import shared  # noqa: E402
+from .coordinator import Coordinator  # noqa: E402
 
-log = logHandler.log
-
-# Translators: Script category shown in NVDA's Input Gestures dialog.
-SCRCAT_VISUAL_TOOLS = _("Visual Tools")
-
-# M0: register the add-on config section early, before reading it. The real settings schema
-# arrives in M1 (DESIGN.md 8). Registered as a plain dict section; M0 verifies that it survives
-# config save/load and profile switches.
-config.conf.spec["nvdaVisualTools"] = {
-	"magnifier": {
-		"enabled": "boolean(default=false)",
-	},
-	"coordinator": {
-		"suppressBuiltIn": "boolean(default=false)",
-		"builtInMagnifierSnapshot": "boolean(default=false)",
-		"builtInHighlighterSnapshot": "boolean(default=false)",
-	},
+#: Maps an add-on action to the built-in global-command script used when the add-on magnifier is off.
+DELEGATED_SCRIPTS = {
+	"zoomIn": "zoomIn",
+	"zoomOut": "zoomOut",
+	"filter": "cycleFilters",
+	"panLeft": "panLeft",
+	"panRight": "panRight",
+	"panUp": "panUp",
+	"panDown": "panDown",
+	"panToLeftEdge": "panToLeftEdge",
+	"panToRightEdge": "panToRightEdge",
+	"panToTopEdge": "panToTopEdge",
+	"panToBottomEdge": "panToBottomEdge",
+	"overview": "showEntireScreenOverview",
+	"followMouse": "toggleFollowMouse",
+	"followFocus": "toggleFollowSystemFocus",
+	"followReview": "toggleFollowReview",
+	"followNavigator": "toggleFollowNavigatorObject",
 }
 
 
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
-	scriptCategory = SCRCAT_VISUAL_TOOLS
+	scriptCategory = shared.SCRCAT_VISUAL_TOOLS
 
 	def __init__(self):
 		super().__init__()
-		log.info("M0PROBE|plugin-init")
-		m0probes.on_plugin_init(self)
-		# Probes run once the vision framework has finished postGuiInit and providers are active.
-		wx.CallLater(8000, m0probes.run_probes)
+		self.coordinator = Coordinator()
+		self.coordinator.onPluginInit()
+		# The Magnification API/GUI is safe only after the core event loop starts.
+		wx.CallAfter(self.coordinator.postStartup)
 
 	def terminate(self):
-		log.info("M0PROBE|plugin-terminate")
-		m0probes.on_plugin_terminate(self)
-		super().terminate()
+		try:
+			self.coordinator.onPluginTerminate()
+		finally:
+			super().terminate()
+
+	# --- routing ---------------------------------------------------------------------------
+
+	def _route(self, action, gesture):
+		if action == "toggle":
+			self.coordinator.toggleMagnifier()
+			return
+		if self.coordinator.magnifier.isActive:
+			self._handleActive(action)
+		else:
+			self._delegate(action, gesture)
+
+	def _handleActive(self, action):
+		magnifier = self.coordinator.magnifier
+		if action == "zoomIn":
+			magnifier.zoomIn()
+		elif action == "zoomOut":
+			magnifier.zoomOut()
+		elif action == "filter":
+			magnifier.cycleFilter()
+		elif action == "panLeft":
+			magnifier.pan(-self.coordinator.settings.panStepPercent, 0)
+		elif action == "panRight":
+			magnifier.pan(self.coordinator.settings.panStepPercent, 0)
+		elif action == "panUp":
+			magnifier.pan(0, -self.coordinator.settings.panStepPercent)
+		elif action == "panDown":
+			magnifier.pan(0, self.coordinator.settings.panStepPercent)
+		elif action == "panToLeftEdge":
+			magnifier.panToEdge("left")
+		elif action == "panToRightEdge":
+			magnifier.panToEdge("right")
+		elif action == "panToTopEdge":
+			magnifier.panToEdge("top")
+		elif action == "panToBottomEdge":
+			magnifier.panToEdge("bottom")
+		elif action == "overview":
+			magnifier.toggleOverview()
+		elif action == "followMouse":
+			magnifier.toggleFollow("followMouse", _("mouse"))
+		elif action == "followFocus":
+			magnifier.toggleFollow("followFocus", _("system focus"))
+		elif action == "followReview":
+			magnifier.toggleFollow("followReview", _("review cursor"))
+		elif action == "followNavigator":
+			magnifier.toggleFollow("followNavigator", _("navigator object"))
+		elif action == "viewCycle":
+			# Translators: Announced when a built-in magnifier view is not implemented in v1.
+			ui.message(_("Only the full-screen magnifier view is available in Visual Tools."))
+		else:
+			# Translators: Announced for an unavailable magnifier command.
+			ui.message(_("This magnifier command is not available."))
+
+	def _delegate(self, action, gesture):
+		scriptName = DELEGATED_SCRIPTS.get(action)
+		if not scriptName:
+			# Translators: Announced when a built-in magnifier command has no equivalent.
+			ui.message(_("This magnifier command is not available."))
+			return
+		function = getattr(globalCommands.commands, "script_%s" % scriptName, None)
+		if function is None:
+			ui.message(_("This magnifier command is not available."))
+			return
+		try:
+			function(gesture)
+		except Exception:
+			ui.message(_("This magnifier command is not available."))
+
+	# --- scripts ---------------------------------------------------------------------------
 
 	@script(
 		description=_("Toggles the Visual Tools magnifier"),
-		category=SCRCAT_VISUAL_TOOLS,
+		category=shared.SCRCAT_VISUAL_TOOLS,
 		gesture="kb:NVDA+shift+w",
 	)
 	def script_toggleMagnifier(self, gesture):
-		if m0probes.addon_magnifier_enabled():
-			m0probes.logp("route", target="addon", action="toggle")
-			ui.message(_("Visual Tools magnifier"))
-		else:
-			m0probes.logp("route", target="builtin", action="delegate")
-			# Public delegation path (DESIGN.md 7.7): no _magnifier import.
-			from globalCommands import commands
+		self._route("toggle", gesture)
 
-			commands.script_toggleMagnifier(gesture)
+	@script(
+		description=_("Increases the magnifier zoom level"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+shift+=",
+	)
+	def script_zoomIn(self, gesture):
+		self._route("zoomIn", gesture)
+
+	@script(
+		description=_("Decreases the magnifier zoom level"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+shift+-",
+	)
+	def script_zoomOut(self, gesture):
+		self._route("zoomOut", gesture)
+
+	@script(
+		description=_("Cycles the magnifier color filter"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+shift+i",
+	)
+	def script_cycleFilters(self, gesture):
+		self._route("filter", gesture)
+
+	@script(
+		description=_("Pans the magnified view left"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+alt+leftArrow",
+	)
+	def script_panLeft(self, gesture):
+		self._route("panLeft", gesture)
+
+	@script(
+		description=_("Pans the magnified view right"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+alt+rightArrow",
+	)
+	def script_panRight(self, gesture):
+		self._route("panRight", gesture)
+
+	@script(
+		description=_("Pans the magnified view up"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+alt+upArrow",
+	)
+	def script_panUp(self, gesture):
+		self._route("panUp", gesture)
+
+	@script(
+		description=_("Pans the magnified view down"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+alt+downArrow",
+	)
+	def script_panDown(self, gesture):
+		self._route("panDown", gesture)
+
+	@script(
+		description=_("Pans the magnified view to the left edge"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+shift+alt+leftArrow",
+	)
+	def script_panToLeftEdge(self, gesture):
+		self._route("panToLeftEdge", gesture)
+
+	@script(
+		description=_("Pans the magnified view to the right edge"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+shift+alt+rightArrow",
+	)
+	def script_panToRightEdge(self, gesture):
+		self._route("panToRightEdge", gesture)
+
+	@script(
+		description=_("Pans the magnified view to the top edge"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+shift+alt+upArrow",
+	)
+	def script_panToTopEdge(self, gesture):
+		self._route("panToTopEdge", gesture)
+
+	@script(
+		description=_("Pans the magnified view to the bottom edge"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+shift+alt+downArrow",
+	)
+	def script_panToBottomEdge(self, gesture):
+		self._route("panToBottomEdge", gesture)
+
+	@script(
+		description=_("Temporarily shows an overview of the entire screen"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+shift+l",
+	)
+	def script_showEntireScreenOverview(self, gesture):
+		self._route("overview", gesture)
+
+	@script(
+		description=_("Toggles magnifier mouse tracking"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_toggleFollowMouse(self, gesture):
+		self._route("followMouse", gesture)
+
+	@script(
+		description=_("Toggles magnifier system focus tracking"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_toggleFollowFocus(self, gesture):
+		self._route("followFocus", gesture)
+
+	@script(
+		description=_("Toggles magnifier review cursor tracking"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_toggleFollowReview(self, gesture):
+		self._route("followReview", gesture)
+
+	@script(
+		description=_("Toggles magnifier navigator object tracking"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_toggleFollowNavigator(self, gesture):
+		self._route("followNavigator", gesture)
+
+	@script(
+		description=_("Cycles the magnifier view (full-screen only in this version)"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_cycleMagnifierView(self, gesture):
+		self._route("viewCycle", gesture)

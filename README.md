@@ -5,10 +5,12 @@ Empty starter project for an NVDA screen reader add-on.
 ## Layout
 
 - `manifest.ini` - add-on metadata (required).
-- `globalPlugins/` - global plugins (`nvdaVisualTools/` package for the plugin and magnifier).
-- `visionEnhancementProviders/` - the custom highlighter provider.
-- `installTasks.py` - restores built-in features on uninstall.
+- `globalPlugins/nvdaVisualTools/` - global plugin, coordinator, public-API magnifier
+  (`magnifier/`), shared config/helpers, `nvdaCompat.py` isolated imports.
+- `visionEnhancementProviders/` - the custom highlighter provider (M0 stub; real provider in M3).
+- `installTasks.py` - restores built-in features on uninstall (M4).
 - `appModules/` - app modules (not used yet).
+- `tests/` - pure-logic unit tests (`python -m unittest discover -s tests`).
 - `locale/` - translations: `locale/cs/LC_MESSAGES/nvda.po` (Czech catalog),
   `locale/cs/manifest.ini` (Czech add-on summary/description). English is the source language.
 - `doc/en/readme.html`, `doc/cs/readme.html` - user documentation (NVDA picks the language

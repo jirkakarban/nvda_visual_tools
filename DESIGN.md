@@ -1,4 +1,4 @@
-# NVDA Visual Tools — Design Document (v0.8, M0 verified)
+# NVDA Visual Tools — Design Document (v0.9, M1 implemented)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
@@ -9,7 +9,8 @@
 > M0 plan; v0.4 maintenance/private-API review (§16), D1 resolved to Option A; v0.5 highlighter
 > review (§6, §7.5) against release-2026.3.1; v0.6 GUI access (§9.1) and localization (§9.2,
 > English + Czech required); v0.7 security review (§17, binding rules + audit); v0.8 M0 compatibility
-> spike executed on NVDA 2026.3.1 (findings #51–56; see `M0_REPORT.md`). Findings in §14.
+> spike executed on NVDA 2026.3.1 (findings #51–56; see `M0_REPORT.md`); v0.9 M1 public-API
+> full-screen magnifier implemented and tested (finding #57). Findings in §14.
 
 ## 0. Review verdict
 
@@ -986,7 +987,15 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
   secure-desktop pause verified; corrupted config falls back to defaults without crash or code
   execution.
 
-## 14. Review findings (v0.1 → v0.8)
+## 14. Review findings (v0.1 → v0.9)
+
+### v0.8 → v0.9 (M1 implementation)
+
+57. **`initTranslation()` is per module, not global.** Modules that use `_` without calling
+    `addonHandler.initTranslation()` silently fall back to NVDA core's English `_`; M1 initially
+    announced English under a Czech interface. Fixed by calling `initTranslation()` at the top of
+    `coordinator.py`, `magnifier/base.py`, `magnifier/fullscreen.py`, and `magnifier/spotlight.py`
+    (verified in Czech). Help/headers are unaffected.
 
 ### v0.7 → v0.8 (M0 compatibility spike, NVDA 2026.3.1)
 

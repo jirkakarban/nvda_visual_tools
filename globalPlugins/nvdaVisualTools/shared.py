@@ -1,0 +1,139 @@
+"""Shared constants and configuration helpers for NVDA Visual Tools.
+
+This module must not import the vision provider or the global-plugin package itself; the provider
+imports only this module to avoid circular imports (DESIGN.md 4).
+"""
+
+import re
+
+import addonHandler
+
+addonHandler.initTranslation()
+
+import config  # noqa: E402
+
+ADDON_NAME = "nvdaVisualTools"
+ADDON_CONFIG_SECTION = "nvdaVisualTools"
+
+# Translators: Script category shown in NVDA's Input Gestures dialog.
+SCRCAT_VISUAL_TOOLS = _("Visual Tools")
+
+#: Add-on settings schema. Keys are stable English identifiers; values are never translated.
+CONFIG_SPEC = {
+	"magnifier": {
+		"enabled": "boolean(default=false)",
+		"zoomLevel": "integer(min=100, max=5000, default=200)",
+		"zoomStep": "integer(min=10, max=100, default=50)",
+		"colorFilter": 'option("normal", "grayscale", "inverted", default="normal")',
+		"followMouse": "boolean(default=true)",
+		"followFocus": "boolean(default=true)",
+		"followReview": "boolean(default=true)",
+		"followNavigator": "boolean(default=true)",
+		"preferCaret": "boolean(default=true)",
+		"trackingMode": 'option("center", "relative", default="center")',
+		"panStepPercent": "integer(min=1, max=100, default=10)",
+		"updateIntervalMs": "integer(min=10, max=1000, default=12)",
+		"overviewIdleMs": "integer(min=1000, max=60000, default=5000)",
+		"announceTrackingFailure": "boolean(default=true)",
+		"conflictCheck": 'option("process", "window", "transform", "all", default="all")',
+		"lastError": 'string(default="")',
+	},
+	"coordinator": {
+		"builtInMagnifierSnapshot": "boolean(default=false)",
+		"builtInHighlighterSnapshot": "boolean(default=false)",
+		"snapshotTimestamp": 'string(default="")',
+		"suppressBuiltIn": "boolean(default=false)",
+		"restoreOnStartup": "boolean(default=false)",
+	},
+}
+
+# Register the add-on section as early as possible (module import).
+config.conf.spec[ADDON_CONFIG_SECTION] = CONFIG_SPEC
+
+
+def _section(path):
+	node = config.conf
+	for key in path:
+		node = node[key]
+	return node
+
+
+def readValue(path, default=None):
+	"""Read a nested config value without raising; never trust truthiness of the result."""
+	node = config.conf
+	for key in path:
+		try:
+			node = node[key]
+		except (KeyError, TypeError, AttributeError):
+			return default
+	return node
+
+
+def writeValue(path, value):
+	node = _section(path[:-1])
+	node[path[-1]] = value
+
+
+def toBool(value, default=False):
+	"""Convert config values (which may be raw strings) to a real bool."""
+	if isinstance(value, bool):
+		return value
+	if value is None:
+		return default
+	if isinstance(value, str):
+		normalized = value.strip().lower()
+		if normalized in ("true", "1", "yes", "on"):
+			return True
+		if normalized in ("false", "0", "no", "off", ""):
+			return False
+		return default
+	if isinstance(value, (int, float)):
+		return bool(value)
+	return default
+
+
+def toInt(value, default=0, minimum=None, maximum=None):
+	try:
+		result = int(value)
+	except (TypeError, ValueError):
+		return default
+	if minimum is not None:
+		result = max(minimum, result)
+	if maximum is not None:
+		result = min(maximum, result)
+	return result
+
+
+def toFloat(value, default=0.0, minimum=None, maximum=None):
+	try:
+		result = float(value)
+	except (TypeError, ValueError):
+		return default
+	if minimum is not None:
+		result = max(minimum, result)
+	if maximum is not None:
+		result = min(maximum, result)
+	return result
+
+
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def isValidColor(value):
+	return isinstance(value, str) and bool(COLOR_RE.match(value))
+
+
+def ensureVisionProviderSpec(providerId):
+	"""The vision framework registers a provider's `enabled` spec only when its settings are first
+	instantiated. Reading it earlier caches the raw string ("False" is truthy in NVDA's
+	isEnabledInConfig()). Add the boolean spec before any read (M0 finding #51, DESIGN.md 7.5)."""
+	try:
+		config.conf["vision"][providerId].spec.update({"enabled": "boolean(default=False)"})
+	except Exception:
+		# A missing section is fine; the vision framework creates it on first load.
+		pass
+
+
+def ensureVisionSpecs():
+	for providerId in ("NVDAHighlighter", "nvdaVisualToolsHighlighter"):
+		ensureVisionProviderSpec(providerId)

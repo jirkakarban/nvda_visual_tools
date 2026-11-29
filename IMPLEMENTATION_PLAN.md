@@ -93,6 +93,11 @@ manual 150/200% display-scaling check. M1 may start; the high-DPI check stays op
 
 ## 4. M1 — Magnifier core (public API, full-screen only)
 
+> **Status: implemented (M1-T1…T13).** Verified on NVDA 2026.3.1: start/stop at 200%, zoom to 250%,
+> grayscale/inverted filters, center and relative tracking, pan, overview start/stop, gesture routing
+> via `emulateGesture`, built-in suppression and restoration, Czech announcements, conflict refusal
+> when Windows Magnifier runs. M2 hardening is next.
+
 **Entry:** M0 sign-off. **Exit:** zoom/filters/tracking/panning/overview work end-to-end with
 suppression + routing; unit tests green; strings translatable; manual subset passes.
 Configuration until M4: config file + gestures (panels arrive in M4).
