@@ -15,8 +15,10 @@ Empty starter project for an NVDA screen reader add-on.
   automatically; a root-level readme.html would not be found).
 - `DESIGN.md` - design document (v0.7) and implementation guardrails.
 - `IMPLEMENTATION_PLAN.md` - task-level implementation plan (M0-M5 work packages, decision gates).
+- `M1_NOTES.md` - M1 research notes (tracking, transforms, OS integration).
 - `NVDA_HIGHLIGHTING.md` - research notes on NVDA highlighting and magnification.
-- `M0_REPORT.md` - compatibility-spike report template.
+- `M0_REPORT.md` - compatibility-spike report (executed 2026-11-28/30; v0.8 findings).
+- `tools/m0/` - throwaway M0 spike runner (not bundled; delete before M1).
 - `UPSTREAM.md` - upstream provenance and private-import tracking (decision D1).
 
 ## Prerequisites (installed)
@@ -66,3 +68,7 @@ add-on store submission, and at every NVDA release (see UPSTREAM.md).
 ## Test
 
 Copy this folder to `%APPDATA%\nvda\addons\nvdaVisualTools` and restart NVDA.
+
+M0 spike runner (throwaway): `powershell -File tools\m0\run.ps1 -Scenario imports -Fresh`.
+It uses an isolated config under `%TEMP%\opencode\nvda-m0`, writes `M0PROBE|` evidence to that
+config's `nvda.log`, and quits NVDA. See `M0_REPORT.md` and `tools/m0/run.ps1` for scenarios.

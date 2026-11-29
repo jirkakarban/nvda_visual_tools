@@ -32,6 +32,10 @@ Recorded by M0. Per the developer guide, every symbol below is **public** (no le
 routed through `nvdaCompat.py` for refactor safety (especially `winGDI`) and must fail gracefully.
 There are **no private imports** under Option A.
 
+**M0 status (NVDA 2026.3.1):** every import below loaded successfully; `winGDI` produced no
+deprecation warning. The static scan of all add-on `.py` files found **no `_magnifier` import**.
+See `M0_REPORT.md` for evidence.
+
 | Import | Public / private | Used for | Fallback if unavailable |
 |---|---|---|---|
 | `globalCommands.commands` | public | Built-in magnifier toggle / gesture delegation when add-on feature is off | Announce unavailable |

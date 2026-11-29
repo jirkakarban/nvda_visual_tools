@@ -79,6 +79,18 @@ before M5. M4 depends on both M1 and M3 being feature-complete.
 **M0 decision outputs (record in report + DESIGN):** rules storage form; delegation mechanism;
 D7 rendering path; width/margin DPI semantics; any import that needs a fallback.
 
+**M0 RESULT (executed on NVDA 2026.3.1, report: `M0_REPORT.md`):**
+
+- Rules storage: **nested `[[[rules]]]` sections** (survived save + restart); `rulesJson` fallback not needed.
+- Delegation: **public `globalCommands.commands.script_toggleMagnifier(gesture)`** (verified).
+- D7: **color-key + `SmoothingModeNone`** confirmed at 100% DPI (zero fringe); 150/200% remains a manual item.
+- Width/margin: **DPI-scaled** physical pixels, `round(px × dpi/96)`; style stored as base px.
+- Critical: vision `enabled` reads must register `boolean(default=False)` **before** the first read,
+  otherwise `"False"` is truthy (§7.5). This is now a guardrail for M1/M3.
+
+M0-T1…T16 passed. M0-T9 is complete (uninstall/disable verified); M0-T17 is **partial** pending the
+manual 150/200% display-scaling check. M1 may start; the high-DPI check stays open for M3.
+
 ## 4. M1 — Magnifier core (public API, full-screen only)
 
 **Entry:** M0 sign-off. **Exit:** zoom/filters/tracking/panning/overview work end-to-end with
@@ -88,8 +100,8 @@ Configuration until M4: config file + gestures (panels arrive in M4).
 | ID | Task | Files | Size | Design ref / verification |
 |---|---|---|---|---|
 | M1-T1 | `nvdaCompat.py`: isolated public imports per M0 results, pinned-version comments, graceful-failure wrappers; `GdipSetSmoothingMode` ctypes prototype | `nvdaCompat.py` | S | §4, §16.2; import unit test |
-| M1-T2 | `shared.py` constants/state (no provider imports); add-on configSpec registration + validation for `["nvdaVisualTools"]["magnifier"]` and `["coordinator"]` | `shared.py`, `magnifier/config.py` | M | §8.1, §8.3; validation unit tests (bounds, colors, defaults) |
-| M1-T3 | Coordinator **skeleton**: snapshot → suppress → restore for the magnifier; save guard; terminate restore. (Highlighter arm added in M3; full state machine in M4.) | `coordinator.py` | M | §7.1–7.4, D5; state-machine unit tests with stubs |
+| M1-T2 | `shared.py` constants/state (no provider imports); add-on configSpec registration + validation for `["nvdaVisualTools"]["magnifier"]` and `["coordinator"]`; **spec-safe vision reads** (`_ensure_vision_specs` before any `[vision]` read; explicit bool parser) | `shared.py`, `magnifier/config.py` | M | §8.1, §8.3, §7.5 (M0 finding #51); validation unit tests (bounds, colors, bool strings, defaults) |
+| M1-T3 | Coordinator **skeleton**: snapshot → suppress → restore for the magnifier; save guard; terminate restore; **spec-safe highlighter state read** (no raw-string truthiness). (Highlighter arm added in M3; full state machine in M4.) | `coordinator.py` | M | §7.1–7.4, §7.5, D5; state-machine unit tests with stubs |
 | M1-T4 | Magnification wrapper: `MagInitialize`/uninitialize, full-screen window, source rect + transform, color-effect slot, capability checks; strict init/teardown lifecycle | `magnifier/fullscreen.py`, `magnifier/base.py` | L | §5.1–5.2; manual: start/stop, zoom 1–50 |
 | M1-T5 | Input transform: gated on `hasUiAccess()`, never on secure desktop; no input synthesis; portable degradation announcement | `magnifier/fullscreen.py` | S | §5.8, §17.3; manual installed vs portable |
 | M1-T6 | Tracking: focus/caret/review/navigator/mouse targets on public APIs; caret policy incl. end-of-line fallback and failure backoff; center/relative modes; rate-limited update loop | `magnifier/focusManager.py` | L | §5.3, §5.6; transform-math unit tests; manual Notepad/Explorer/browser |
@@ -166,15 +178,15 @@ pass; bundle submitted to add-on store.
 
 ## 9. Decision-point register
 
-| Decision | Due | Owner | Blocks |
+| Decision | Due | Owner | Status / outcome |
 |---|---|---|---|
-| Rules storage: nested sections vs `rulesJson` | M0-T6 | spike evidence | M3-T1 |
-| Delegation: public call vs dynamic unbind | M0-T4 | spike evidence | M1-T11 |
-| D7: color-key confirmed vs per-pixel-alpha fallback | M0-T7 | spike evidence | M3-T3 |
-| Width/margin DPI semantics (physical vs scaled) | M0-T7 | spike evidence | M3-T6 |
-| CPU budget confirmation (<2–3% target) | M2-T4 | **user** | M2 exit |
-| Magnifier enable checkbox: immediate vs OK/Apply | M4-T2 | **user** | M4-T3 |
-| Any M0 assumption failure → design revision | M0-T10 | design update + re-approval | M1 start |
+| Rules storage: nested sections vs `rulesJson` | M0-T6 | spike evidence | **nested sections** (survived save/load) |
+| Delegation: public call vs dynamic unbind | M0-T4 | spike evidence | **public `globalCommands.commands` call** |
+| D7: color-key confirmed vs per-pixel-alpha fallback | M0-T7 | spike evidence | **color-key confirmed at 100%**; 150/200% manual |
+| Width/margin DPI semantics (physical vs scaled) | M0-T7 | spike evidence | **DPI-scaled** `round(px × dpi/96)` |
+| CPU budget confirmation (<2–3% target) | M2-T4 | **user** | open |
+| Magnifier enable checkbox: immediate vs OK/Apply | M4-T2 | **user** | open |
+| Vision `enabled` spec-safe reads | M0-T3 | spike evidence | **mandatory guardrail** (§7.5) |
 
 ## 10. Cross-cutting workstreams
 

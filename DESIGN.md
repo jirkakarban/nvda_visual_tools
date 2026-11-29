@@ -1,4 +1,4 @@
-# NVDA Visual Tools — Design Document (v0.7, security review)
+# NVDA Visual Tools — Design Document (v0.8, M0 verified)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
@@ -8,7 +8,8 @@
 > Revision history: v0.1 draft; v0.2 post-review corrections; v0.3 decisions resolved + fix matrix +
 > M0 plan; v0.4 maintenance/private-API review (§16), D1 resolved to Option A; v0.5 highlighter
 > review (§6, §7.5) against release-2026.3.1; v0.6 GUI access (§9.1) and localization (§9.2,
-> English + Czech required); v0.7 security review (§17, binding rules + audit). Findings in §14.
+> English + Czech required); v0.7 security review (§17, binding rules + audit); v0.8 M0 compatibility
+> spike executed on NVDA 2026.3.1 (findings #51–56; see `M0_REPORT.md`). Findings in §14.
 
 ## 0. Review verdict
 
@@ -525,6 +526,13 @@ provider section and let the panel serialize/deserialize it (prefer this if in d
 equally profile-aware). Do not store rules in a separate file: that would lose configuration-profile
 awareness.
 
+**M0 result — nested sections are proven and primary:** `[[[rules]]]` / `[[[[rule1]]]]` survived a
+config save and a full NVDA restart (file and in-memory readback both correct), so **use nested
+sections**, not `rulesJson`. Caveat: nested leaf values come back as **strings** (`width = '4'`,
+`enabled = 'True'`) because the framework has no typed spec for them; every rule field must be
+cast/validated on load (color regex, bounded ints, role whitelist, bool parser) before use. The
+`rulesJson` fallback remains documented but is not needed (M0 decision).
+
 **Parsing is a security boundary (§17.3):** config files are user-editable and must be treated as
 untrusted input. Parse `rulesJson` with `json.loads` only (size-capped) — never `eval`, `exec`,
 `pickle`, or `yaml.load`. Validate every field on load (color regex, bounded numbers, role whitelist,
@@ -651,10 +659,19 @@ public `globalCommands.commands` object (or dynamic gesture binding). The add-on
   the GlobalPlugin suppresses the built-in via `config` alone during `__init__`; no `vision.handler`
   access is needed at startup. Defer any `vision.handler` access until after `postGuiInit`; handle
   `LookupError` by retrying with `core.callLater` (`_allProviders` may be empty during plugin init).
+- **M0 finding — vision config reads must be spec-safe.** The vision framework adds the `enabled`
+  boolean spec only when a provider's settings are first instantiated (during provider discovery,
+  after plugin init). Reading `config.conf["vision"][providerId]["enabled"]` before that caches the
+  **raw string** (e.g. `"False"`); `isEnabledInConfig()` then returns that string and treats it as
+  truthy, so `enabled = False` providers start anyway. M0 confirmed this for both the built-in and the
+  add-on provider. Before the first read, register the spec exactly as the framework would:
+  `config.conf["vision"][providerId].spec.update({"enabled": "boolean(default=False)"})`
+  (M0 verified). Never rely on config truthiness; convert with an explicit boolean parser.
 - On profile switch, re-apply suppression in `pre_configProfileSwitch` and re-check in
   `post_configProfileSwitch`. The vision handler registers its own `post_configProfileSwitch` in
   `postGuiInit`; verify in M0 that our suppression runs before the handler re-syncs providers, so a
-  profile cannot leave both highlighters active.
+  profile cannot leave both highlighters active. (M0 verified the handler swaps providers correctly;
+  the coordinator must mirror the per-profile suppression state.)
 
 ### 7.6 Guard against manual re-enabling
 
@@ -898,6 +915,10 @@ so M0–M5 can be checked against it.
 
 ### M0 exit criteria (compatibility spike)
 
+> **Executed 2026-11-28/30 on NVDA 2026.3.1 — see `M0_REPORT.md`.** All criteria pass except the
+> high-DPI part of #17 (manual 150/200% display scaling), which remains open for M3. Critical
+> finding #51 (vision `enabled` spec-safe reads) is now a guardrail.
+
 M0 is a throwaway spike, not shippable code. It is complete only when all of these are recorded in
 `M0_REPORT.md`:
 
@@ -965,7 +986,32 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
   secure-desktop pause verified; corrupted config falls back to defaults without crash or code
   execution.
 
-## 14. Review findings (v0.1 → v0.7)
+## 14. Review findings (v0.1 → v0.8)
+
+### v0.7 → v0.8 (M0 compatibility spike, NVDA 2026.3.1)
+
+51. **Critical: vision provider `enabled` reads must be spec-safe.** Before provider settings are
+    instantiated, `config.conf["vision"][id]["enabled"]` returns the raw string (`"False"`), which
+    NVDA's `isEnabledInConfig()` treats as truthy. M0 confirmed disabled providers starting. Fix:
+    register `enabled` as `boolean(default=False)` on the provider section before the first read
+    (§7.5); never trust config truthiness.
+52. **Nested rule storage is primary.** `[[[rules]]]` / `[[[[rule1]]]]` survived save + NVDA restart;
+    the `rulesJson` fallback is not needed. Nested leaves are strings and must be cast/validated
+    (§6.6).
+53. **Suppression verified end-to-end.** Add-on magnifier enabled → built-in not started
+    (`MagGetFullscreenColorEffect` fails); add-on off → built-in starts. Same for `NVDAHighlighter`.
+    Built-in state restored on add-on terminate, and the save guard keeps the disabled value out of
+    the config file.
+54. **Gesture routing verified.** The global-plugin `NVDA+shift+w` script wins over `globalCommands`;
+    when the add-on feature is off it delegates via public `globalCommands.commands.script_toggleMagnifier`
+    and the built-in starts. `inputCore.manager.emulateGesture` is a reliable test method.
+55. **Swap, failure recovery, and profile switching verified.** Strict terminate-before-start leaves
+    no overlap; a forced provider `__init__` failure disables the add-on in config and the post-start
+    check restores + starts the built-in with one announcement; profile activation/deactivation swaps
+    providers correctly.
+56. **Rendering spike:** magenta color key + `SmoothingModeNone` on the real `winGDI` path produced
+    **zero fringe pixels** (exact border/key colors only). System DPI was 96 (100%); 150/200% remains a
+    manual item because the test machine cannot change display scaling unattended.
 
 ### v0.6 → v0.7 (security review)
 
@@ -1274,7 +1320,9 @@ construction** and covers the remainder with audits and tests. It is binding on 
    interval, pan step), role-name whitelist, rule-count cap, schema version. `rulesJson` parsed with
    `json.loads` only, size-capped (§6.6). `appName`/`windowClassName` are match strings only — never
    file paths, commands, or format arguments. Malformed input → defaults + one warning; never an
-   exception during startup, never code execution.
+   exception during startup, never code execution. **M0 finding:** unvalidated vision sections return
+   raw strings; never use truthiness on config values (register the boolean spec first and parse
+   explicitly; §7.5).
 5. **installTasks.** `onInstall`/`onUninstall` only read/write NVDA config through the public config
    API (§7.8). No shell, no network, no file operations outside the add-on's scope.
 6. **Privacy.** No telemetry, no network code, no screen content written to disk. Rate-limited logs
