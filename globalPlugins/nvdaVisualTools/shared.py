@@ -50,6 +50,17 @@ CONFIG_SPEC = {
 # Register the add-on section as early as possible (module import).
 config.conf.spec[ADDON_CONFIG_SECTION] = CONFIG_SPEC
 
+_coordinator = None
+
+
+def setCoordinator(coordinator):
+	global _coordinator
+	_coordinator = coordinator
+
+
+def getCoordinator():
+	return _coordinator
+
 
 def _section(path):
 	node = config.conf

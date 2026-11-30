@@ -7,12 +7,13 @@ addonHandler.initTranslation()
 
 import globalCommands  # noqa: E402
 import globalPluginHandler  # noqa: E402
+import gui.settingsDialogs as settingsDialogs  # noqa: E402
 import ui  # noqa: E402
 import wx  # noqa: E402
 from logHandler import log  # noqa: E402
 from scriptHandler import script  # noqa: E402
 
-from . import shared  # noqa: E402
+from . import settingsPanels, shared  # noqa: E402
 from .coordinator import Coordinator  # noqa: E402
 
 #: Maps an add-on action to the built-in global-command script used when the add-on magnifier is off.
@@ -42,12 +43,22 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
 		super().__init__()
 		self.coordinator = Coordinator()
+		shared.setCoordinator(self.coordinator)
+		self._panelRegistered = False
 		try:
 			self.coordinator.onPluginInit()
 		except Exception:
 			log.error("Visual Tools: coordinator init failed", exc_info=True)
 		# The Magnification API/GUI is safe only after the core event loop starts.
 		wx.CallAfter(self._postStartup)
+		try:
+			if settingsPanels.VisualToolsSettingsPanel not in settingsDialogs.NVDASettingsDialog.categoryClasses:
+				settingsDialogs.NVDASettingsDialog.categoryClasses.append(
+					settingsPanels.VisualToolsSettingsPanel,
+				)
+			self._panelRegistered = True
+		except Exception:
+			log.debugWarning("Visual Tools: could not register the settings category", exc_info=True)
 
 	def _postStartup(self):
 		try:
@@ -57,6 +68,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def terminate(self):
 		try:
+			if self._panelRegistered:
+				try:
+					settingsDialogs.NVDASettingsDialog.categoryClasses.remove(
+						settingsPanels.VisualToolsSettingsPanel,
+					)
+				except ValueError:
+					pass
+				self._panelRegistered = False
 			self.coordinator.onPluginTerminate()
 		finally:
 			super().terminate()

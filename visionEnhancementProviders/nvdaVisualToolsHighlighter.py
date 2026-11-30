@@ -52,6 +52,16 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 	def canStart(cls) -> bool:
 		return True
 
+	@classmethod
+	def getSettingsPanelClass(cls):
+		from globalPlugins.nvdaVisualTools.settingsPanels import HighlighterSettingsPanel
+
+		return HighlighterSettingsPanel
+
+	def refreshSettings(self):
+		self._loadSettings()
+		self._render()
+
 	def __init__(self):
 		log.info("Visual Tools: starting highlighter provider")
 		self._window = None

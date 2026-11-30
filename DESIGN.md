@@ -1,4 +1,4 @@
-# NVDA Visual Tools — Design Document (v0.11, M3 verified)
+# NVDA Visual Tools — Design Document (v0.12, M4 panels)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
@@ -12,7 +12,8 @@
 > spike executed on NVDA 2026.3.1 (findings #51–56; see `M0_REPORT.md`); v0.9 M1 public-API
 > full-screen magnifier implemented and tested (finding #57); v0.10 M2 hardening (findings #58–60:
 > config fuzzing, CPU measurement, curtain/exception isolation); v0.11 M3 highlighter verified
-> (findings #61–62: outlines, per-role rule, click-through, failure recovery). Findings in §14.
+> (findings #61–62: outlines, per-role rule, click-through, failure recovery); v0.12 M4 settings
+> panels/rule editor/provider control (findings #64–66). Findings in §14.
 
 ## 0. Review verdict
 
@@ -991,7 +992,20 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
   secure-desktop pause verified; corrupted config falls back to defaults without crash or code
   execution.
 
-## 14. Review findings (v0.1 → v0.11)
+## 14. Review findings (v0.1 → v0.12)
+
+### v0.11 → v0.12 (M4 GUI integration)
+
+64. **Settings panels build and register.** `NVDASettingsDialog.categoryClasses` contains the
+    "Visual Tools" panel after plugin init; the panel, the provider panel, and the rule dialog were
+    instantiated in-process without exceptions (rule dialog exposes 157 role names via
+    `Role.displayString`, giving Czech role labels for free).
+65. **Provider control path works.** `Coordinator.setHighlighterEnabled(True, providerControl)`
+    suppresses/terminates the built-in first, starts the add-on provider (`active=True`); disabling
+    terminates it and restores the built-in (`active=[]`). The panel checkbox drives this path.
+66. **M4 limits:** panel keyboard walkthrough, profile-switch matrix, and real uninstall are M5
+    manual items; `installTasks.onUninstall` restores snapshots but has not been exercised by a real
+    add-on removal yet.
 
 ### v0.10 → v0.11 (M3 highlighter verification)
 

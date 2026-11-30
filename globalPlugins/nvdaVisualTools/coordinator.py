@@ -32,6 +32,7 @@ class Coordinator:
 		self._snapshotHighlighter = None
 		self._saveGuardRegistered = False
 		self._secureDesktopRegistered = False
+		self._profileSwitchRegistered = False
 
 	# --- lifecycle -------------------------------------------------------------------------
 
@@ -41,6 +42,7 @@ class Coordinator:
 		self._repairStaleSnapshot()
 		self._takeOverAtStartup()
 		self._registerSecureDesktop()
+		self._registerProfileSwitch()
 
 	def _takeOverAtStartup(self):
 		"""Take over both built-ins atomically; their snapshots must not overwrite each other."""
@@ -91,6 +93,7 @@ class Coordinator:
 			self._restoreBuiltInHighlighter(start=False)
 			self._unregisterSaveGuard()
 			self._unregisterSecureDesktop()
+			self._unregisterProfileSwitch()
 
 	# --- magnifier user intent -------------------------------------------------------------
 
@@ -245,6 +248,64 @@ class Coordinator:
 				log.debugWarning("Visual Tools: could not restore the built-in highlighter", exc_info=True)
 		self._writeSnapshot(active=self._suppressMagnifier)
 
+	# --- runtime highlighter control (settings panel) ---------------------------------------
+
+	def setHighlighterEnabled(self, enabled, providerControl):
+		"""Enable/disable the add-on provider through the vision panel, preserving exclusivity."""
+		if enabled:
+			if providerControl.getProviderInstance() is not None:
+				return True
+			if not self._suppressHighlighter:
+				self._snapshotHighlighter = self._builtInHighlighterEnabled()
+				try:
+					import vision
+
+					active = self._activeHighlighterIds()
+					if "NVDAHighlighter" in active:
+						info = vision.handler.getProviderInfo("NVDAHighlighter")
+						vision.handler.terminateProvider(info, saveSettings=False)
+				except Exception:
+					log.debugWarning("Visual Tools: could not stop the built-in highlighter", exc_info=True)
+				config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+				self._suppressHighlighter = True
+				self._registerSaveGuard()
+				self._writeSnapshot()
+			try:
+				ok = providerControl.startProvider()
+			except Exception:
+				log.error("Visual Tools: could not start the highlighter provider", exc_info=True)
+				ok = False
+			if not ok:
+				self._restoreBuiltInHighlighter(start=True)
+				# Translators: The add-on highlighter did not start; the built-in was restored.
+				ui.message(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
+			return ok
+		if providerControl.getProviderInstance() is not None:
+			providerControl.terminateProvider()
+		self._restoreBuiltInHighlighter(start=True)
+		return True
+
+	def restoreBuiltInFeatures(self):
+		"""Manual escape hatch: stop both add-on features and restore the built-in values."""
+		try:
+			if self.magnifier.isActive:
+				self.magnifier.stop(persist=False)
+			self._restoreBuiltInMagnifier(start=True)
+		except Exception:
+			log.error("Visual Tools: restore magnifier failed", exc_info=True)
+		try:
+			import vision
+
+			active = self._activeHighlighterIds()
+			if "nvdaVisualToolsHighlighter" in active:
+				info = vision.handler.getProviderInfo("nvdaVisualToolsHighlighter")
+				vision.handler.terminateProvider(info, saveSettings=False)
+			self._restoreBuiltInHighlighter(start=True)
+		except Exception:
+			log.error("Visual Tools: restore highlighter failed", exc_info=True)
+		# Translators: Announced when the user restores the built-in magnifier and highlighter.
+		ui.message(_("Built-in magnifier and highlight restored."))
+
 	@staticmethod
 	def _builtInMagnificationActive():
 		try:
@@ -350,3 +411,53 @@ class Coordinator:
 			self.magnifier.pause()
 		else:
 			self.magnifier.resume()
+
+	# --- profile switches ------------------------------------------------------------------
+
+	def _registerProfileSwitch(self):
+		if self._profileSwitchRegistered:
+			return
+		try:
+			config.post_configProfileSwitch.register(self._onProfileSwitch)
+			self._profileSwitchRegistered = True
+		except Exception:
+			log.debugWarning("Visual Tools: profile switch hook failed", exc_info=True)
+
+	def _unregisterProfileSwitch(self):
+		if not self._profileSwitchRegistered:
+			return
+		try:
+			config.post_configProfileSwitch.unregister(self._onProfileSwitch)
+		except Exception:
+			pass
+		self._profileSwitchRegistered = False
+
+	def _onProfileSwitch(self, prevConf=None):
+		"""Keep suppression aligned with the newly active profile before the vision handler syncs."""
+		try:
+			magnifierEnabled = self.settings.enabled
+			if magnifierEnabled:
+				if not self._suppressMagnifier:
+					self._snapshotMagnifier = self._builtInMagnifierEnabled()
+					self._registerSaveGuard()
+				self._suppressMagnifier = True
+				config.conf["magnifier"]["enabled"] = False
+				if not self.magnifier.isActive:
+					self._startMagnifier()
+			elif self._suppressMagnifier:
+				if self.magnifier.isActive:
+					self.magnifier.stop(persist=False)
+				self._restoreBuiltInMagnifier(start=True)
+			highlighterEnabled = self._addonHighlighterEnabled()
+			if highlighterEnabled:
+				if not self._suppressHighlighter:
+					self._snapshotHighlighter = self._builtInHighlighterEnabled()
+					self._registerSaveGuard()
+				self._suppressHighlighter = True
+				config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+			elif self._suppressHighlighter:
+				config.conf["vision"]["NVDAHighlighter"]["enabled"] = self._snapshotHighlighter or False
+				self._suppressHighlighter = False
+			self._writeSnapshot(active=self._suppressMagnifier or self._suppressHighlighter)
+		except Exception:
+			log.debugWarning("Visual Tools: profile switch handling failed", exc_info=True)

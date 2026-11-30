@@ -12,16 +12,17 @@ outline highlighting. Design and approvals are in `DESIGN.md`; execution evidenc
 | M1 magnifier core | **done** (zoom, filters, tracking, pan, overview, routing, cs/en) |
 | M2 hardening | **done** (config fuzzing, CPU 30 ms, curtain, audit #1; 30-min soak) |
 | M3 highlighter | **done** (provider, rules, click-through overlay, failure recovery) |
-| M4 coordinator/UI | next |
-| M5 release | pending |
+| M4 coordinator/UI | **done** (panels, rule editor, installTasks, profile guards) |
+| M5 release | next |
 
 ## Layout
 
 - `manifest.ini` - add-on metadata (required).
-- `globalPlugins/nvdaVisualTools/` - global plugin, coordinator, public-API magnifier
-  (`magnifier/`), shared config/helpers, `nvdaCompat.py` isolated imports.
-- `visionEnhancementProviders/` - the custom highlighter provider (M0 stub; real provider in M3).
-- `installTasks.py` - restores built-in features on uninstall (M4).
+- `globalPlugins/nvdaVisualTools/` - global plugin, coordinator, settings panels, public-API
+  magnifier (`magnifier/`), highlighter renderer (`highlightWindow.py`), rule engine
+  (`objectTypes.py`), shared config/helpers, `nvdaCompat.py` isolated imports.
+- `visionEnhancementProviders/` - the highlighter provider (M3 core; panel/rule editor M4).
+- `installTasks.py` - restores built-in features on uninstall.
 - `appModules/` - app modules (not used yet).
 - `tests/` - pure-logic unit tests (`python -m unittest discover -s tests`).
 - `locale/` - translations: `locale/cs/LC_MESSAGES/nvda.po` (Czech catalog),

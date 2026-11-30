@@ -160,6 +160,11 @@ Until M4 the provider uses the framework's default enable panel; the custom pane
 
 ## 7. M4 — Coordinator completion + GUI
 
+> **Status: implemented and smoke-tested.** Settings category registration, magnifier panel,
+> provider panel (enable through `providerControl`), rule editor (role/app/window/color/width/style/
+> margin/priority), `installTasks.onUninstall`, profile-switch suppression, and runtime provider
+> enable/disable. Manual keyboard walkthrough/uninstall matrix remains M5.
+
 **Entry:** M1 + M3 feature-complete. **Exit:** full exclusivity state machine, both settings panels,
 rule editor, uninstall safety; **M4 UX decision resolved** (enable checkbox immediate vs OK/Apply).
 

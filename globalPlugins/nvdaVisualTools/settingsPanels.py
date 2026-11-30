@@ -1,0 +1,415 @@
+"""Settings panels for the add-on (DESIGN.md 9.1).
+
+The magnifier lives in a dedicated "Visual Tools" category. The highlighter panel is returned by
+the provider's `getSettingsPanelClass()` and therefore appears under Settings → Vision.
+"""
+
+import wx
+
+import addonHandler
+
+addonHandler.initTranslation()
+
+import config  # noqa: E402
+import controlTypes  # noqa: E402
+import gui  # noqa: E402
+from gui.settingsDialogs import SettingsPanel  # noqa: E402
+from logHandler import log  # noqa: E402
+
+from . import objectTypes, shared  # noqa: E402
+
+FILTER_KEYS = ("normal", "grayscale", "inverted")
+FILTER_LABELS = {
+	"normal": _("Normal"),
+	"grayscale": _("Grayscale"),
+	"inverted": _("Inverted"),
+}
+MODE_KEYS = ("center", "relative")
+MODE_LABELS = {
+	"center": _("Center"),
+	"relative": _("Relative"),
+}
+STYLE_KEYS = ("solid", "dash", "dot", "dash-dot", "dash-dot-dot")
+STYLE_LABELS = {
+	"solid": _("Solid"),
+	"dash": _("Dash"),
+	"dot": _("Dot"),
+	"dash-dot": _("Dash-dot"),
+	"dash-dot-dot": _("Dash-dot-dot"),
+}
+ZOOM_STEPS = (10, 25, 50, 100)
+
+
+class VisualToolsSettingsPanel(SettingsPanel):
+	title = _("Visual Tools")
+	panelDescription = _("Magnifier settings for the Visual Tools add-on")
+
+	def makeSettings(self, sizer):
+		self._coordinator = shared.getCoordinator()
+		settings = self._coordinator.settings if self._coordinator else None
+
+		magnifierBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Magnifier"))
+		self.enabledCheck = wx.CheckBox(self, label=_("&Enable Visual Tools magnifier"))
+		self.enabledCheck.SetValue(bool(settings and settings.enabled))
+		self.enabledCheck.Bind(wx.EVT_CHECKBOX, self._onEnableChanged)
+		magnifierBox.Add(self.enabledCheck, flag=wx.ALL, border=5)
+
+		self.zoomSpin = wx.SpinCtrl(self, min=100, max=5000, initial=settings.zoomLevel if settings else 200)
+		self._addLabeled(magnifierBox, _("Zoom level (percent)"), self.zoomSpin)
+		self.stepChoice = wx.Choice(self, choices=[str(step) for step in ZOOM_STEPS])
+		self.stepChoice.SetSelection(
+			ZOOM_STEPS.index(settings.zoomStep) if settings and settings.zoomStep in ZOOM_STEPS else 2,
+		)
+		self._addLabeled(magnifierBox, _("Zoom step (percent)"), self.stepChoice)
+		self.filterChoice = wx.Choice(self, choices=[FILTER_LABELS[key] for key in FILTER_KEYS])
+		self.filterChoice.SetSelection(
+			FILTER_KEYS.index(settings.colorFilter) if settings and settings.colorFilter in FILTER_KEYS else 0,
+		)
+		self._addLabeled(magnifierBox, _("Color filter"), self.filterChoice)
+		self.panSpin = wx.SpinCtrl(self, min=1, max=100, initial=settings.panStepPercent if settings else 10)
+		self._addLabeled(magnifierBox, _("Pan step (percent)"), self.panSpin)
+		sizer.Add(magnifierBox, flag=wx.EXPAND | wx.ALL, border=5)
+
+		trackingBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Tracking"))
+		self.followMouseCheck = wx.CheckBox(self, label=_("Follow mouse"))
+		self.followMouseCheck.SetValue(bool(settings and settings.followMouse))
+		self.followFocusCheck = wx.CheckBox(self, label=_("Follow system focus and caret"))
+		self.followFocusCheck.SetValue(bool(settings and settings.followFocus))
+		self.followReviewCheck = wx.CheckBox(self, label=_("Follow review cursor"))
+		self.followReviewCheck.SetValue(bool(settings and settings.followReview))
+		self.followNavigatorCheck = wx.CheckBox(self, label=_("Follow navigator object"))
+		self.followNavigatorCheck.SetValue(bool(settings and settings.followNavigator))
+		self.preferCaretCheck = wx.CheckBox(self, label=_("Prefer the caret over the focus rectangle"))
+		self.preferCaretCheck.SetValue(bool(settings and settings.preferCaret))
+		for control in (
+			self.followMouseCheck,
+			self.followFocusCheck,
+			self.followReviewCheck,
+			self.followNavigatorCheck,
+			self.preferCaretCheck,
+		):
+			trackingBox.Add(control, flag=wx.ALL, border=3)
+		self.modeRadio = wx.RadioBox(
+			self,
+			label=_("Tracking mode"),
+			choices=[MODE_LABELS[key] for key in MODE_KEYS],
+			majorDimension=1,
+		)
+		self.modeRadio.SetSelection(
+			MODE_KEYS.index(settings.trackingMode) if settings and settings.trackingMode in MODE_KEYS else 0,
+		)
+		trackingBox.Add(self.modeRadio, flag=wx.ALL, border=5)
+		sizer.Add(trackingBox, flag=wx.EXPAND | wx.ALL, border=5)
+
+		advancedBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Advanced"))
+		self.intervalSpin = wx.SpinCtrl(
+			self,
+			min=10,
+			max=1000,
+			initial=settings.updateIntervalMs if settings else 30,
+		)
+		self._addLabeled(advancedBox, _("Update interval (ms)"), self.intervalSpin)
+		self.announceCheck = wx.CheckBox(self, label=_("Announce tracking failures"))
+		self.announceCheck.SetValue(bool(settings and settings.announceTrackingFailure))
+		advancedBox.Add(self.announceCheck, flag=wx.ALL, border=3)
+		sizer.Add(advancedBox, flag=wx.EXPAND | wx.ALL, border=5)
+
+		self.restoreButton = wx.Button(self, label=_("Restore built-in magnifier and highlight"))
+		self.restoreButton.Bind(wx.EVT_BUTTON, self._onRestore)
+		sizer.Add(self.restoreButton, flag=wx.ALL, border=5)
+
+		# Translators: Points users to the provider panel.
+		pointer = wx.StaticText(
+			self,
+			label=_("Outline highlighting is configured under Settings → Vision → Visual Tools Highlight."),
+		)
+		pointer.Wrap(self.GetClientSize().width or 500)
+		sizer.Add(pointer, flag=wx.ALL, border=5)
+
+		self.diagnostics = wx.StaticText(self, label="")
+		self._refreshDiagnostics()
+		sizer.Add(self.diagnostics, flag=wx.ALL, border=5)
+
+	def _addLabeled(self, sizer, label, control):
+		row = wx.BoxSizer(wx.HORIZONTAL)
+		row.Add(wx.StaticText(self, label=label), flag=wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, border=8)
+		row.Add(control, proportion=1)
+		sizer.Add(row, flag=wx.EXPAND | wx.ALL, border=3)
+
+	def _onEnableChanged(self, event):
+		if not self._coordinator:
+			return
+		enabled = self.enabledCheck.GetValue()
+		wx.CallAfter(self._coordinator.setMagnifierEnabled, enabled)
+		self._refreshDiagnostics()
+
+	def _onRestore(self, event):
+		if not self._coordinator:
+			return
+		self._coordinator.restoreBuiltInFeatures()
+		self.enabledCheck.SetValue(False)
+		self._refreshDiagnostics()
+
+	def _refreshDiagnostics(self):
+		if not self._coordinator:
+			self.diagnostics.SetLabel(_("Add-on is not initialized."))
+			return
+		active = self._coordinator.magnifier.isActive
+		lastError = self._coordinator.settings.lastError
+		self.diagnostics.SetLabel(
+			# Translators: Magnifier diagnostics; {active} and {error} are status values.
+			_("Active: {active}\nLast error: {error}").format(
+				active=_("yes") if active else _("no"),
+				error=lastError or _("none"),
+			),
+		)
+
+	def isValid(self):
+		return True
+
+	def onSave(self):
+		if not self._coordinator:
+			return
+		settings = self._coordinator.settings
+		settings.zoomLevel = self.zoomSpin.GetValue()
+		shared.writeValue(
+			("nvdaVisualTools", "magnifier", "zoomStep"),
+			ZOOM_STEPS[self.stepChoice.GetSelection()],
+		)
+		settings.colorFilter = FILTER_KEYS[self.filterChoice.GetSelection()]
+		shared.writeValue(
+			("nvdaVisualTools", "magnifier", "panStepPercent"),
+			self.panSpin.GetValue(),
+		)
+		settings.followMouse = self.followMouseCheck.GetValue()
+		settings.followFocus = self.followFocusCheck.GetValue()
+		settings.followReview = self.followReviewCheck.GetValue()
+		settings.followNavigator = self.followNavigatorCheck.GetValue()
+		shared.writeValue(
+			("nvdaVisualTools", "magnifier", "preferCaret"),
+			self.preferCaretCheck.GetValue(),
+		)
+		settings.trackingMode = MODE_KEYS[self.modeRadio.GetSelection()]
+		shared.writeValue(
+			("nvdaVisualTools", "magnifier", "updateIntervalMs"),
+			self.intervalSpin.GetValue(),
+		)
+		shared.writeValue(
+			("nvdaVisualTools", "magnifier", "announceTrackingFailure"),
+			self.announceCheck.GetValue(),
+		)
+		config.conf.save()
+		self._coordinator.magnifier.applySettings()
+		self._refreshDiagnostics()
+
+
+class HighlighterSettingsPanel(SettingsPanel):
+	title = _("Visual Tools Highlight")
+	panelDescription = _("Outline highlighting for focus, navigator, browse mode, and math")
+
+	def __init__(self, parent, providerControl):
+		self._providerControl = providerControl
+		self._coordinator = shared.getCoordinator()
+		self._rules = []
+		super().__init__(parent)
+
+	def makeSettings(self, sizer):
+		self.enabledCheck = wx.CheckBox(self, label=_("&Enable outline highlighting"))
+		self.enabledCheck.SetValue(self._providerControl.getProviderInstance() is not None)
+		self.enabledCheck.Bind(wx.EVT_CHECKBOX, self._onEnableChanged)
+		sizer.Add(self.enabledCheck, flag=wx.ALL, border=5)
+
+		base = ("vision", "nvdaVisualToolsHighlighter")
+		styleBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Default outline"))
+		self.colorText = wx.TextCtrl(self, value=str(shared.readValue(base + ("defaultColor",), "#FF0000")))
+		self._addLabeled(styleBox, _("Color (#RRGGBB)"), self.colorText)
+		self.widthSpin = wx.SpinCtrl(
+			self,
+			min=1,
+			max=20,
+			initial=shared.toInt(shared.readValue(base + ("defaultWidth",), 3), 3, 1, 20),
+		)
+		self._addLabeled(styleBox, _("Width (px)"), self.widthSpin)
+		self.styleChoice = wx.Choice(self, choices=[STYLE_LABELS[key] for key in STYLE_KEYS])
+		self.styleChoice.SetSelection(
+			STYLE_KEYS.index(shared.readValue(base + ("defaultStyle",), "solid"))
+			if shared.readValue(base + ("defaultStyle",), "solid") in STYLE_KEYS
+			else 0,
+		)
+		self._addLabeled(styleBox, _("Style"), self.styleChoice)
+		self.marginSpin = wx.SpinCtrl(
+			self,
+			min=0,
+			max=20,
+			initial=shared.toInt(shared.readValue(base + ("defaultMargin",), 5), 5, 0, 20),
+		)
+		self._addLabeled(styleBox, _("Margin (px)"), self.marginSpin)
+		sizer.Add(styleBox, flag=wx.EXPAND | wx.ALL, border=5)
+
+		rulesBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Rules"))
+		self.ruleList = wx.ListBox(self, style=wx.LB_SINGLE)
+		rulesBox.Add(self.ruleList, proportion=1, flag=wx.EXPAND | wx.ALL, border=3)
+		buttons = wx.BoxSizer(wx.HORIZONTAL)
+		for label, handler in (
+			(_("&Add"), self._onAddRule),
+			(_("&Edit"), self._onEditRule),
+			(_("&Remove"), self._onRemoveRule),
+		):
+			button = wx.Button(self, label=label)
+			button.Bind(wx.EVT_BUTTON, handler)
+			buttons.Add(button, flag=wx.RIGHT, border=4)
+		rulesBox.Add(buttons, flag=wx.ALL, border=3)
+		sizer.Add(rulesBox, proportion=1, flag=wx.EXPAND | wx.ALL, border=5)
+
+		self._loadRules()
+
+	def _addLabeled(self, sizer, label, control):
+		row = wx.BoxSizer(wx.HORIZONTAL)
+		row.Add(wx.StaticText(self, label=label), flag=wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, border=8)
+		row.Add(control, proportion=1)
+		sizer.Add(row, flag=wx.EXPAND | wx.ALL, border=3)
+
+	def _loadRules(self):
+		raw = shared.readValue(("vision", "nvdaVisualToolsHighlighter", "rules"), {})
+		self._rules = []
+		try:
+			items = raw.items() if hasattr(raw, "items") else []
+			for _name, section in items:
+				rule = section.dict() if hasattr(section, "dict") else dict(section)
+				self._rules.append(rule)
+		except Exception:
+			log.debugWarning("Visual Tools: could not load rules", exc_info=True)
+		self._refreshRuleList()
+
+	def _refreshRuleList(self):
+		self.ruleList.Clear()
+		for rule in self._rules:
+			role = str(rule.get("role", "") or _("Any"))
+			app = str(rule.get("appName", "") or _("Any"))
+			color = str(rule.get("color", "") or "")
+			self.ruleList.Append("%s / %s / %s" % (role, app, color))
+		if self._rules:
+			self.ruleList.SetSelection(0)
+
+	def _onEnableChanged(self, event):
+		if not self._coordinator:
+			return
+		enabled = self.enabledCheck.GetValue()
+		wx.CallAfter(self._coordinator.setHighlighterEnabled, enabled, self._providerControl)
+
+	def _onAddRule(self, event):
+		dialog = RuleDialog(self)
+		if dialog.ShowModal() == wx.ID_OK and dialog.rule:
+			self._rules.append(dialog.rule)
+			self._refreshRuleList()
+		dialog.Destroy()
+
+	def _onEditRule(self, event):
+		index = self.ruleList.GetSelection()
+		if index == wx.NOT_FOUND:
+			return
+		dialog = RuleDialog(self, self._rules[index])
+		if dialog.ShowModal() == wx.ID_OK and dialog.rule:
+			self._rules[index] = dialog.rule
+			self._refreshRuleList()
+		dialog.Destroy()
+
+	def _onRemoveRule(self, event):
+		index = self.ruleList.GetSelection()
+		if index == wx.NOT_FOUND:
+			return
+		del self._rules[index]
+		self._refreshRuleList()
+
+	def isValid(self):
+		if not shared.isValidColor(self.colorText.GetValue()):
+			gui.messageBox(
+				_("The outline color must be in #RRGGBB format."),
+				_("Invalid color"),
+				wx.OK | wx.ICON_ERROR,
+				self,
+			)
+			return False
+		return True
+
+	def onSave(self):
+		section = config.conf["vision"]["nvdaVisualToolsHighlighter"]
+		section["defaultColor"] = self.colorText.GetValue()
+		section["defaultWidth"] = self.widthSpin.GetValue()
+		section["defaultStyle"] = STYLE_KEYS[self.styleChoice.GetSelection()]
+		section["defaultMargin"] = self.marginSpin.GetValue()
+		rules = {}
+		for index, rule in enumerate(self._rules, 1):
+			rules["rule%s" % index] = rule
+		section["rules"] = rules
+		config.conf.save()
+		instance = self._providerControl.getProviderInstance()
+		if instance is not None and hasattr(instance, "refreshSettings"):
+			instance.refreshSettings()
+
+
+class RuleDialog(wx.Dialog):
+	def __init__(self, parent, rule=None):
+		super().__init__(parent, title=_("Outline rule"))
+		self.rule = None
+		rule = rule or {}
+		self._roleNames = [""] + sorted(controlTypes.Role.__members__)
+		self._roleLabels = [_("Any")] + [
+			controlTypes.Role[name].displayString for name in self._roleNames[1:]
+		]
+		sizer = wx.BoxSizer(wx.VERTICAL)
+
+		self.roleChoice = wx.Choice(self, choices=self._roleLabels)
+		self.roleChoice.SetSelection(self._roleNames.index(rule.get("role", "")) if rule.get("role", "") in self._roleNames else 0)
+		self._addRow(sizer, _("Role"), self.roleChoice)
+		self.appText = wx.TextCtrl(self, value=str(rule.get("appName", "") or ""))
+		self._addRow(sizer, _("Application"), self.appText)
+		self.windowText = wx.TextCtrl(self, value=str(rule.get("windowClassName", "") or ""))
+		self._addRow(sizer, _("Window class"), self.windowText)
+		self.colorText = wx.TextCtrl(self, value=str(rule.get("color", "#FF0000") or "#FF0000"))
+		self._addRow(sizer, _("Color (#RRGGBB)"), self.colorText)
+		self.widthSpin = wx.SpinCtrl(self, min=1, max=20, initial=shared.toInt(rule.get("width", 3), 3, 1, 20))
+		self._addRow(sizer, _("Width (px)"), self.widthSpin)
+		self.styleChoice = wx.Choice(self, choices=[STYLE_LABELS[key] for key in STYLE_KEYS])
+		self.styleChoice.SetSelection(STYLE_KEYS.index(rule.get("style", "solid")) if rule.get("style", "solid") in STYLE_KEYS else 0)
+		self._addRow(sizer, _("Style"), self.styleChoice)
+		self.marginSpin = wx.SpinCtrl(self, min=0, max=20, initial=shared.toInt(rule.get("margin", 5), 5, 0, 20))
+		self._addRow(sizer, _("Margin (px)"), self.marginSpin)
+		self.prioritySpin = wx.SpinCtrl(self, min=0, max=10000, initial=shared.toInt(rule.get("priority", 50), 50, 0, 10000))
+		self._addRow(sizer, _("Priority"), self.prioritySpin)
+		self.enabledCheck = wx.CheckBox(self, label=_("Enabled"))
+		self.enabledCheck.SetValue(shared.toBool(rule.get("enabled", True), True))
+		sizer.Add(self.enabledCheck, flag=wx.ALL, border=5)
+
+		sizer.Add(self.CreateButtonSizer(wx.OK | wx.CANCEL), flag=wx.ALL | wx.EXPAND, border=5)
+		self.Bind(wx.EVT_BUTTON, self._onOk, id=wx.ID_OK)
+		self.SetSizerAndFit(sizer)
+
+	def _addRow(self, sizer, label, control):
+		row = wx.BoxSizer(wx.HORIZONTAL)
+		row.Add(wx.StaticText(self, label=label), flag=wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, border=8)
+		row.Add(control, proportion=1)
+		sizer.Add(row, flag=wx.EXPAND | wx.ALL, border=3)
+
+	def _onOk(self, event):
+		color = self.colorText.GetValue()
+		if not shared.isValidColor(color):
+			gui.messageBox(
+				_("The outline color must be in #RRGGBB format."),
+				_("Invalid color"),
+				wx.OK | wx.ICON_ERROR,
+				self,
+			)
+			return
+		self.rule = {
+			"priority": self.prioritySpin.GetValue(),
+			"role": self._roleNames[self.roleChoice.GetSelection()],
+			"appName": self.appText.GetValue(),
+			"windowClassName": self.windowText.GetValue(),
+			"color": color,
+			"width": self.widthSpin.GetValue(),
+			"style": STYLE_KEYS[self.styleChoice.GetSelection()],
+			"margin": self.marginSpin.GetValue(),
+			"enabled": self.enabledCheck.GetValue(),
+		}
+		self.EndModal(wx.ID_OK)

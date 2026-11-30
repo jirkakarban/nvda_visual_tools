@@ -96,7 +96,6 @@ msgstr "Tento příkaz lupy není dostupný."
 # Script descriptions (Input Gestures dialog).
 msgid "Toggles the Visual Tools magnifier"
 msgstr "Přepíná zvětšovací lupu Vizuálních nástrojů"
-
 msgid "Increases the magnifier zoom level"
 msgstr "Zvětší úroveň přiblížení lupy"
 
@@ -147,3 +146,162 @@ msgstr "Přepíná sledování objektu navigátoru lupou"
 
 msgid "Cycles the magnifier view (full-screen only in this version)"
 msgstr "Přepíná zobrazení lupy (v této verzi pouze na celou obrazovku)"
+
+# Settings panels.
+msgid "Magnifier settings for the Visual Tools add-on"
+msgstr "Nastavení zvětšovací lupy doplňku Vizuální nástroje"
+
+msgid "Magnifier"
+msgstr "Zvětšovací lupa"
+
+msgid "&Enable Visual Tools magnifier"
+msgstr "&Povolit zvětšovací lupu Vizuálních nástrojů"
+
+msgid "Zoom level (percent)"
+msgstr "Úroveň přiblížení (procenta)"
+
+msgid "Zoom step (percent)"
+msgstr "Krok přiblížení (procenta)"
+
+msgid "Color filter"
+msgstr "Barevný filtr"
+
+msgid "Pan step (percent)"
+msgstr "Krok posunu (procenta)"
+
+msgid "Tracking"
+msgstr "Sledování"
+
+msgid "Follow mouse"
+msgstr "Sledovat myš"
+
+msgid "Follow system focus and caret"
+msgstr "Sledovat systémové ohnisko a kurzor"
+
+msgid "Follow review cursor"
+msgstr "Sledovat kurzor prohlížení"
+
+msgid "Follow navigator object"
+msgstr "Sledovat objekt navigátoru"
+
+msgid "Prefer the caret over the focus rectangle"
+msgstr "Upřednostnit kurzor před obdélníkem ohniska"
+
+msgid "Tracking mode"
+msgstr "Režim sledování"
+
+msgid "Advanced"
+msgstr "Pokročilé"
+
+msgid "Update interval (ms)"
+msgstr "Interval aktualizace (ms)"
+
+msgid "Announce tracking failures"
+msgstr "Ohlašovat chyby sledování"
+
+msgid "Restore built-in magnifier and highlight"
+msgstr "Obnovit vestavěnou lupu a zvýrazňování"
+
+msgid "Outline highlighting is configured under Settings → Vision → Visual Tools Highlight."
+msgstr "Zvýrazňování obrysů se nastavuje v Nastavení → Vidění → Zvýraznění Vizuálních nástrojů."
+
+msgid "Active: {active}\nLast error: {error}"
+msgstr "Aktivní: {active}\nPoslední chyba: {error}"
+
+msgid "yes"
+msgstr "ano"
+
+msgid "no"
+msgstr "ne"
+
+msgid "none"
+msgstr "žádná"
+
+msgid "Outline highlighting for focus, navigator, browse mode, and math"
+msgstr "Zvýrazňování obrysů pro ohnisko, navigátor, režim procházení a matematiku"
+
+msgid "&Enable outline highlighting"
+msgstr "&Povolit zvýrazňování obrysů"
+
+msgid "Default outline"
+msgstr "Výchozí obrys"
+
+msgid "Color (#RRGGBB)"
+msgstr "Barva (#RRGGBB)"
+
+msgid "Width (px)"
+msgstr "Šířka (px)"
+
+msgid "Style"
+msgstr "Styl"
+
+msgid "Margin (px)"
+msgstr "Okraj (px)"
+
+msgid "Rules"
+msgstr "Pravidla"
+
+msgid "&Add"
+msgstr "&Přidat"
+
+msgid "&Edit"
+msgstr "&Upravit"
+
+msgid "&Remove"
+msgstr "&Odebrat"
+
+msgid "Any"
+msgstr "Jakýkoli"
+
+msgid "Outline rule"
+msgstr "Pravidlo obrysu"
+
+msgid "Role"
+msgstr "Role"
+
+msgid "Application"
+msgstr "Aplikace"
+
+msgid "Window class"
+msgstr "Třída okna"
+
+msgid "Priority"
+msgstr "Priorita"
+
+msgid "Enabled"
+msgstr "Povoleno"
+
+msgid "The outline color must be in #RRGGBB format."
+msgstr "Barva obrysu musí být ve formátu #RRGGBB."
+
+msgid "Invalid color"
+msgstr "Neplatná barva"
+
+msgid "Center"
+msgstr "Střed"
+
+msgid "Relative"
+msgstr "Relativní"
+
+msgid "Solid"
+msgstr "Plný"
+
+msgid "Dash"
+msgstr "Čárkovaný"
+
+msgid "Dot"
+msgstr "Tečkovaný"
+
+msgid "Dash-dot"
+msgstr "Čárka-tečka"
+
+msgid "Dash-dot-dot"
+msgstr "Čárka-tečka-tečka"
+
+msgid "Built-in magnifier and highlight restored."
+msgstr "Vestavěná lupa a zvýrazňování byly obnoveny."
+
+msgid "Add-on is not initialized."
+msgstr "Doplněk není inicializován."
+
+
