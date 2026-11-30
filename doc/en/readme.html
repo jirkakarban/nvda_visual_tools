@@ -2,10 +2,84 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>NVDA Visual Tools - NVDA Add-on</title>
+<title>NVDA Visual Tools</title>
 </head>
 <body>
 <h1>NVDA Visual Tools</h1>
-<p>An NVDA add-on (empty scaffold).</p>
+<p>An NVDA add-on with a full-screen magnifier and per-object outline highlighting, implemented on
+public Windows and NVDA APIs.</p>
+
+<h2>Requirements</h2>
+<ul>
+<li>Windows 10 or 11.</li>
+<li>NVDA 2026.1 or later (last tested with 2026.3.1).</li>
+</ul>
+
+<h2>Magnifier commands</h2>
+<table>
+<tr><th>Command</th><th>Default gesture</th></tr>
+<tr><td>Toggle the Visual Tools magnifier</td><td>NVDA+shift+w</td></tr>
+<tr><td>Zoom in / out</td><td>NVDA+shift+= / NVDA+shift+-</td></tr>
+<tr><td>Cycle color filter</td><td>NVDA+shift+i</td></tr>
+<tr><td>Pan left / right / up / down</td><td>NVDA+alt+arrows</td></tr>
+<tr><td>Pan to an edge</td><td>NVDA+shift+alt+arrows</td></tr>
+<tr><td>Entire-screen overview</td><td>NVDA+shift+l</td></tr>
+</table>
+<p>When the add-on magnifier is off, these gestures are passed to NVDA's built-in magnifier, so
+existing muscle memory keeps working. All commands can be remapped in NVDA menu → Preferences →
+Input Gestures, category “Visual Tools”.</p>
+
+<h2>Settings</h2>
+<ul>
+<li><strong>NVDA menu → Preferences → Settings → Visual Tools</strong>: enable the magnifier, zoom
+level and step, color filter, pan step, tracking sources (mouse, system focus/caret, review cursor,
+navigator object), prefer-caret, center/relative tracking, update interval, failure announcements,
+diagnostics, and a “Restore built-in magnifier and highlight” button.</li>
+<li><strong>NVDA menu → Preferences → Settings → Vision → Visual Tools Highlight</strong>: enable
+outline highlighting, default color/width/style/margin, and rules.</li>
+</ul>
+<p>Enabling either add-on feature suppresses NVDA's built-in counterpart for the current session.
+The built-in setting is never written as disabled; it is restored when the add-on feature is
+disabled or the add-on is removed.</p>
+
+<h2>Outline rules</h2>
+<p>A rule matches a role (for example Button, Link, Editable text), an application name, a window
+class, or any combination. Empty fields are wildcards. Rules are sorted by priority (lower first);
+the first match wins, otherwise the default outline is used. Colors use <code>#RRGGBB</code>;
+width and margin are in pixels and scale with the display DPI. v1 draws outlines only (no
+background fill).</p>
+
+<h2>Limitations</h2>
+<ul>
+<li>Full-screen view only in this version; fixed, docked, and lens views are not implemented.</li>
+<li>The magnifier follows the primary display in this version.</li>
+<li>Portable NVDA copies without UIAccess cannot remap mouse input for the magnifier; clicks may be
+inaccurate.</li>
+<li>Smooth edges/font enhancement are not provided (the highlighter draws crisp outlines only).</li>
+<li>Outlines update on NVDA focus/review/browse/math events; an object moving without such an event
+can lag until the next event.</li>
+<li>Windows Magnifier is detected best-effort; if it is already running, the add-on refuses to start
+rather than conflicting.</li>
+</ul>
+
+<h2>Privacy and security</h2>
+<ul>
+<li>No network access, telemetry, auto-update, or screen capture to disk.</li>
+<li>Config is parsed defensively; malformed values fall back to defaults.</li>
+<li>Outline windows are click-through, never take focus, and are hidden/destroyed when the provider
+stops. The magnifier pauses on the secure desktop and while the Screen Curtain is active.</li>
+</ul>
+
+<h2>Uninstalling</h2>
+<p>Removing the add-on restores the built-in magnifier and Visual Highlight settings from the
+snapshot taken when the add-on took over. If anything looks wrong, use “Restore built-in magnifier
+and highlight” in the Visual Tools settings panel before removing the add-on.</p>
+
+<h2>Localization</h2>
+<p>English and Czech are supported. The add-on follows NVDA's interface language; changing it
+requires an NVDA restart.</p>
+
+<h2>License</h2>
+<p>GNU General Public License, version 2 or later.</p>
 </body>
 </html>

@@ -1,6 +1,6 @@
-# Security audit #1 (M2)
+# Security audit #1 (M2) — final audit #2 (M5)
 
-- Date: 2026-11-30
+- Date: 2026-11-30 (audit #1), M5 final audit 2026-11-30
 - NVDA: 2026.3.1 installed
 - Scope: all shipped source — `globalPlugins/nvdaVisualTools/**`, `visionEnhancementProviders/**`,
   `installTasks.py` (not yet present; M4). `tests/` and `tools/` are repo-only and not bundled.
@@ -77,3 +77,17 @@ filter=normal`), no traceback attributable to the add-on. **Pass.**
 - `installTasks.onUninstall` file/config scope.
 - High-DPI 150/200% overlay check.
 - Re-run the forbidden-construct scan on the final tree.
+
+## Final audit #2 (M5)
+
+- Forbidden-construct scan on the final tree (add-on source, provider, `installTasks.py`): **no
+  matches**. `installTasks.py` touches only `config.conf` (public config API).
+- Release bundle (`v1.0.0`) contains only `manifest.ini`, `globalPlugins`, `visionEnhancementProviders`,
+  `installTasks.py`, `locale` (compiled `.mo` + cs manifest), and `doc`; no tests, tools, `.po`,
+  `.pyc`, or `__pycache__`.
+- Provider panel/rule editor validate colors (`#RRGGBB`), widths/margins (bounded), roles
+  (`controlTypes.Role`), and cap loaded rules at 200 (`objectTypes.MAX_RULES`).
+- Bundle load test in an isolated config: both magnifier and highlighter start; built-in settings
+  are restored on exit (`magnifier=True`, `NVDAHighlighter=True` in `nvda.ini`).
+- **Remaining manual:** real add-on-manager uninstall, DPI 150/200%, multi-monitor, secure desktop,
+  portable NVDA, Office/Java/browse-mode apps.

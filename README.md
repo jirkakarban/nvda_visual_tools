@@ -13,7 +13,7 @@ outline highlighting. Design and approvals are in `DESIGN.md`; execution evidenc
 | M2 hardening | **done** (config fuzzing, CPU 30 ms, curtain, audit #1; 30-min soak) |
 | M3 highlighter | **done** (provider, rules, click-through overlay, failure recovery) |
 | M4 coordinator/UI | **done** (panels, rule editor, installTasks, profile guards) |
-| M5 release | next |
+| M5 release | **in progress** (docs, catalog, bundle, audit #2; manual matrix/Store pending) |
 
 ## Layout
 
@@ -38,6 +38,7 @@ outline highlighting. Design and approvals are in `DESIGN.md`; execution evidenc
 - `tools/m0/` - throwaway M0 spike runner (not bundled).
 - `tools/m1/` - M1 magnifier runner (dev tooling; not bundled).
 - `tools/m3/` - M3 highlighter runner + screenshot probe (dev tooling; not bundled).
+- `tools/build.ps1` - clean release bundle builder.
 - `UPSTREAM.md` - upstream provenance and private-import tracking (decision D1).
 
 ## Prerequisites (installed)
@@ -49,22 +50,14 @@ outline highlighting. Design and approvals are in `DESIGN.md`; execution evidenc
 
 ## Build
 
-Compile the Czech catalog first (NVDA bundles msgfmt; xgettext/msgmerge for catalog maintenance
-must be installed separately — see DESIGN.md §9.2):
+Use the clean build script (compiles the Czech catalog and excludes tests/tools/`.po`/`.pyc`):
 
 ```powershell
-& "C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe" locale\cs\LC_MESSAGES\nvda.po -o locale\cs\LC_MESSAGES\nvda.mo
+powershell -File tools\build.ps1 -Version 1.0.0
 ```
 
-Then package (include `doc`, not a root readme.html):
-
-```powershell
-python -m zipfile -c nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins visionEnhancementProviders installTasks.py locale doc
-```
-
-Or with 7-Zip (UTF-8 names): `7z a -tzip -mcu=on nvdaVisualTools-0.1.0.nvda-addon manifest.ini globalPlugins visionEnhancementProviders installTasks.py locale doc`
-
-Do not include `DESIGN.md`, `NVDA_HIGHLIGHTING.md`, or `M0_REPORT.md` in the add-on bundle.
+The output is `nvdaVisualTools-1.0.0.nvda-addon` in the repo root. Do not include `DESIGN.md`,
+`IMPLEMENTATION_PLAN.md`, `M0_REPORT.md`, `SECURITY_AUDIT.md`, `tests/`, or `tools/` in the bundle.
 
 ## Localization
 

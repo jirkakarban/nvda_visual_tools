@@ -2,10 +2,87 @@
 <html lang="cs">
 <head>
 <meta charset="utf-8">
-<title>NVDA Visual Tools – doplněk pro NVDA</title>
+<title>NVDA Visual Tools</title>
 </head>
 <body>
 <h1>NVDA Visual Tools</h1>
-<p>Doplněk pro NVDA (prázdná kostra).</p>
+<p>Doplněk pro NVDA se zvětšovací lupou na celou obrazovku a zvýrazňováním obrysů objektů podle
+jejich typu. Je postavený na veřejných rozhraních Windows a NVDA.</p>
+
+<h2>Požadavky</h2>
+<ul>
+<li>Windows 10 nebo 11.</li>
+<li>NVDA 2026.1 nebo novější (testováno s 2026.3.1).</li>
+</ul>
+
+<h2>Příkazy lupy</h2>
+<table>
+<tr><th>Příkaz</th><th>Výchozí gesto</th></tr>
+<tr><td>Přepnout lupu Vizuálních nástrojů</td><td>NVDA+shift+w</td></tr>
+<tr><td>Přiblížit / oddálit</td><td>NVDA+shift+= / NVDA+shift+-</td></tr>
+<tr><td>Přepnout barevný filtr</td><td>NVDA+shift+i</td></tr>
+<tr><td>Posun doleva / doprava / nahoru / dolů</td><td>NVDA+alt+šipky</td></tr>
+<tr><td>Posun k okraji</td><td>NVDA+shift+alt+šipky</td></tr>
+<tr><td>Přehled celé obrazovky</td><td>NVDA+shift+l</td></tr>
+</table>
+<p>Když je lupa doplňku vypnutá, gesta se předávají vestavěné lupě NVDA, takže zažité návyky
+fungují dál. Všechny příkazy lze změnit v nabídce NVDA → Předvolby → Vstupní gesta v kategorii
+„Vizuální nástroje“.</p>
+
+<h2>Nastavení</h2>
+<ul>
+<li><strong>Nabídka NVDA → Předvolby → Nastavení → Vizuální nástroje</strong>: zapnutí lupy,
+úroveň a krok přiblížení, barevný filtr, krok posunu, sledované zdroje (myš, systémové ohnisko a
+kurzor, kurzor prohlížení, objekt navigátoru), upřednostnění kurzoru, režim střed/relativní,
+interval aktualizace, ohlašování chyb, diagnostika a tlačítko „Obnovit vestavěnou lupu a
+zvýrazňování“.</li>
+<li><strong>Nabídka NVDA → Předvolby → Nastavení → Vidění → Zvýraznění Vizuálních nástrojů</strong>:
+zapnutí zvýrazňování obrysů, výchozí barva/šířka/styl/okraj a pravidla.</li>
+</ul>
+<p>Zapnutím kterékoli funkce doplňku se pro aktuální relaci potlačí odpovídající vestavěná funkce
+NVDA. Vestavěné nastavení se nikdy neukládá jako vypnuté; obnoví se při vypnutí funkce doplňku nebo
+při odebrání doplňku.</p>
+
+<h2>Pravidla obrysů</h2>
+<p>Pravidlo odpovídá roli (například Tlačítko, Odkaz, Upravitelný text), názvu aplikace, třídě okna
+nebo jejich kombinaci. Prázdná pole jsou zástupná. Pravidla se řadí podle priority (nižší první);
+vyhraje první shoda, jinak se použije výchozí obrys. Barvy se zapisují ve formátu
+<code>#RRGGBB</code>; šířka a okraj jsou v pixelech a škálují se podle DPI. Verze 1 kreslí pouze
+obrysy, bez výplně pozadí.</p>
+
+<h2>Omezení</h2>
+<ul>
+<li>V této verzi je dostupné pouze zobrazení na celou obrazovku; pevné, dokované a lupy s čočkou
+nejsou implementované.</li>
+<li>Lupa v této verzi sleduje primární obrazovku.</li>
+<li>Přenosné kopie NVDA bez UIAccess nemohou přemapovat vstup myši pro lupu; kliknutí mohou být
+nepřesná.</li>
+<li>Vyhlazování hran a písma není k dispozici (zvýrazňování kreslí pouze ostré obrysy).</li>
+<li>Obrysy se aktualizují při událostech ohniska/prohlížení/procházení/matematiky; pokud se objekt
+pohybuje bez takové události, obrys se může zpozdit do další události.</li>
+<li>Windows Lupa se zjišťuje pouze orientačně; pokud již běží, doplněk odmítne spuštění, aby
+nevznikl konflikt.</li>
+</ul>
+
+<h2>Soukromí a bezpečnost</h2>
+<ul>
+<li>Žádný přístup k síti, telemetrie, automatické aktualizace ani ukládání snímků obrazovky na
+disk.</li>
+<li>Konfigurace se načítá defenzivně; poškozené hodnoty se nahradí výchozími.</li>
+<li>Okna obrysů propouštějí kliknutí, nikdy nepřebírají fokus a při zastavení poskytovatele se
+skryjí nebo zničí. Lupa se pozastaví na zabezpečené ploše a při aktivní cloně obrazovky.</li>
+</ul>
+
+<h2>Odinstalace</h2>
+<p>Odebrání doplňku obnoví nastavení vestavěné lupy a zvýrazňování NVDA ze snímku pořízeného při
+převzetí. Pokud se něco zdá být špatně, použijte před odebráním doplňku tlačítko „Obnovit
+vestavěnou lupu a zvýrazňování“ v nastavení Vizuálních nástrojů.</p>
+
+<h2>Lokalizace</h2>
+<p>Doplněk je dostupný v angličtině a češtině. Řídí se jazykem rozhraní NVDA; změna jazyka vyžaduje
+restart NVDA.</p>
+
+<h2>Licence</h2>
+<p>GNU General Public License, verze 2 nebo novější.</p>
 </body>
 </html>
