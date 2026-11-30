@@ -1,4 +1,4 @@
-﻿# Czech translations for the NVDA Visual Tools add-on.
+# Czech translations for the NVDA Visual Tools add-on.
 # Distributed under the same license as the add-on (GPL-2.0-or-later).
 msgid ""
 msgstr ""
