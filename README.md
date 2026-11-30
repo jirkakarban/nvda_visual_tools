@@ -35,6 +35,7 @@ outline highlighting. Design and approvals are in `DESIGN.md`; execution evidenc
 - `M1_NOTES.md` - M1 research notes (tracking, transforms, OS integration).
 - `NVDA_HIGHLIGHTING.md` - research notes on NVDA highlighting and magnification.
 - `M0_REPORT.md` - compatibility-spike report (executed 2026-11-28/30; v0.8 findings).
+- `M5_REPORT.md` - release candidate report and manual matrix status.
 - `tools/m0/` - throwaway M0 spike runner (not bundled).
 - `tools/m1/` - M1 magnifier runner (dev tooling; not bundled).
 - `tools/m3/` - M3 highlighter runner + screenshot probe (dev tooling; not bundled).

@@ -1,0 +1,70 @@
+# M5 — Release report (v1.0.0)
+
+> Status: **release candidate**. Code and bundle are complete; the remaining items are manual
+> environment tests that cannot be automated on this single machine (see the matrix).
+
+## Environment
+
+| Item | Value |
+|---|---|
+| Windows | 10 Pro 22H2, 10.0.19045 |
+| NVDA | 2026.3.1 installed (2026.3.1.58288) |
+| DPI / monitors | 96 DPI / 100%, single 1920×1080 |
+| Bundle | `nvdaVisualTools-1.0.0.nvda-addon`, 38,665 bytes, 33 entries |
+| Build | `powershell -File tools\build.ps1 -Version 1.0.0` |
+
+## Automated / executed evidence
+
+| Area | Result | Evidence |
+|---|---|---|
+| M0 compatibility | pass | `M0_REPORT.md` |
+| Unit tests | 15 pass | `python -m unittest discover -s tests` |
+| Config fuzzing | pass | invalid values → defaults; `SECURITY_AUDIT.md` |
+| 30-minute magnifier soak | pass | clean stop; 0 add-on errors (`soak30b.out`) |
+| CPU (info logging) | 2.73% total vs 0.39% baseline at 30 ms | `DESIGN.md` #59 |
+| Magnifier start/stop/zoom/filter/pan/overview | pass | `M1` self-test, transform logs |
+| Gesture shadowing/delegation | pass | `route target=addon/builtin`, `routing-post` |
+| Highlighter provider + default red outline | pass | 3,860 sampled red pixels |
+| Per-role rule (Button → green) | pass | 644 sampled green pixels |
+| Click-through overlay | pass | `WindowFromPoint` saw the underlying Chrome window |
+| Provider failure recovery | pass | built-in restored + one announcement |
+| Czech interface | pass | Czech speech/announcement in log |
+| Bundle load (magnifier + highlighter) | pass | isolated config; both start/stop; built-in restored |
+| Security audit #2 | pass | no forbidden constructs; clean bundle; `SECURITY_AUDIT.md` |
+
+## Manual matrix status
+
+| Item | Status |
+|---|---|
+| Windows 10 / 11 | Windows 10 pass; Windows 11 not tested |
+| NVDA 2026.1 / 2026.2 / 2026.3.1 | 2026.3.1 pass; 2026.1/2026.2 not tested |
+| DPI 100 / 150 / 200% | 100% pass; 150/200% **not tested** (single-DPI machine) |
+| Single / dual monitor, negative coordinates | single pass; dual/negative **not tested** |
+| Installed / portable NVDA | installed pass; portable **not tested** |
+| Windows Magnifier off / on | pass (detection refuses/restores) |
+| Screen curtain | pass (magnifier refuses while active) |
+| Secure desktop (UAC/lock) | **not tested** (requires interactive UAC) |
+| Click through outline | pass |
+| Corrupted config | pass |
+| Reload Plugins / profile switch | profile hooks implemented; basic profile swap evidenced in M0; full GUI matrix **not tested** |
+| Add-on enable/disable/uninstall | enable/disable + session restore pass; real add-on-manager uninstall **not tested** |
+| Apps: Notepad, Explorer, Chrome, Office, Java, UIA | Notepad + Chrome pass; others **not tested** |
+| Browse mode / focus mode / OCR / math | **not tested** |
+| English / Czech UI | catalog complete (95/95 source strings); English/Czech speech pass; full panel walkthrough in Czech **not tested** |
+| Add-on Store submission | **not submitted** |
+
+## Known gaps before store submission
+
+1. Manual 150/200% DPI and multi-monitor checks (outline mapping/pen scaling).
+2. Secure desktop pause/resume with UAC.
+3. Real uninstall through the Add-on Store/manager (exercises `installTasks.onUninstall`).
+4. Portable NVDA input-transform degradation.
+5. Office/Java/UIA apps and browse-mode/math contexts.
+6. Full keyboard walkthrough of both settings panels in English and Czech.
+7. Add-on Store metadata/review; update `url`/author fields from placeholders.
+
+## Release decision
+
+The add-on is **code-complete and passes all automated checks**. It is not yet submitted to the
+NVDA add-on store pending the manual matrix above (especially DPI, secure desktop, portable, and
+uninstall).
