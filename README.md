@@ -1,6 +1,19 @@
-# NVDA Visual Tools Add-on (empty scaffold)
+# NVDA Visual Tools Add-on (development)
 
-Empty starter project for an NVDA screen reader add-on.
+NVDA add-on providing a public-API full-screen magnifier (M1) and, in later milestones, per-object
+outline highlighting. Design and approvals are in `DESIGN.md`; execution evidence in
+`M0_REPORT.md` and `SECURITY_AUDIT.md`.
+
+## Status
+
+| Milestone | State |
+|---|---|
+| M0 compatibility spike | **done** (NVDA 2026.3.1; `M0_REPORT.md`) |
+| M1 magnifier core | **done** (zoom, filters, tracking, pan, overview, routing, cs/en) |
+| M2 hardening | **done** (config fuzzing, CPU 30 ms, curtain, audit #1; 30-min soak) |
+| M3 highlighter | **done** (provider, rules, click-through overlay, failure recovery) |
+| M4 coordinator/UI | next |
+| M5 release | pending |
 
 ## Layout
 
@@ -15,12 +28,15 @@ Empty starter project for an NVDA screen reader add-on.
   `locale/cs/manifest.ini` (Czech add-on summary/description). English is the source language.
 - `doc/en/readme.html`, `doc/cs/readme.html` - user documentation (NVDA picks the language
   automatically; a root-level readme.html would not be found).
-- `DESIGN.md` - design document (v0.7) and implementation guardrails.
+- `DESIGN.md` - design document (v0.10) and implementation guardrails.
+- `SECURITY_AUDIT.md` - M2 security audit and config-fuzz record.
 - `IMPLEMENTATION_PLAN.md` - task-level implementation plan (M0-M5 work packages, decision gates).
 - `M1_NOTES.md` - M1 research notes (tracking, transforms, OS integration).
 - `NVDA_HIGHLIGHTING.md` - research notes on NVDA highlighting and magnification.
 - `M0_REPORT.md` - compatibility-spike report (executed 2026-11-28/30; v0.8 findings).
-- `tools/m0/` - throwaway M0 spike runner (not bundled; delete before M1).
+- `tools/m0/` - throwaway M0 spike runner (not bundled).
+- `tools/m1/` - M1 magnifier runner (dev tooling; not bundled).
+- `tools/m3/` - M3 highlighter runner + screenshot probe (dev tooling; not bundled).
 - `UPSTREAM.md` - upstream provenance and private-import tracking (decision D1).
 
 ## Prerequisites (installed)

@@ -1,0 +1,153 @@
+"""Click-through layered window that draws per-object outlines (DESIGN.md 6.5, 17.3)."""
+
+import ctypes
+
+import winGDI
+import winUser
+from locationHelper import RectLTRB
+from logHandler import log
+from windowUtils import CustomWindow
+
+from . import nvdaCompat
+
+COLOR_KEY_RGB = 0x00FF00FF  # magenta
+COLOR_KEY_ARGB = 0xFFFF00FF
+DASH_STYLES = {
+	"solid": winGDI.DashStyleSolid,
+	"dash": winGDI.DashStyleDash,
+	"dot": winGDI.DashStyleDot,
+	"dash-dot": winGDI.DashStyleDashDot,
+	"dash-dot-dot": winGDI.DashStyleDashDotDot,
+}
+
+
+class HighlightWindow(CustomWindow):
+	className = "NVDAVisualToolsHighlightWindow"
+	windowName = "NVDA Visual Tools Highlight"
+	windowStyle = winUser.WS_POPUP | winUser.WS_DISABLED
+	extendedWindowStyle = (
+		winUser.WS_EX_TOPMOST
+		| winUser.WS_EX_LAYERED
+		| winUser.WS_EX_NOACTIVATE
+		| winUser.WS_EX_TRANSPARENT
+		| winUser.WS_EX_TOOLWINDOW
+	)
+
+	def __init__(self):
+		super().__init__(
+			windowName=self.windowName,
+			windowStyle=self.windowStyle,
+			extendedWindowStyle=self.extendedWindowStyle,
+		)
+		self._items = []
+		self._bounds = None
+		self._keyWarned = False
+		winUser.SetLayeredWindowAttributes(
+			self.handle,
+			COLOR_KEY_RGB,
+			0,
+			winUser.LWA_COLORKEY,
+		)
+		self._updateLocation()
+		self.show()
+
+	def show(self):
+		ctypes.windll.user32.ShowWindow(self.handle, winUser.SW_SHOWNA)
+
+	def hide(self):
+		try:
+			ctypes.windll.user32.ShowWindow(self.handle, winUser.SW_HIDE)
+		except Exception:
+			pass
+
+	def _updateLocation(self):
+		user32 = ctypes.windll.user32
+		left = user32.GetSystemMetrics(76)  # SM_XVIRTUALSCREEN
+		top = user32.GetSystemMetrics(77)  # SM_YVIRTUALSCREEN
+		width = user32.GetSystemMetrics(78)  # SM_CXVIRTUALSCREEN
+		height = user32.GetSystemMetrics(79)  # SM_CYVIRTUALSCREEN
+		if width <= 0 or height <= 0:
+			return
+		height = max(1, height - 1)  # Preserve desktop shortcut hotkeys.
+		user32.ShowWindow(self.handle, winUser.SW_HIDE)
+		if not user32.SetWindowPos(
+			self.handle,
+			winUser.HWND_TOPMOST,
+			left,
+			top,
+			width,
+			height,
+			winUser.SWP_NOACTIVATE,
+		):
+			log.debugWarning("Visual Tools: could not position the highlight window")
+		self._bounds = RectLTRB(left, top, left + width, top + height)
+		user32.ShowWindow(self.handle, winUser.SW_SHOWNA)
+		user32.InvalidateRect(self.handle, None, True)
+
+	def update(self, items):
+		"""Replace the outline list and repaint. Safe to call from the provider thread/main thread."""
+		self._items = list(items)
+		try:
+			ctypes.windll.user32.InvalidateRect(self.handle, None, True)
+		except Exception:
+			pass
+
+	def clear(self):
+		self.update([])
+
+	def _dpiScale(self):
+		try:
+			dpi = int(ctypes.windll.user32.GetDpiForWindow(self.handle))
+		except Exception:
+			dpi = 0
+		return (dpi / 96.0) if dpi > 0 else 1.0
+
+	def _colorArgb(self, color):
+		try:
+			rgb = int(color[1:], 16) & 0xFFFFFF
+		except Exception:
+			rgb = 0x000000
+		if rgb == COLOR_KEY_RGB:
+			if not self._keyWarned:
+				self._keyWarned = True
+				log.debugWarning("Visual Tools: outline color equals the transparency key; nudging it")
+			rgb ^= 1  # Nudge one bit so the outline remains visible.
+		return 0xFF000000 | rgb
+
+	def _paint(self):
+		try:
+			with winUser.paint(self.handle) as hdc:
+				with winGDI.GDIPlusGraphicsContext(hdc) as graphics:
+					nvdaCompat.gdipClear(graphics, COLOR_KEY_ARGB)
+					nvdaCompat.gdipSetSmoothingModeNone(graphics)
+					scale = self._dpiScale()
+					for rect, style in list(self._items):
+						drawn = self._mapRect(rect, style, scale)
+						if drawn is None:
+							continue
+						left, top, width, height, penWidth, dash = drawn
+						with winGDI.GDIPlusPen(self._colorArgb(style.color), penWidth, dash) as pen:
+							winGDI.gdiPlusDrawRectangle(graphics, pen, left, top, width, height)
+		except Exception:
+			log.debugWarning("Visual Tools: highlight paint failed", exc_info=True)
+
+	def _mapRect(self, rect, style, scale):
+		try:
+			if self._bounds is not None:
+				rect = rect.intersection(self._bounds)
+			rect = rect.toLogical(self.handle).toClient(self.handle)
+			margin = int(round(style.margin * scale))
+			rect = rect.expandOrShrink(margin)
+			left, top, width, height = rect.toLTWH()
+			penWidth = max(1, int(round(style.width * scale)))
+			return left, top, width, height, penWidth, DASH_STYLES.get(style.style, winGDI.DashStyleSolid)
+		except Exception:
+			return None
+
+	def windowProc(self, hwnd, msg, wParam, lParam):
+		if msg == winUser.WM_PAINT:
+			self._paint()
+		elif msg == winUser.WM_DESTROY:
+			ctypes.windll.user32.PostQuitMessage(0)
+		elif msg == winUser.WM_DISPLAYCHANGE:
+			self._updateLocation()

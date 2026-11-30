@@ -89,3 +89,17 @@ def gdipSetSmoothingModeNone(graphicsPointer):
 		return _gdiplus.GdipSetSmoothingMode(ctypes.cast(graphicsPointer, ctypes.c_void_p), 3)
 	except Exception:
 		return None
+
+
+def gdipClear(graphicsPointer, argbColor):
+	if _gdiplus is None:
+		return None
+	try:
+		_gdiplus.GdipGraphicsClear.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+		_gdiplus.GdipGraphicsClear.restype = ctypes.c_int
+		return _gdiplus.GdipGraphicsClear(
+			ctypes.cast(graphicsPointer, ctypes.c_void_p),
+			ctypes.c_uint(argbColor),
+		)
+	except Exception:
+		return None

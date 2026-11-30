@@ -32,7 +32,7 @@ CONFIG_SPEC = {
 		"preferCaret": "boolean(default=true)",
 		"trackingMode": 'option("center", "relative", default="center")',
 		"panStepPercent": "integer(min=1, max=100, default=10)",
-		"updateIntervalMs": "integer(min=10, max=1000, default=12)",
+		"updateIntervalMs": "integer(min=10, max=1000, default=30)",
 		"overviewIdleMs": "integer(min=1000, max=60000, default=5000)",
 		"announceTrackingFailure": "boolean(default=true)",
 		"conflictCheck": 'option("process", "window", "transform", "all", default="all")',
@@ -59,12 +59,16 @@ def _section(path):
 
 
 def readValue(path, default=None):
-	"""Read a nested config value without raising; never trust truthiness of the result."""
+	"""Read a nested config value without raising; never trust truthiness of the result.
+
+	NVDA's config validator can raise VdtValueError/VdtTypeError/ValueError for a malformed
+	user-edited value; every such failure must fall back to the caller's default (guardrail 5).
+	"""
 	node = config.conf
 	for key in path:
 		try:
 			node = node[key]
-		except (KeyError, TypeError, AttributeError):
+		except Exception:
 			return default
 	return node
 

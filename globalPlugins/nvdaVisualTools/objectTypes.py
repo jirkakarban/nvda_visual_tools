@@ -1,0 +1,150 @@
+"""Object-type rules and style resolution (pure logic; no NVDA imports).
+
+Config values arrive as strings (M0 finding #52), so every field is parsed defensively.
+"""
+
+import re
+from dataclasses import dataclass, field
+
+COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+STYLES = ("solid", "dash", "dot", "dash-dot", "dash-dot-dot")
+MAX_RULES = 200
+MAX_TEXT_FIELD = 256
+
+
+@dataclass
+class Style:
+	color: str = "#FF0000"
+	width: int = 3
+	style: str = "solid"
+	margin: int = 5
+
+	def clamped(self):
+		return Style(
+			color=self.color if isinstance(self.color, str) and COLOR_RE.match(self.color) else "#FF0000",
+			width=_toInt(self.width, 3, 1, 20),
+			style=self.style if self.style in STYLES else "solid",
+			margin=_toInt(self.margin, 5, 0, 20),
+		)
+
+
+@dataclass
+class Rule:
+	priority: int = 50
+	role: str = ""
+	appName: str = ""
+	windowClassName: str = ""
+	style: Style = field(default_factory=Style)
+	enabled: bool = True
+
+
+def _toInt(value, default, minimum=None, maximum=None):
+	try:
+		result = int(value)
+	except (TypeError, ValueError):
+		return default
+	if minimum is not None:
+		result = max(minimum, result)
+	if maximum is not None:
+		result = min(maximum, result)
+	return result
+
+
+def _toBool(value, default=False):
+	if isinstance(value, bool):
+		return value
+	if isinstance(value, str):
+		normalized = value.strip().lower()
+		if normalized in ("true", "1", "yes", "on"):
+			return True
+		if normalized in ("false", "0", "no", "off", ""):
+			return False
+	return default
+
+
+def _text(value):
+	if not isinstance(value, str):
+		value = str(value or "")
+	return value.strip()[:MAX_TEXT_FIELD]
+
+
+def parseStyle(raw):
+	raw = raw or {}
+	return Style(
+		color=_text(raw.get("color")) or "#FF0000",
+		width=_toInt(raw.get("width"), 3, 1, 20),
+		style=_text(raw.get("style")) or "solid",
+		margin=_toInt(raw.get("margin"), 5, 0, 20),
+	).clamped()
+
+
+def parseRule(raw, validRoleNames):
+	raw = raw or {}
+	role = _text(raw.get("role")).upper()
+	if role and validRoleNames and role not in validRoleNames:
+		return None, "unknown role %r" % role
+	return (
+		Rule(
+			priority=_toInt(raw.get("priority"), 50, 0, 10000),
+			role=role,
+			appName=_text(raw.get("appName")),
+			windowClassName=_text(raw.get("windowClassName")),
+			style=parseStyle(raw),
+			enabled=_toBool(raw.get("enabled"), True),
+		),
+		None,
+	)
+
+
+def parseRules(rawRules, validRoleNames=frozenset(), maxRules=MAX_RULES):
+	"""Return (rules sorted by priority, errors). Invalid rules are skipped, never raised."""
+	rules = []
+	errors = []
+	if rawRules is None:
+		return rules, errors
+	if hasattr(rawRules, "items"):
+		entries = list(rawRules.items())
+	elif hasattr(rawRules, "keys"):
+		entries = [(key, rawRules[key]) for key in rawRules.keys()]
+	else:
+		return rules, ["rules is not a section"]
+	for name, raw in entries[:maxRules]:
+		rule, error = parseRule(raw, validRoleNames)
+		if error:
+			errors.append("%s: %s" % (name, error))
+			continue
+		if rule is not None and rule.enabled:
+			rules.append(rule)
+	rules.sort(key=lambda item: item.priority)
+	return rules, errors
+
+
+def _roleName(obj):
+	role = getattr(obj, "role", "")
+	return getattr(role, "name", str(role or "")).upper()
+
+
+def _appName(obj):
+	appModule = getattr(obj, "appModule", None)
+	return str(getattr(appModule, "appName", "") or "").casefold()
+
+
+def _windowClassName(obj):
+	return str(getattr(obj, "windowClassName", "") or "")
+
+
+def ruleMatches(rule, obj):
+	if rule.role and rule.role != _roleName(obj):
+		return False
+	if rule.appName and rule.appName.casefold() != _appName(obj):
+		return False
+	if rule.windowClassName and rule.windowClassName != _windowClassName(obj):
+		return False
+	return True
+
+
+def resolveStyle(obj, rules, default):
+	for rule in rules:
+		if ruleMatches(rule, obj):
+			return rule.style
+	return default

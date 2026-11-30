@@ -43,6 +43,9 @@ msgstr "Zvětšovací lupu nelze spustit, dokud je aktivní clona obrazovky."
 msgid "The magnifier stopped because of repeated errors."
 msgstr "Zvětšovací lupa byla zastavena kvůli opakovaným chybám."
 
+msgid "Visual Tools highlighting could not start; built-in Visual Highlight restored."
+msgstr "Zvýrazňování Vizuálních nástrojů se nepodařilo spustit; původní zvýraznění NVDA bylo obnoveno."
+
 # Announces the magnification level, e.g. "250 percent". Keep {zoom}.
 msgid "{zoom} percent"
 msgstr "{zoom} procent"

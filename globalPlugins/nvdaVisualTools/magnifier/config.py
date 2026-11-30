@@ -16,7 +16,7 @@ DEFAULTS = {
 	"preferCaret": True,
 	"trackingMode": "center",
 	"panStepPercent": 10,
-	"updateIntervalMs": 12,
+	"updateIntervalMs": 30,
 	"overviewIdleMs": 5000,
 	"announceTrackingFailure": True,
 	"conflictCheck": "all",

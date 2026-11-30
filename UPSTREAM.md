@@ -47,6 +47,7 @@ See `M0_REPORT.md` for evidence.
 | `vision.handler` | public | Built-in highlighter terminate/initialize; active-instance check | Announce unavailable |
 | `systemUtils.hasUiAccess` | public | Input-transform capability check | Skip `MagSetInputTransform` |
 | `winAPI.secureDesktop` | public | Pause during secure desktop | Best-effort timer guard |
+| `screenCurtain.screenCurtain` (public instance, `.enabled`) | public | Coordinate color effect with Screen Curtain | Treat curtain as active (refuse start) |
 | `addonHandler.initTranslation` / translated manifest / `doc/<lang>` help | public | Localization: English + Czech (§9.2) | English fallback (built in) |
 | `controlTypes.Role.displayString` | public | Translated role labels in the rule editor (NVDA core translations, incl. Czech) | Raw enum name |
 | `_magnifier` | **not used (Option A)** | — | — |

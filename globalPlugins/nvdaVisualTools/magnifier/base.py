@@ -63,6 +63,10 @@ class MagnifierController:
 	def start(self):
 		if self._active:
 			return
+		log.info(
+			"Visual Tools: start requested (curtain=%s)",
+			nvdaCompat.screenCurtainEnabled(),
+		)
 		if nvdaCompat.screenCurtainEnabled():
 			raise MagnifierStartError(
 				# Translators: The magnifier cannot start while the screen curtain is active.

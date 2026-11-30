@@ -1,4 +1,4 @@
-# NVDA Visual Tools — Design Document (v0.9, M1 implemented)
+# NVDA Visual Tools — Design Document (v0.11, M3 verified)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
@@ -10,7 +10,9 @@
 > review (§6, §7.5) against release-2026.3.1; v0.6 GUI access (§9.1) and localization (§9.2,
 > English + Czech required); v0.7 security review (§17, binding rules + audit); v0.8 M0 compatibility
 > spike executed on NVDA 2026.3.1 (findings #51–56; see `M0_REPORT.md`); v0.9 M1 public-API
-> full-screen magnifier implemented and tested (finding #57). Findings in §14.
+> full-screen magnifier implemented and tested (finding #57); v0.10 M2 hardening (findings #58–60:
+> config fuzzing, CPU measurement, curtain/exception isolation); v0.11 M3 highlighter verified
+> (findings #61–62: outlines, per-role rule, click-through, failure recovery). Findings in §14.
 
 ## 0. Review verdict
 
@@ -397,9 +399,10 @@ What cannot be fixed within this approach (state this in the readme):
 - Runs its paint loop on a dedicated thread with a 100 ms timer, as the built-in does.
 - `getSettingsPanelClass()` returns a panel constructed with `(parent, providerControl)`; the panel
   drives start/stop through `providerControl` (§6.6), wrapped by the coordinator.
-- The module imports only `globalPlugins.nvdaVisualTools.shared` (constants/state). It must not
-  import the plugin `__init__` or the coordinator at module import time; use lazy imports inside
-  methods if the provider needs coordinator actions.
+- The module imports `shared` (constants/state), `nvdaCompat` (isolated public OS/NVDA imports),
+  `highlightWindow` (layered renderer), and `objectTypes` (rules). None of these imports the plugin
+  `__init__` or the coordinator; provider discovery runs after plugin init, so the package is already
+  loaded. Use lazy imports inside methods for any coordinator action.
 
 ### 6.2 Object type model
 
@@ -732,7 +735,8 @@ delegate to the built-in (which is suppressed and will report "not active") or s
 - `preferCaret` (bool).
 - `trackingMode` (`center`/`relative`).
 - `panStepPercent` (1–100).
-- `updateIntervalMs` (int; default 12; advanced).
+- `updateIntervalMs` (int; default **30**, advanced; measured at 12 ms = 5.4% of one core, at 30 ms =
+  2.73% total vs 0.39% baseline — §14 finding #59).
 - `announceTrackingFailure` (bool).
 - `conflictCheck` (`process`/`window`/`transform`/`all`; advanced).
 - `lastError` (string; diagnostics, not user-editable).
@@ -987,7 +991,35 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
   secure-desktop pause verified; corrupted config falls back to defaults without crash or code
   execution.
 
-## 14. Review findings (v0.1 → v0.9)
+## 14. Review findings (v0.1 → v0.11)
+
+### v0.10 → v0.11 (M3 highlighter verification)
+
+61. **Provider works end-to-end.** Startup suppression of `NVDAHighlighter` (snapshot True), default
+    red outline (3,860 sampled red pixels in a 1920×1080 screenshot), and a per-role rule
+    (`BUTTON` → green, 644 sampled green pixels on a focused WinForms button). The add-on provider is
+    active; the built-in is not.
+62. **Click-through and safety verified.** The overlay exists (screenshot) but `WindowFromPoint` at
+    an outlined point returns the underlying `Chrome_RenderWidgetHostHWND`, not
+    `NVDAVisualToolsHighlightWindow`; extended styles are `TOPMOST|LAYERED|NOACTIVATE|TRANSPARENT|
+    TOOLWINDOW`, outlines only. Forced provider failure (test hook, removed) restored the built-in
+    and announced once. Provider does not call `gdiPlusTerminate`, avoiding GDI+ token damage.
+63. **M3 limits:** full-window invalidation (dirty rects/M4), no settings panel/rule editor (M4), no
+    `post_objectUpdate` refresh; high-DPI 150/200% still a manual item.
+
+### v0.9 → v0.10 (M2 hardening)
+
+58. **Malformed config values raise from NVDA's validator.** `config.conf` can raise
+    `configobj.validate.VdtValueError`/`VdtTypeError`/`ValueError` from `AggregatedSection._cacheLeaf`
+    for `zoomLevel = not-a-number`, `colorFilter = bogus`, etc. `shared.readValue` now catches **all**
+    exceptions and returns the default; fuzz scenario starts with defaults (200 / center / normal) and
+    no add-on traceback (guardrail 5; `SECURITY_AUDIT.md`).
+59. **CPU budget measured.** Info logging, one core: baseline NVDA 0.39%; add-on at 12 ms = 5.4%,
+    at 30 ms = **2.73%** (≈2.3% overhead). Default changed to **30 ms** (still smooth; 33 fps), within
+    the <2–3% target. Debug logging inflates the figure and is not the measurement baseline.
+60. **Hardening verified:** screen-curtain start refusal (curtain=True → no start, built-in restored);
+    plugin init/post-startup/magnifier commands are exception-isolated; expected caret/review failures
+    back off for 2 s and log at debug, not warning.
 
 ### v0.8 → v0.9 (M1 implementation)
 

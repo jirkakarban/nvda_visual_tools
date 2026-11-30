@@ -120,6 +120,10 @@ Configuration until M4: config file + gestures (panels arrive in M4).
 
 ## 5. M2 — Hardening + first security audit
 
+> **Status: executed (M2-T1…T7).** Details in `SECURITY_AUDIT.md` and DESIGN findings #58–60:
+> config fuzzing fixed (catch-all read fallback), CPU measured (30 ms = 2.73% total vs 0.39% baseline),
+> screen-curtain refusal, exception isolation, 30-minute soak. Audit #1 clean.
+
 **Entry:** M1 feature-complete. **Exit:** fix matrix verified, soak + CPU budget pass, security
 audit #1 clean.
 
@@ -134,6 +138,10 @@ audit #1 clean.
 | M2-T7 | Exception-isolation sweep: every event callback and timer wrapped; no unhandled exception paths; log rate limits verified | M | §5.5, guardrails |
 
 ## 6. M3 — Highlighter core
+
+> **Status: verified.** Provider, layered click-through window, per-role rules, focus/navigator/
+> browse/math contexts, startup suppression and failure recovery all tested (`tools/m3/run.ps1`).
+> Settings panel/rule editor are M4.
 
 **Entry:** M2 audit clean (M3 may start in parallel with M2-T4 soak if independent).
 **Exit:** focus/navigator/browse/math outlines with per-role rules render correctly at all DPIs;

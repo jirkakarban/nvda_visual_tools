@@ -9,6 +9,7 @@ import globalCommands  # noqa: E402
 import globalPluginHandler  # noqa: E402
 import ui  # noqa: E402
 import wx  # noqa: E402
+from logHandler import log  # noqa: E402
 from scriptHandler import script  # noqa: E402
 
 from . import shared  # noqa: E402
@@ -41,9 +42,18 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
 		super().__init__()
 		self.coordinator = Coordinator()
-		self.coordinator.onPluginInit()
+		try:
+			self.coordinator.onPluginInit()
+		except Exception:
+			log.error("Visual Tools: coordinator init failed", exc_info=True)
 		# The Magnification API/GUI is safe only after the core event loop starts.
-		wx.CallAfter(self.coordinator.postStartup)
+		wx.CallAfter(self._postStartup)
+
+	def _postStartup(self):
+		try:
+			self.coordinator.postStartup()
+		except Exception:
+			log.error("Visual Tools: post-startup failed", exc_info=True)
 
 	def terminate(self):
 		try:
@@ -63,6 +73,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._delegate(action, gesture)
 
 	def _handleActive(self, action):
+		try:
+			self._handleActiveUnsafe(action)
+		except Exception:
+			log.error("Visual Tools: magnifier command failed", exc_info=True)
+			# Translators: Announced when a magnifier command fails unexpectedly.
+			ui.message(_("This magnifier command is not available."))
+
+	def _handleActiveUnsafe(self, action):
 		magnifier = self.coordinator.magnifier
 		if action == "zoomIn":
 			magnifier.zoomIn()

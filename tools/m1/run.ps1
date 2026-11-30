@@ -5,14 +5,15 @@
 #>
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet("start", "start-relative", "start-filter", "start-250", "off", "soak")]
+  [ValidateSet("start", "start-relative", "start-filter", "start-250", "off", "soak", "fuzz", "idle", "curtain")]
   [string]$Scenario,
   [int]$WaitSeconds = 12,
   [int]$SoakSeconds = 0,
   [switch]$Fresh,
   [switch]$KeepConfig,
   [switch]$KeepRunning,
-  [string]$Lang = "en"
+  [string]$Lang = "en",
+  [int]$LogLevel = 20
 )
 $ErrorActionPreference = "Stop"
 $repo = "F:\projects\nvda_visual_tools"
@@ -39,13 +40,23 @@ function Write-ScenarioConfig {
   $mode = "center"
   $filter = "normal"
   $zoom = 200
+  $interval = 50
+  $curtain = $false
   switch ($Name) {
     "start" { }
     "start-relative" { $mode = "relative" }
     "start-filter" { $filter = "inverted" }
     "start-250" { $zoom = 250 }
     "off" { $addonEnabled = $false }
-    "soak" { }
+    "idle" { $addonEnabled = $false; $builtinMag = $false }
+    "curtain" { $curtain = $true }
+    "soak" { $interval = 30 }
+    "fuzz" {
+      $zoom = "not-a-number"
+      $filter = "bogus"
+      $mode = "sideways"
+      $interval = -5
+    }
   }
   $bool = { param($v) if ($v) { "True" } else { "False" } }
   $ini = @"
@@ -74,7 +85,7 @@ enabled = $(& $bool $builtinMag)
 		preferCaret = True
 		trackingMode = $mode
 		panStepPercent = 10
-		updateIntervalMs = 50
+		updateIntervalMs = $interval
 		overviewIdleMs = 5000
 		announceTrackingFailure = True
 		conflictCheck = all
@@ -86,6 +97,15 @@ enabled = $(& $bool $builtinMag)
 		suppressBuiltIn = False
 		restoreOnStartup = False
 "@
+  if ($curtain) {
+    $ini += @"
+
+[screenCurtain]
+enabled = True
+warnOnLoad = False
+playToggleSounds = False
+"@
+  }
   Set-Content -Path (Join-Path $Path "nvda.ini") -Value $ini -Encoding UTF8
 }
 
@@ -104,7 +124,7 @@ foreach ($item in @("manifest.ini", "globalPlugins", "visionEnhancementProviders
 if (Test-Path $log) { Remove-Item $log -Force }
 
 "=== M1 scenario $Scenario ==="
-$proc = Start-Process -FilePath $nvdaExe -ArgumentList @("-c", $cfg, "-m", "-n", $Lang, "-f", $log, "-l", "10") -PassThru
+$proc = Start-Process -FilePath $nvdaExe -ArgumentList @("-c", $cfg, "-m", "-n", $Lang, "-f", $log, "-l", "$LogLevel") -PassThru
 "nvda pid: $($proc.Id)"
 
 $deadline = (Get-Date).AddSeconds($WaitSeconds + 20)

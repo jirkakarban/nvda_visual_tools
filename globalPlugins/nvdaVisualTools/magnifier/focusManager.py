@@ -31,6 +31,9 @@ class FocusManager:
 		self._warned = set()
 		self._lastWarnTime = 0.0
 		self._lastSource = None
+		self._caretBlockedUntil = 0.0
+		self._reviewBlockedUntil = 0.0
+		self._focusBlockedUntil = 0.0
 
 	def reset(self):
 		self._lastMouse = None
@@ -49,9 +52,13 @@ class FocusManager:
 		log.debug("Visual Tools tracking: " + message, exc_info=exc_info)
 
 	def _caretPoint(self):
+		now = time.monotonic()
+		if now < self._caretBlockedUntil:
+			return None
 		try:
 			caret = api.getCaretPosition()
 		except Exception:
+			self._caretBlockedUntil = now + 2.0
 			self._warnOnce("caret", "getCaretPosition failed", exc_info=True)
 			return None
 		if caret is None:
@@ -89,6 +96,9 @@ class FocusManager:
 		return None
 
 	def _reviewPoint(self):
+		now = time.monotonic()
+		if now < self._reviewBlockedUntil:
+			return self._lastValidReview
 		try:
 			position = api.getReviewPosition()
 			if position:
@@ -99,6 +109,7 @@ class FocusManager:
 						self._lastValidReview = result
 					return result
 		except Exception:
+			self._reviewBlockedUntil = now + 2.0
 			self._warnOnce("review", "review position failed", exc_info=True)
 		return self._lastValidReview
 

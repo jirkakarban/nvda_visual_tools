@@ -1,0 +1,79 @@
+# Security audit #1 (M2)
+
+- Date: 2026-11-30
+- NVDA: 2026.3.1 installed
+- Scope: all shipped source — `globalPlugins/nvdaVisualTools/**`, `visionEnhancementProviders/**`,
+  `installTasks.py` (not yet present; M4). `tests/` and `tools/` are repo-only and not bundled.
+- Design: `DESIGN.md` §17 (binding rules).
+
+## Forbidden-construct scan
+
+Command pattern (ripgrep, case-sensitive word boundaries):
+
+```text
+\b(eval|exec|pickle|marshal|subprocess|socket|urllib|http|SendInput|keybd_event|mouse_event|
+SetWindowsHookEx|OpenProcess|ReadProcessMemory|WriteProcessMemory|CreateRemoteThread|winreg|
+LoadLibrary|ShellExecute)\b
+```
+
+Result: **no matches** in the shipped source. (The M0 spike's `re.compile` audit patterns are gone.)
+
+Additional checks:
+
+| Check | Result |
+|---|---|
+| Network imports (`requests`, `urllib`, `socket`, `http`, `smtplib`, …) | none |
+| `open()` / `os.remove` / `os.system` / `shutil` / `tempfile` in shipped source | none |
+| DLL loads | `ctypes.windll.gdiplus` (system), `ctypes.windll.user32` (system) only |
+| Native binaries bundled | none |
+| Screen capture to file / clipboard access | none |
+| Input synthesis / Windows hooks | none |
+| Cross-process memory access | none |
+| Registry writes / services / scheduled tasks | none |
+| Logging of control text, values, or caret content | none (rectangles, roles, error codes only) |
+
+## Per-surface review
+
+- **Highlight overlay (M3):** `WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST | WS_EX_TOOLWINDOW |
+  WS_EX_NOACTIVATE`; outlines only, no text/fills; magenta color key + `SmoothingModeNone`. Runtime
+  check: the overlay was visible in a screenshot (3,860 sampled red pixels) while `WindowFromPoint`
+  at an outlined point returned the underlying `Chrome_RenderWidgetHostHWND`, proving click-through.
+  Destroyed on provider terminate. A forced provider `__init__` failure (temporary test hook, removed)
+  restored the built-in with one announcement.
+- **Magnification API:** OS-level magnification; secure-desktop entry pauses the timer via the public
+  `winAPI.secureDesktop.post_secureDesktopStateChange`. No workaround of the secure-desktop
+  restriction. Input transform only with `systemUtils.hasUiAccess()`; `WinError 5` disables it for
+  the session and continues.
+- **Windows Magnifier detection:** read-only `EnumWindows` scan for `MagUIClass`/magnifier window
+  class names; no manipulation of another process.
+- **Config:** all reads go through `shared.readValue`, which now catches **every** exception,
+  including NVDA's `VdtValueError`/`VdtTypeError`/`ValueError` for malformed user edits, and returns
+  the caller's default. Values are cast with explicit parsers; no truthiness on raw strings.
+- **Localization/config values:** `#RRGGBB` is not yet used by the magnifier; M3 adds a regex-validated
+  color parser.
+- **Supply chain:** standard library + NVDA public APIs only; no third-party runtime dependencies; no
+  auto-update. Distribution remains the NVDA add-on store/manual install.
+
+## Fuzzing (M2-T6)
+
+Scenario `fuzz` wrote:
+
+```ini
+zoomLevel = not-a-number
+colorFilter = bogus
+trackingMode = sideways
+updateIntervalMs = -5
+```
+
+without add-on changes. First run **failed**: `config.conf` validation raised
+`configobj.validate.VdtValueError` / `ValueError` from `AggregatedSection._cacheLeaf`, which escaped
+`readValue` and blocked the magnifier (no crash, but no fallback). Fixed by catching all exceptions in
+`shared.readValue`. Re-run: the magnifier started with defaults (`zoom=200 mode=center
+filter=normal`), no traceback attributable to the add-on. **Pass.**
+
+## Open items for audit #2 (M5)
+
+- Rule editor parsing (color/width/margin/role whitelist, rule-count cap) and settings panel input.
+- `installTasks.onUninstall` file/config scope.
+- High-DPI 150/200% overlay check.
+- Re-run the forbidden-construct scan on the final tree.
