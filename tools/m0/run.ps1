@@ -95,7 +95,7 @@ $addonDir = Join-Path $cfg "addons\nvdaVisualTools"
 if (Test-Path $addonDir) { Remove-Item $addonDir -Recurse -Force }
 New-Item -ItemType Directory -Force $addonDir | Out-Null
 foreach ($item in @("manifest.ini", "globalPlugins", "visionEnhancementProviders", "installTasks.py", "locale", "doc")) {
-  $src = Join-Path $repo $item
+  $src = Join-Path (Join-Path $repo "addon") $item
   if (Test-Path $src) { Copy-Item $src (Join-Path $addonDir $item) -Recurse -Force }
 }
 

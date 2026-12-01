@@ -15,7 +15,7 @@ def _load(name, relativePath):
 	return module
 
 
-rules = _load("vt_rules", "globalPlugins/nvdaVisualTools/objectTypes.py")
+rules = _load("vt_rules", "addon/globalPlugins/nvdaVisualTools/objectTypes.py")
 
 
 class FakeObject:

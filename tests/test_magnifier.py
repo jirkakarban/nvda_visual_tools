@@ -18,8 +18,8 @@ def _load(name, relativePath):
 	return module
 
 
-geometry = _load("vt_geometry", "globalPlugins/nvdaVisualTools/magnifier/geometry.py")
-filters = _load("vt_filters", "globalPlugins/nvdaVisualTools/magnifier/filterHandler.py")
+geometry = _load("vt_geometry", "addon/globalPlugins/nvdaVisualTools/magnifier/geometry.py")
+filters = _load("vt_filters", "addon/globalPlugins/nvdaVisualTools/magnifier/filterHandler.py")
 
 
 class GeometryTests(unittest.TestCase):

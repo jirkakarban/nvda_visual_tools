@@ -152,6 +152,13 @@ nvdaVisualTools (add-on)
 
 ### Why this layout
 
+> **Repository note (post-restructure):** the repository follows the NV Access `AddonTemplate`
+> convention — everything that ships in the bundle lives under `addon/` at the repository root
+> (e.g. `addon/globalPlugins/...`). Paths in this document are **bundle-relative** (what NVDA sees
+> after installation) unless stated otherwise, so `globalPlugins/nvdaVisualTools/` means
+> `addon/globalPlugins/nvdaVisualTools/` in the repository. Build, test, and report tooling
+> (`tools/`, `tests/`, `docs/`) stays outside `addon/` and never enters the bundle.
+
 - `globalPlugins/nvdaVisualTools/` is a package, so `globalPlugins.nvdaVisualTools.*` is importable
   through NVDA's extended package path. A top-level `_magnifier/` at the add-on root is **not**
   importable and must not be used.

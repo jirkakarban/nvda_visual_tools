@@ -8,21 +8,23 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $repo = Split-Path $PSScriptRoot -Parent
+$src = Join-Path $repo "addon"
+if (-not (Test-Path (Join-Path $src "manifest.ini"))) { throw "addon\manifest.ini not found under $src" }
 if (-not $Output) { $Output = Join-Path $repo "nvdaVisualTools-$Version.nvda-addon" }
 $stage = Join-Path $env:TEMP "nvdaVisualTools-build"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
-Copy-Item (Join-Path $repo "manifest.ini") $stage
-Copy-Item (Join-Path $repo "installTasks.py") $stage
+Copy-Item (Join-Path $src "manifest.ini") $stage
+Copy-Item (Join-Path $src "installTasks.py") $stage
 foreach ($dir in @("globalPlugins", "visionEnhancementProviders", "locale", "doc")) {
-  Copy-Item (Join-Path $repo $dir) (Join-Path $stage $dir) -Recurse
+  Copy-Item (Join-Path $src $dir) (Join-Path $stage $dir) -Recurse
 }
 Get-ChildItem $stage -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
 Get-ChildItem $stage -Recurse -File -Include "*.pyc", ".gitkeep", "*.po" | Remove-Item -Force
 
 $msgfmt = "C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe"
-$po = Join-Path $repo "locale\cs\LC_MESSAGES\nvda.po"
+$po = Join-Path $src "locale\cs\LC_MESSAGES\nvda.po"
 $mo = Join-Path $stage "locale\cs\LC_MESSAGES\nvda.mo"
 
 # Guard against BOM and double-encoded catalogs (UTF-8 bytes re-read as cp1250).
@@ -37,7 +39,7 @@ if ($poText.IndexOf([char]0x0102) -ge 0 -or $poText.IndexOf([char]0x02C7) -ge 0)
 }
 
 Remove-Item $mo -ErrorAction SilentlyContinue
-$repoMo = Join-Path $repo "locale\cs\LC_MESSAGES\nvda.mo"
+$repoMo = Join-Path $src "locale\cs\LC_MESSAGES\nvda.mo"
 Remove-Item $repoMo -ErrorAction SilentlyContinue
 & $msgfmt --check $po -o $repoMo
 if ($LASTEXITCODE -ne 0) { throw "msgfmt failed" }
