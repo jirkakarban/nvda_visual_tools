@@ -10,7 +10,7 @@
 | Windows | 10 Pro 22H2, 10.0.19045 |
 | NVDA | 2026.3.1 installed (2026.3.1.58288) |
 | DPI / monitors | 96 DPI / 100%, single 1920×1080 |
-| Bundle | `nvdaVisualTools-1.0.0.nvda-addon`, 38,666 bytes, 33 entries |
+| Bundle | `nvdaVisualTools-1.0.0.nvda-addon`, 42,057 bytes, 33 entries |
 | Build | `powershell -File tools\build.ps1 -Version 1.0.0` |
 
 ## Automated / executed evidence
