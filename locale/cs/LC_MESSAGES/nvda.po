@@ -15,55 +15,55 @@ msgstr ""
 
 # Script category shown in NVDA's Input Gestures dialog.
 msgid "Visual Tools"
-msgstr "VizuĂˇlnĂ­ nĂˇstroje"
+msgstr "Vizuální nástroje"
 
 # Name of the outline highlighting provider.
 msgid "Visual Tools Highlight"
-msgstr "ZvĂ˝raznÄ›nĂ­ VizuĂˇlnĂ­ch nĂˇstrojĹŻ"
+msgstr "Zvýraznění Vizuálních nástrojů"
 
 # Announcements.
 msgid "Visual Tools magnifier enabled"
-msgstr "ZvÄ›tĹˇovacĂ­ lupa VizuĂˇlnĂ­ch nĂˇstrojĹŻ zapnuta"
+msgstr "Zvětšovací lupa Vizuálních nástrojů zapnuta"
 
 msgid "Visual Tools magnifier disabled"
-msgstr "ZvÄ›tĹˇovacĂ­ lupa VizuĂˇlnĂ­ch nĂˇstrojĹŻ vypnuta"
+msgstr "Zvětšovací lupa Vizuálních nástrojů vypnuta"
 
 msgid "The magnifier could not start."
-msgstr "ZvÄ›tĹˇovacĂ­ lupu se nepodaĹ™ilo spustit."
+msgstr "Zvětšovací lupu se nepodařilo spustit."
 
 msgid "The magnification API is not available on this system."
-msgstr "RozhranĂ­ pro zvÄ›tĹˇovĂˇnĂ­ nenĂ­ v tomto systĂ©mu dostupnĂ©."
+msgstr "Rozhraní pro zvětšování není v tomto systému dostupné."
 
 msgid "Cannot start the magnifier. Another magnifier application may already be running."
-msgstr "ZvÄ›tĹˇovacĂ­ lupu nelze spustit. MoĹľnĂˇ je jiĹľ spuĹˇtÄ›na jinĂˇ zvÄ›tĹˇovacĂ­ aplikace."
+msgstr "Zvětšovací lupu nelze spustit. Možná je již spuštěna jiná zvětšovací aplikace."
 
 msgid "Cannot start the magnifier while the screen curtain is active."
-msgstr "ZvÄ›tĹˇovacĂ­ lupu nelze spustit, dokud je aktivnĂ­ clona obrazovky."
+msgstr "Zvětšovací lupu nelze spustit, dokud je aktivní clona obrazovky."
 
 msgid "The magnifier stopped because of repeated errors."
-msgstr "ZvÄ›tĹˇovacĂ­ lupa byla zastavena kvĹŻli opakovanĂ˝m chybĂˇm."
+msgstr "Zvětšovací lupa byla zastavena kvůli opakovaným chybám."
 
 msgid "Visual Tools highlighting could not start; built-in Visual Highlight restored."
-msgstr "ZvĂ˝razĹovĂˇnĂ­ VizuĂˇlnĂ­ch nĂˇstrojĹŻ se nepodaĹ™ilo spustit; pĹŻvodnĂ­ zvĂ˝raznÄ›nĂ­ NVDA bylo obnoveno."
+msgstr "Zvýrazňování Vizuálních nástrojů se nepodařilo spustit; původní zvýraznění NVDA bylo obnoveno."
 
 # Announces the magnification level, e.g. "250 percent". Keep {zoom}.
 msgid "{zoom} percent"
 msgstr "{zoom} procent"
 
 msgid "Normal"
-msgstr "NormĂˇlnĂ­"
+msgstr "Normální"
 
 msgid "Grayscale"
-msgstr "OdstĂ­ny Ĺˇedi"
+msgstr "Odstíny šedi"
 
 msgid "Inverted"
-msgstr "InvertovanĂ©"
+msgstr "Invertované"
 
 msgid "Entire screen overview"
-msgstr "PĹ™ehled celĂ© obrazovky"
+msgstr "Přehled celé obrazovky"
 
 msgid "Back to normal view"
-msgstr "ZpÄ›t na normĂˇlnĂ­ zobrazenĂ­"
+msgstr "Zpět na normální zobrazení"
 
 # Announces a tracking toggle, e.g. "Follow mouse on". Keep {target} and {state}.
 msgid "Follow {target} {state}"
@@ -76,137 +76,137 @@ msgid "off"
 msgstr "vypnuto"
 
 msgid "mouse"
-msgstr "myĹˇ"
+msgstr "myš"
 
 msgid "system focus"
-msgstr "systĂ©movĂ© ohnisko"
+msgstr "systémové ohnisko"
 
 msgid "review cursor"
-msgstr "kurzor prohlĂ­ĹľenĂ­"
+msgstr "kurzor prohlížení"
 
 msgid "navigator object"
-msgstr "objekt navigĂˇtoru"
+msgstr "objekt navigátoru"
 
 msgid "Only the full-screen magnifier view is available in Visual Tools."
-msgstr "V VizuĂˇlnĂ­ch nĂˇstrojĂ­ch je dostupnĂ© pouze zobrazenĂ­ na celou obrazovku."
+msgstr "V Vizuálních nástrojích je dostupné pouze zobrazení na celou obrazovku."
 
 msgid "This magnifier command is not available."
-msgstr "Tento pĹ™Ă­kaz lupy nenĂ­ dostupnĂ˝."
+msgstr "Tento příkaz lupy není dostupný."
 
 # Script descriptions (Input Gestures dialog).
 msgid "Toggles the Visual Tools magnifier"
-msgstr "PĹ™epĂ­nĂˇ zvÄ›tĹˇovacĂ­ lupu VizuĂˇlnĂ­ch nĂˇstrojĹŻ"
+msgstr "Přepíná zvětšovací lupu Vizuálních nástrojů"
 msgid "Increases the magnifier zoom level"
-msgstr "ZvÄ›tĹˇĂ­ ĂşroveĹ pĹ™iblĂ­ĹľenĂ­ lupy"
+msgstr "Zvětší úroveň přiblížení lupy"
 
 msgid "Decreases the magnifier zoom level"
-msgstr "ZmenĹˇĂ­ ĂşroveĹ pĹ™iblĂ­ĹľenĂ­ lupy"
+msgstr "Zmenší úroveň přiblížení lupy"
 
 msgid "Cycles the magnifier color filter"
-msgstr "PĹ™epĂ­nĂˇ barevnĂ˝ filtr lupy"
+msgstr "Přepíná barevný filtr lupy"
 
 msgid "Pans the magnified view left"
-msgstr "Posune zvÄ›tĹˇenĂ© zobrazenĂ­ doleva"
+msgstr "Posune zvětšené zobrazení doleva"
 
 msgid "Pans the magnified view right"
-msgstr "Posune zvÄ›tĹˇenĂ© zobrazenĂ­ doprava"
+msgstr "Posune zvětšené zobrazení doprava"
 
 msgid "Pans the magnified view up"
-msgstr "Posune zvÄ›tĹˇenĂ© zobrazenĂ­ nahoru"
+msgstr "Posune zvětšené zobrazení nahoru"
 
 msgid "Pans the magnified view down"
-msgstr "Posune zvÄ›tĹˇenĂ© zobrazenĂ­ dolĹŻ"
+msgstr "Posune zvětšené zobrazení dolů"
 
 msgid "Pans the magnified view to the left edge"
-msgstr "Posune zvÄ›tĹˇenĂ© zobrazenĂ­ k levĂ©mu okraji"
+msgstr "Posune zvětšené zobrazení k levému okraji"
 
 msgid "Pans the magnified view to the right edge"
-msgstr "Posune zvÄ›tĹˇenĂ© zobrazenĂ­ k pravĂ©mu okraji"
+msgstr "Posune zvětšené zobrazení k pravému okraji"
 
 msgid "Pans the magnified view to the top edge"
-msgstr "Posune zvÄ›tĹˇenĂ© zobrazenĂ­ k hornĂ­mu okraji"
+msgstr "Posune zvětšené zobrazení k hornímu okraji"
 
 msgid "Pans the magnified view to the bottom edge"
-msgstr "Posune zvÄ›tĹˇenĂ© zobrazenĂ­ k dolnĂ­mu okraji"
+msgstr "Posune zvětšené zobrazení k dolnímu okraji"
 
 msgid "Temporarily shows an overview of the entire screen"
-msgstr "DoÄŤasnÄ› zobrazĂ­ pĹ™ehled celĂ© obrazovky"
+msgstr "Dočasně zobrazí přehled celé obrazovky"
 
 msgid "Toggles magnifier mouse tracking"
-msgstr "PĹ™epĂ­nĂˇ sledovĂˇnĂ­ myĹˇi lupou"
+msgstr "Přepíná sledování myši lupou"
 
 msgid "Toggles magnifier system focus tracking"
-msgstr "PĹ™epĂ­nĂˇ sledovĂˇnĂ­ systĂ©movĂ©ho ohniska lupou"
+msgstr "Přepíná sledování systémového ohniska lupou"
 
 msgid "Toggles magnifier review cursor tracking"
-msgstr "PĹ™epĂ­nĂˇ sledovĂˇnĂ­ kurzoru prohlĂ­ĹľenĂ­ lupou"
+msgstr "Přepíná sledování kurzoru prohlížení lupou"
 
 msgid "Toggles magnifier navigator object tracking"
-msgstr "PĹ™epĂ­nĂˇ sledovĂˇnĂ­ objektu navigĂˇtoru lupou"
+msgstr "Přepíná sledování objektu navigátoru lupou"
 
 msgid "Cycles the magnifier view (full-screen only in this version)"
-msgstr "PĹ™epĂ­nĂˇ zobrazenĂ­ lupy (v tĂ©to verzi pouze na celou obrazovku)"
+msgstr "Přepíná zobrazení lupy (v této verzi pouze na celou obrazovku)"
 
 # Settings panels.
 msgid "Magnifier settings for the Visual Tools add-on"
-msgstr "NastavenĂ­ zvÄ›tĹˇovacĂ­ lupy doplĹku VizuĂˇlnĂ­ nĂˇstroje"
+msgstr "Nastavení zvětšovací lupy doplňku Vizuální nástroje"
 
 msgid "Magnifier"
-msgstr "ZvÄ›tĹˇovacĂ­ lupa"
+msgstr "Zvětšovací lupa"
 
 msgid "&Enable Visual Tools magnifier"
-msgstr "&Povolit zvÄ›tĹˇovacĂ­ lupu VizuĂˇlnĂ­ch nĂˇstrojĹŻ"
+msgstr "&Povolit zvětšovací lupu Vizuálních nástrojů"
 
 msgid "Zoom level (percent)"
-msgstr "ĂšroveĹ pĹ™iblĂ­ĹľenĂ­ (procenta)"
+msgstr "Úroveň přiblížení (procenta)"
 
 msgid "Zoom step (percent)"
-msgstr "Krok pĹ™iblĂ­ĹľenĂ­ (procenta)"
+msgstr "Krok přiblížení (procenta)"
 
 msgid "Color filter"
-msgstr "BarevnĂ˝ filtr"
+msgstr "Barevný filtr"
 
 msgid "Pan step (percent)"
 msgstr "Krok posunu (procenta)"
 
 msgid "Tracking"
-msgstr "SledovĂˇnĂ­"
+msgstr "Sledování"
 
 msgid "Follow mouse"
-msgstr "Sledovat myĹˇ"
+msgstr "Sledovat myš"
 
 msgid "Follow system focus and caret"
-msgstr "Sledovat systĂ©movĂ© ohnisko a kurzor"
+msgstr "Sledovat systémové ohnisko a kurzor"
 
 msgid "Follow review cursor"
-msgstr "Sledovat kurzor prohlĂ­ĹľenĂ­"
+msgstr "Sledovat kurzor prohlížení"
 
 msgid "Follow navigator object"
-msgstr "Sledovat objekt navigĂˇtoru"
+msgstr "Sledovat objekt navigátoru"
 
 msgid "Prefer the caret over the focus rectangle"
-msgstr "UpĹ™ednostnit kurzor pĹ™ed obdĂ©lnĂ­kem ohniska"
+msgstr "Upřednostnit kurzor před obdélníkem ohniska"
 
 msgid "Tracking mode"
-msgstr "ReĹľim sledovĂˇnĂ­"
+msgstr "Režim sledování"
 
 msgid "Advanced"
-msgstr "PokroÄŤilĂ©"
+msgstr "Pokročilé"
 
 msgid "Update interval (ms)"
 msgstr "Interval aktualizace (ms)"
 
 msgid "Announce tracking failures"
-msgstr "OhlaĹˇovat chyby sledovĂˇnĂ­"
+msgstr "Ohlašovat chyby sledování"
 
 msgid "Restore built-in magnifier and highlight"
-msgstr "Obnovit vestavÄ›nou lupu a zvĂ˝razĹovĂˇnĂ­"
+msgstr "Obnovit vestavěnou lupu a zvýrazňování"
 
-msgid "Outline highlighting is configured under Settings â†’ Vision â†’ Visual Tools Highlight."
-msgstr "ZvĂ˝razĹovĂˇnĂ­ obrysĹŻ se nastavuje v NastavenĂ­ â†’ VidÄ›nĂ­ â†’ ZvĂ˝raznÄ›nĂ­ VizuĂˇlnĂ­ch nĂˇstrojĹŻ."
+msgid "Outline highlighting is configured under Settings → Vision → Visual Tools Highlight."
+msgstr "Zvýrazňování obrysů se nastavuje v Nastavení → Vidění → Zvýraznění Vizuálních nástrojů."
 
 msgid "Active: {active}\nLast error: {error}"
-msgstr "AktivnĂ­: {active}\nPoslednĂ­ chyba: {error}"
+msgstr "Aktivní: {active}\nPoslední chyba: {error}"
 
 msgid "yes"
 msgstr "ano"
@@ -215,22 +215,22 @@ msgid "no"
 msgstr "ne"
 
 msgid "none"
-msgstr "ĹľĂˇdnĂˇ"
+msgstr "žádná"
 
 msgid "Outline highlighting for focus, navigator, browse mode, and math"
-msgstr "ZvĂ˝razĹovĂˇnĂ­ obrysĹŻ pro ohnisko, navigĂˇtor, reĹľim prochĂˇzenĂ­ a matematiku"
+msgstr "Zvýrazňování obrysů pro ohnisko, navigátor, režim procházení a matematiku"
 
 msgid "&Enable outline highlighting"
-msgstr "&Povolit zvĂ˝razĹovĂˇnĂ­ obrysĹŻ"
+msgstr "&Povolit zvýrazňování obrysů"
 
 msgid "Default outline"
-msgstr "VĂ˝chozĂ­ obrys"
+msgstr "Výchozí obrys"
 
 msgid "Color (#RRGGBB)"
 msgstr "Barva (#RRGGBB)"
 
 msgid "Width (px)"
-msgstr "Ĺ Ă­Ĺ™ka (px)"
+msgstr "Šířka (px)"
 
 msgid "Style"
 msgstr "Styl"
@@ -242,7 +242,7 @@ msgid "Rules"
 msgstr "Pravidla"
 
 msgid "&Add"
-msgstr "&PĹ™idat"
+msgstr "&Přidat"
 
 msgid "&Edit"
 msgstr "&Upravit"
@@ -251,7 +251,7 @@ msgid "&Remove"
 msgstr "&Odebrat"
 
 msgid "Any"
-msgstr "JakĂ˝koli"
+msgstr "Jakýkoli"
 
 msgid "Outline rule"
 msgstr "Pravidlo obrysu"
@@ -263,7 +263,7 @@ msgid "Application"
 msgstr "Aplikace"
 
 msgid "Window class"
-msgstr "TĹ™Ă­da okna"
+msgstr "Třída okna"
 
 msgid "Priority"
 msgstr "Priorita"
@@ -272,36 +272,36 @@ msgid "Enabled"
 msgstr "Povoleno"
 
 msgid "The outline color must be in #RRGGBB format."
-msgstr "Barva obrysu musĂ­ bĂ˝t ve formĂˇtu #RRGGBB."
+msgstr "Barva obrysu musí být ve formátu #RRGGBB."
 
 msgid "Invalid color"
-msgstr "NeplatnĂˇ barva"
+msgstr "Neplatná barva"
 
 msgid "Center"
-msgstr "StĹ™ed"
+msgstr "Střed"
 
 msgid "Relative"
-msgstr "RelativnĂ­"
+msgstr "Relativní"
 
 msgid "Solid"
-msgstr "PlnĂ˝"
+msgstr "Plný"
 
 msgid "Dash"
-msgstr "ÄŚĂˇrkovanĂ˝"
+msgstr "Čárkovaný"
 
 msgid "Dot"
-msgstr "TeÄŤkovanĂ˝"
+msgstr "Tečkovaný"
 
 msgid "Dash-dot"
-msgstr "ÄŚĂˇrka-teÄŤka"
+msgstr "Čárka-tečka"
 
 msgid "Dash-dot-dot"
-msgstr "ÄŚĂˇrka-teÄŤka-teÄŤka"
+msgstr "Čárka-tečka-tečka"
 
 msgid "Built-in magnifier and highlight restored."
-msgstr "VestavÄ›nĂˇ lupa a zvĂ˝razĹovĂˇnĂ­ byly obnoveny."
+msgstr "Vestavěná lupa a zvýrazňování byly obnoveny."
 
 msgid "Add-on is not initialized."
-msgstr "DoplnÄ›k nenĂ­ inicializovĂˇn."
+msgstr "Doplněk není inicializován."
 
 
