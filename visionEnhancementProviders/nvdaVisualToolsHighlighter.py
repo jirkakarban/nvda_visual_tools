@@ -173,7 +173,8 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		"""Re-query the active rectangles on the main thread so scrolling is followed.
 
 		NVDA's built-in highlighter only repaints the cached rectangles, so outlines lag behind
-		scrolled content. Polling at a fixed interval keeps the cost bounded (about 0.14% CPU).
+		scrolled content. Polling at a fixed interval keeps the cost bounded (0.25% total CPU
+		vs a 0.09–0.18% baseline).
 		"""
 		self._pollTimer = None
 		if self._window is None:

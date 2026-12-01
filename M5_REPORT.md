@@ -18,7 +18,7 @@
 | Area | Result | Evidence |
 |---|---|---|
 | M0 compatibility | pass | `M0_REPORT.md` |
-| Unit tests | 15 pass | `python -m unittest discover -s tests` |
+| Unit tests | 18 pass | `python -m unittest discover -s tests` |
 | Config fuzzing | pass | invalid values → defaults; `SECURITY_AUDIT.md` |
 | 30-minute magnifier soak | pass | clean stop; 0 add-on errors (`soak30b.out`) |
 | CPU (info logging) | 2.73% total vs 0.39% baseline at 30 ms | `DESIGN.md` #59 |
@@ -51,7 +51,7 @@
 | Add-on enable/disable/uninstall | enable/disable + session restore pass; real add-on-manager uninstall **not tested** |
 | Apps: Notepad, Explorer, Chrome, Office, Java, UIA | Notepad + Chrome pass; others **not tested** |
 | Browse mode / focus mode / OCR / math | **not tested** |
-| English / Czech UI | catalog complete (95/95 source strings); English/Czech speech pass; full panel walkthrough in Czech **not tested** |
+| English / Czech UI | catalog complete (102/102 source strings); English/Czech speech pass; full panel walkthrough in Czech **not tested** |
 | Add-on Store submission | **not submitted** |
 
 ## Known gaps before store submission
