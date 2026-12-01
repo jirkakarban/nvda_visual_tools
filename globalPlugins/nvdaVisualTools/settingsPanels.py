@@ -38,6 +38,63 @@ STYLE_LABELS = {
 	"dash-dot-dot": _("Dash-dot-dot"),
 }
 ZOOM_STEPS = (10, 25, 50, 100)
+TARGET_KEYS = ("",) + objectTypes.CONTEXTS
+TARGET_LABELS = {
+	"": _("Any"),
+	"focus": _("System focus"),
+	"navigator": _("Navigator object"),
+	"review": _("Review cursor"),
+	"browse": _("Browse mode"),
+	"math": _("Math"),
+}
+
+
+def _toWxColor(value):
+	try:
+		return wx.Colour(int(value[1:3], 16), int(value[3:5], 16), int(value[5:7], 16))
+	except Exception:
+		return wx.Colour(255, 0, 0)
+
+
+def _toHexColor(color):
+	return "#%02X%02X%02X" % (color.Red(), color.Green(), color.Blue())
+
+
+def _showColorDialog(parent, textCtrl):
+	data = wx.ColourData()
+	data.SetChooseFull(True)
+	data.SetColour(_toWxColor(textCtrl.GetValue()))
+	dialog = wx.ColourDialog(parent, data)
+	try:
+		if dialog.ShowModal() == wx.ID_OK:
+			textCtrl.SetValue(_toHexColor(dialog.GetColourData().GetColour()))
+	finally:
+		dialog.Destroy()
+
+
+def _addColorRow(parent, sizer, label, textCtrl):
+	"""Add a color text field with a live swatch and the standard Windows color picker."""
+	row = wx.BoxSizer(wx.HORIZONTAL)
+	row.Add(wx.StaticText(parent, label=label), flag=wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, border=8)
+	swatch = wx.Panel(parent, size=(24, 24), style=wx.BORDER_SIMPLE)
+
+	def updateSwatch(event=None):
+		value = textCtrl.GetValue()
+		if shared.isValidColor(value):
+			swatch.SetBackgroundColour(_toWxColor(value))
+		else:
+			swatch.SetBackgroundColour(wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE))
+		swatch.Refresh()
+
+	button = wx.Button(parent, label=_("Choose…"))
+	textCtrl.Bind(wx.EVT_TEXT, updateSwatch)
+	button.Bind(wx.EVT_BUTTON, lambda event: _showColorDialog(parent, textCtrl))
+	row.Add(textCtrl, proportion=1)
+	row.Add(swatch, flag=wx.ALIGN_CENTER_VERTICAL | wx.LEFT, border=6)
+	row.Add(button, flag=wx.LEFT, border=6)
+	sizer.Add(row, flag=wx.EXPAND | wx.ALL, border=3)
+	updateSwatch()
+	return swatch
 
 
 class VisualToolsSettingsPanel(SettingsPanel):
@@ -222,7 +279,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 		base = ("vision", "nvdaVisualToolsHighlighter")
 		styleBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Default outline"))
 		self.colorText = wx.TextCtrl(self, value=str(shared.readValue(base + ("defaultColor",), "#FF0000")))
-		self._addLabeled(styleBox, _("Color (#RRGGBB)"), self.colorText)
+		_addColorRow(self, styleBox, _("Color (#RRGGBB)"), self.colorText)
 		self.widthSpin = wx.SpinCtrl(
 			self,
 			min=1,
@@ -284,10 +341,11 @@ class HighlighterSettingsPanel(SettingsPanel):
 	def _refreshRuleList(self):
 		self.ruleList.Clear()
 		for rule in self._rules:
+			target = TARGET_LABELS.get(str(rule.get("context", "") or ""), _("Any"))
 			role = str(rule.get("role", "") or _("Any"))
 			app = str(rule.get("appName", "") or _("Any"))
 			color = str(rule.get("color", "") or "")
-			self.ruleList.Append("%s / %s / %s" % (role, app, color))
+			self.ruleList.Append("%s / %s / %s / %s" % (target, role, app, color))
 		if self._rules:
 			self.ruleList.SetSelection(0)
 
@@ -359,6 +417,11 @@ class RuleDialog(wx.Dialog):
 		]
 		sizer = wx.BoxSizer(wx.VERTICAL)
 
+		self._targetKeys = list(TARGET_KEYS)
+		self.targetChoice = wx.Choice(self, choices=[TARGET_LABELS[key] for key in self._targetKeys])
+		context = str(rule.get("context", "") or "").lower()
+		self.targetChoice.SetSelection(self._targetKeys.index(context) if context in self._targetKeys else 0)
+		self._addRow(sizer, _("Target"), self.targetChoice)
 		self.roleChoice = wx.Choice(self, choices=self._roleLabels)
 		self.roleChoice.SetSelection(self._roleNames.index(rule.get("role", "")) if rule.get("role", "") in self._roleNames else 0)
 		self._addRow(sizer, _("Role"), self.roleChoice)
@@ -367,7 +430,7 @@ class RuleDialog(wx.Dialog):
 		self.windowText = wx.TextCtrl(self, value=str(rule.get("windowClassName", "") or ""))
 		self._addRow(sizer, _("Window class"), self.windowText)
 		self.colorText = wx.TextCtrl(self, value=str(rule.get("color", "#FF0000") or "#FF0000"))
-		self._addRow(sizer, _("Color (#RRGGBB)"), self.colorText)
+		_addColorRow(self, sizer, _("Color (#RRGGBB)"), self.colorText)
 		self.widthSpin = wx.SpinCtrl(self, min=1, max=20, initial=shared.toInt(rule.get("width", 3), 3, 1, 20))
 		self._addRow(sizer, _("Width (px)"), self.widthSpin)
 		self.styleChoice = wx.Choice(self, choices=[STYLE_LABELS[key] for key in STYLE_KEYS])
@@ -403,6 +466,7 @@ class RuleDialog(wx.Dialog):
 			return
 		self.rule = {
 			"priority": self.prioritySpin.GetValue(),
+			"context": self._targetKeys[self.targetChoice.GetSelection()],
 			"role": self._roleNames[self.roleChoice.GetSelection()],
 			"appName": self.appText.GetValue(),
 			"windowClassName": self.windowText.GetValue(),

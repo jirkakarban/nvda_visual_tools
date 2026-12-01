@@ -36,18 +36,24 @@ level and step, color filter, pan step, tracking sources (mouse, system focus/ca
 navigator object), prefer-caret, center/relative tracking, update interval, failure announcements,
 diagnostics, and a “Restore built-in magnifier and highlight” button.</li>
 <li><strong>NVDA menu → Preferences → Settings → Vision → Visual Tools Highlight</strong>: enable
-outline highlighting, default color/width/style/margin, and rules.</li>
+outline highlighting, default color/width/style/margin (the color field has a swatch and a
+“Choose…” button that opens the standard Windows color picker), and rules.</li>
 </ul>
 <p>Enabling either add-on feature suppresses NVDA's built-in counterpart for the current session.
 The built-in setting is never written as disabled; it is restored when the add-on feature is
 disabled or the add-on is removed.</p>
 
 <h2>Outline rules</h2>
-<p>A rule matches a role (for example Button, Link, Editable text), an application name, a window
-class, or any combination. Empty fields are wildcards. Rules are sorted by priority (lower first);
-the first match wins, otherwise the default outline is used. Colors use <code>#RRGGBB</code>;
-width and margin are in pixels and scale with the display DPI. v1 draws outlines only (no
-background fill).</p>
+<p>A rule matches a highlight target (System focus, Navigator object, Review cursor, Browse mode,
+Math), a role (for example Button, Link, Editable text), an application name, a window class, or any
+combination. Empty fields are wildcards. To give one target its own style, add a rule with only the
+target set (for example target Navigator object, color green); to style a role only within one
+target, set both. Rules are sorted by priority (lower first); the first match wins, otherwise the
+default outline is used. When two targets overlap exactly, only one outline is drawn, in the order
+focus, navigator, browse mode, review.</p>
+<p>Colors use <code>#RRGGBB</code>. Next to every color field a swatch shows the current color, and
+the “Choose…” button opens the standard Windows color picker. Width and margin are in pixels and
+scale with the display DPI. v1 draws outlines only (no background fill).</p>
 
 <h2>Limitations</h2>
 <ul>
@@ -56,8 +62,10 @@ background fill).</p>
 <li>Portable NVDA copies without UIAccess cannot remap mouse input for the magnifier; clicks may be
 inaccurate.</li>
 <li>Smooth edges/font enhancement are not provided (the highlighter draws crisp outlines only).</li>
-<li>Outlines update on NVDA focus/review/browse/math events; an object moving without such an event
-can lag until the next event.</li>
+<li>Outlines are re-checked about ten times per second, so they follow mouse-wheel scrolling and other
+movement within about 0.1 s. Very fast or animated movement can still show a brief lag.</li>
+<li>Math outlines follow the browse cursor; navigating within the math expression updates them
+immediately.</li>
 <li>Windows Magnifier is detected best-effort; if it is already running, the add-on refuses to start
 rather than conflicting.</li>
 </ul>

@@ -21,6 +21,11 @@ DASH_STYLES = {
 }
 
 
+RDW_INVALIDATE = 0x0001
+RDW_ERASE = 0x0004
+RDW_UPDATENOW = 0x0100
+
+
 class HighlightWindow(CustomWindow):
 	className = "NVDAVisualToolsHighlightWindow"
 	windowName = "NVDA Visual Tools Highlight"
@@ -50,9 +55,25 @@ class HighlightWindow(CustomWindow):
 		)
 		self._updateLocation()
 		self.show()
+		log.debug("Visual Tools: highlight overlay window handle=%s", self.handle)
 
 	def show(self):
 		ctypes.windll.user32.ShowWindow(self.handle, winUser.SW_SHOWNA)
+
+	def ensureTopmost(self):
+		try:
+			if not ctypes.windll.user32.SetWindowPos(
+				self.handle,
+				winUser.HWND_TOPMOST,
+				0,
+				0,
+				0,
+				0,
+				winUser.SWP_NOACTIVATE | winUser.SWP_NOMOVE | winUser.SWP_NOSIZE,
+			):
+				log.debugWarning("Visual Tools: ensureTopmost failed")
+		except Exception:
+			log.debugWarning("Visual Tools: ensureTopmost failed", exc_info=True)
 
 	def hide(self):
 		try:
@@ -88,9 +109,18 @@ class HighlightWindow(CustomWindow):
 		"""Replace the outline list and repaint. Safe to call from the provider thread/main thread."""
 		self._items = list(items)
 		try:
-			ctypes.windll.user32.InvalidateRect(self.handle, None, True)
+			# RDW_UPDATENOW repaints synchronously; a deferred WM_PAINT can leave the layered surface
+			# stale while another window covers it, so the outline would not move until something
+			# else forces a redraw.
+			if not ctypes.windll.user32.RedrawWindow(
+				self.handle,
+				None,
+				None,
+				RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW,
+			):
+				log.debugWarning("Visual Tools: overlay redraw failed")
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: overlay redraw failed", exc_info=True)
 
 	def clear(self):
 		self.update([])
@@ -147,6 +177,9 @@ class HighlightWindow(CustomWindow):
 	def windowProc(self, hwnd, msg, wParam, lParam):
 		if msg == winUser.WM_PAINT:
 			self._paint()
+			# Re-assert topmost after each paint. Another window can take the top z-order while the
+			# content moves, which would hide a freshly drawn outline (NVDA's highlighter does this too).
+			self.ensureTopmost()
 		elif msg == winUser.WM_DESTROY:
 			ctypes.windll.user32.PostQuitMessage(0)
 		elif msg == winUser.WM_DISPLAYCHANGE:

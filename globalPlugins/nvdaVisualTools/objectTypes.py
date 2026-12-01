@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 STYLES = ("solid", "dash", "dot", "dash-dot", "dash-dot-dot")
+#: Highlight targets a rule can be limited to; empty string means any target.
+CONTEXTS = ("focus", "navigator", "review", "browse", "math")
 MAX_RULES = 200
 MAX_TEXT_FIELD = 256
 
@@ -31,6 +33,7 @@ class Style:
 @dataclass
 class Rule:
 	priority: int = 50
+	context: str = ""
 	role: str = ""
 	appName: str = ""
 	windowClassName: str = ""
@@ -83,9 +86,13 @@ def parseRule(raw, validRoleNames):
 	role = _text(raw.get("role")).upper()
 	if role and validRoleNames and role not in validRoleNames:
 		return None, "unknown role %r" % role
+	context = _text(raw.get("context")).lower()
+	if context and context not in CONTEXTS:
+		return None, "unknown context %r" % context
 	return (
 		Rule(
 			priority=_toInt(raw.get("priority"), 50, 0, 10000),
+			context=context,
 			role=role,
 			appName=_text(raw.get("appName")),
 			windowClassName=_text(raw.get("windowClassName")),
@@ -133,7 +140,9 @@ def _windowClassName(obj):
 	return str(getattr(obj, "windowClassName", "") or "")
 
 
-def ruleMatches(rule, obj):
+def ruleMatches(rule, obj, context=""):
+	if rule.context and rule.context != context:
+		return False
 	if rule.role and rule.role != _roleName(obj):
 		return False
 	if rule.appName and rule.appName.casefold() != _appName(obj):
@@ -143,8 +152,8 @@ def ruleMatches(rule, obj):
 	return True
 
 
-def resolveStyle(obj, rules, default):
+def resolveStyle(obj, rules, default, context=""):
 	for rule in rules:
-		if ruleMatches(rule, obj):
+		if ruleMatches(rule, obj, context):
 			return rule.style
 	return default

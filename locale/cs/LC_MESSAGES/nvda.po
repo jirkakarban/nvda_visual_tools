@@ -305,3 +305,31 @@ msgid "Add-on is not initialized."
 msgstr "Doplněk není inicializován."
 
 
+
+# Translators: Button that opens the standard Windows color picker.
+msgid "Choose…"
+msgstr "Vybrat…"
+
+# Translators: Label for the highlight target of an outline rule.
+msgid "Target"
+msgstr "Cíl"
+
+# Translators: Highlight target: the system focus.
+msgid "System focus"
+msgstr "Systémové ohnisko"
+
+# Translators: Highlight target: the navigator object.
+msgid "Navigator object"
+msgstr "Objekt navigátoru"
+
+# Translators: Highlight target: the review cursor.
+msgid "Review cursor"
+msgstr "Kurzor prohlížení"
+
+# Translators: Highlight target: the browse mode cursor.
+msgid "Browse mode"
+msgstr "Režim procházení"
+
+# Translators: Highlight target: math navigation.
+msgid "Math"
+msgstr "Matematika"

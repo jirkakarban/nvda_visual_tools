@@ -37,18 +37,24 @@ kurzor, kurzor prohlížení, objekt navigátoru), upřednostnění kurzoru, re�
 interval aktualizace, ohlašování chyb, diagnostika a tlačítko „Obnovit vestavěnou lupu a
 zvýrazňování“.</li>
 <li><strong>Nabídka NVDA → Předvolby → Nastavení → Vidění → Zvýraznění Vizuálních nástrojů</strong>:
-zapnutí zvýrazňování obrysů, výchozí barva/šířka/styl/okraj a pravidla.</li>
+zapnutí zvýrazňování obrysů, výchozí barva/šířka/styl/okraj (u pole barvy je vzorek a tlačítko
+„Vybrat…“, které otevře standardní výběr barvy Windows) a pravidla.</li>
 </ul>
 <p>Zapnutím kterékoli funkce doplňku se pro aktuální relaci potlačí odpovídající vestavěná funkce
 NVDA. Vestavěné nastavení se nikdy neukládá jako vypnuté; obnoví se při vypnutí funkce doplňku nebo
 při odebrání doplňku.</p>
 
 <h2>Pravidla obrysů</h2>
-<p>Pravidlo odpovídá roli (například Tlačítko, Odkaz, Upravitelný text), názvu aplikace, třídě okna
-nebo jejich kombinaci. Prázdná pole jsou zástupná. Pravidla se řadí podle priority (nižší první);
-vyhraje první shoda, jinak se použije výchozí obrys. Barvy se zapisují ve formátu
-<code>#RRGGBB</code>; šířka a okraj jsou v pixelech a škálují se podle DPI. Verze 1 kreslí pouze
-obrysy, bez výplně pozadí.</p>
+<p>Pravidlo odpovídá cíli zvýraznění (systémové ohnisko, objekt navigátoru, kurzor prohlížení, režim
+procházení, matematika), roli (například Tlačítko, Odkaz, Upravitelný text), názvu aplikace, třídě
+okna nebo jejich kombinaci. Prázdná pole jsou zástupná. Chcete-li dát jednomu cíli vlastní styl,
+přidejte pravidlo jen s vyplněným cílem (například cíl Objekt navigátoru a zelenou barvu); chcete-li
+stylovat roli jen v jednom cíli, vyplňte obojí. Pravidla se řadí podle priority (nižší první);
+vyhraje první shoda, jinak se použije výchozí obrys. Když se dva cíle přesně překrývají, kreslí se
+jen jeden obrys, v pořadí ohnisko, navigátor, režim procházení, prohlížení.</p>
+<p>Barvy se zapisují ve formátu <code>#RRGGBB</code>. U každého pole barvy je vzorek aktuální barvy
+a tlačítko „Vybrat…“ otevře standardní výběr barvy Windows. Šířka a okraj jsou v pixelech a škálují
+se podle DPI. Verze 1 kreslí pouze obrysy, bez výplně pozadí.</p>
 
 <h2>Omezení</h2>
 <ul>
@@ -58,8 +64,10 @@ nejsou implementované.</li>
 <li>Přenosné kopie NVDA bez UIAccess nemohou přemapovat vstup myši pro lupu; kliknutí mohou být
 nepřesná.</li>
 <li>Vyhlazování hran a písma není k dispozici (zvýrazňování kreslí pouze ostré obrysy).</li>
-<li>Obrysy se aktualizují při událostech ohniska/prohlížení/procházení/matematiky; pokud se objekt
-pohybuje bez takové události, obrys se může zpozdit do další události.</li>
+<li>Obrysy se znovu kontrolují přibližně desetkrát za sekundu, takže sledují posouvání kolečkem myši
+a jiný pohyb s prodlevou kolem 0,1 s. Velmi rychlý nebo animovaný pohyb může krátce zaostávat.</li>
+<li>Obrysy matematiky sledují kurzor procházení; pohyb uvnitř matematického výrazu je aktualizuje
+okamžitě.</li>
 <li>Windows Lupa se zjišťuje pouze orientačně; pokud již běží, doplněk odmítne spuštění, aby
 nevznikl konflikt.</li>
 </ul>

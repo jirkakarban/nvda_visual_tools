@@ -70,6 +70,36 @@ class RuleTests(unittest.TestCase):
 		parsed, _ = rules.parseRules({"x": {"role": "BUTTON", "enabled": "false"}}, {"BUTTON"})
 		self.assertEqual(parsed, [])
 
+	def test_context_rule_only_matches_its_target(self):
+		raw = {
+			"focus": {"priority": "10", "context": "focus", "color": "#0000FF"},
+			"nav": {"priority": "20", "context": "navigator", "color": "#00FF00"},
+			"any": {"priority": "30", "color": "#FF0000"},
+		}
+		parsed, errors = rules.parseRules(raw, {"BUTTON"})
+		self.assertEqual(errors, [])
+		obj = FakeObject()
+		self.assertEqual(rules.resolveStyle(obj, parsed, rules.Style(), "focus").color, "#0000FF")
+		self.assertEqual(rules.resolveStyle(obj, parsed, rules.Style(), "navigator").color, "#00FF00")
+		self.assertEqual(rules.resolveStyle(obj, parsed, rules.Style(), "browse").color, "#FF0000")
+		self.assertEqual(rules.resolveStyle(obj, parsed, rules.Style()).color, "#FF0000")
+
+	def test_context_and_role_must_both_match(self):
+		raw = {"x": {"context": "browse", "role": "BUTTON", "color": "#123456"}}
+		parsed, _ = rules.parseRules(raw, {"BUTTON"})
+		obj = FakeObject(role="BUTTON")
+		self.assertEqual(rules.resolveStyle(obj, parsed, rules.Style(), "browse").color, "#123456")
+		self.assertEqual(rules.resolveStyle(obj, parsed, rules.Style(), "focus").color, "#FF0000")
+		self.assertEqual(
+			rules.resolveStyle(FakeObject(role="LINK"), parsed, rules.Style(), "browse").color,
+			"#FF0000",
+		)
+
+	def test_unknown_context_skipped(self):
+		parsed, errors = rules.parseRules({"x": {"context": "screen"}}, {"BUTTON"})
+		self.assertEqual(parsed, [])
+		self.assertTrue(errors)
+
 	def test_rule_cap(self):
 		raw = {str(i): {"priority": i} for i in range(rules.MAX_RULES + 20)}
 		parsed, _ = rules.parseRules(raw, {"BUTTON"})

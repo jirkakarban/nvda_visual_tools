@@ -1,4 +1,4 @@
-# NVDA Visual Tools — Design Document (v0.12, M4 panels)
+# NVDA Visual Tools - Design Document (v0.13, post-1.0 fixes)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
@@ -407,37 +407,44 @@ What cannot be fixed within this approach (state this in the readme):
 
 ### 6.2 Object type model
 
-"Object type" means an NVDA object classification used to choose a style. The v1 key is:
+"Object type" means an NVDA object classification plus the drawing target used to choose a style.
+A rule may match on any combination of:
 
-1. an optional **app/window override** (`appName`, `windowClassName`), then
-2. the object's **role** (`controlTypes.Role`, stored by enum name), then
-3. the **default profile**.
+1. `context`: the highlight target (`focus`, `navigator`, `review`, `browse`, `math`); empty means
+   any target,
+2. `appName` / `windowClassName`: optional app/window override,
+3. `role`: the object's role (`controlTypes.Role`, stored by enum name).
 
 Rules are ordered by an explicit `priority` integer (lower wins), so config ordering is stable.
-A rule may match on any combination of `appName`, `windowClassName`, and `role`; omitted fields are
-wildcards. This supports "buttons are red everywhere" and "buttons in app X are green".
+Omitted fields are wildcards. This supports "buttons are red everywhere", "buttons in app X are
+green", and "the navigator object is always blue regardless of role" (a rule with only `context`
+set acts as a per-target default).
 
 Do not use raw "control type" strings from the OS; NVDA's `Role` is the stable cross-API abstraction.
 Store role names (e.g. `"BUTTON"`, `"EDITABLETEXT"`, `"LINK"`) rather than integer values.
 
 ### 6.3 Contexts and per-context styles
 
-Each context gets the style of its object type, with optional per-context overrides:
+Each context resolves its style from the same priority-ordered rule list, with the context name
+passed as a match dimension:
 
-| Context | Source | Default |
+| Context | Rule target | Source |
 |---|---|---|
-| Focus | focus object | role style |
-| Navigator | navigator object | role style |
-| Browse mode | browse-mode cursor object/rect (incl. OCR/math) | role style, or a dedicated browse style |
-| Focus + navigator overlap | same rectangle | dedicated overlap style, else focus style |
+| Focus | `focus` | focus object |
+| Navigator | `navigator` | navigator object |
+| Browse mode | `browse` | browse-mode cursor object/rect (incl. OCR) |
+| Math | `math` | math navigation rectangle (drawn as browse mode) |
+| Review | `review` | review cursor rectangle |
 
-Per-context override is useful because a browse-mode cursor on a document would otherwise inherit
-the document's role style rather than the familiar yellow cursor style. The settings panel should
-make this explicit rather than hiding it in "merge" logic.
+Per-target styling is therefore configured by rules, not by separate global color fields: create a
+rule with the target set and Role/Application/Window empty to give that target a default style, or
+combine the target with a role for "blue navigator buttons".
+
+When two targets produce the same rectangle, only one outline is drawn, in the order
+focus > navigator > browse > review. Overlapping targets cannot show two outlines at once.
 
 For browse-mode and math rects, the role lookup uses the caret object (`api.getCaretObject()`) when
-available; math rects arrive without an object, so they use the browse/default style unless a
-dedicated browse override is set.
+available; math rects arrive without an object, so they use the `math` target rules or the default.
 
 ### 6.4 Style fields
 
@@ -458,6 +465,13 @@ consistent visual weight) or document them as physical pixels. Test at 100%, 150
 
 - Reuse `vision.util.getContextRect(context, obj=...)` (public, proven) to get focus/navigator/
   browse-mode rectangles, including OCR and math. Isolate the import in `nvdaCompat.py`.
+- **Follow content movement (v0.13):** the built-in highlighter only repaints cached rectangles, so
+  outlines lag when the user scrolls with the mouse wheel. The add-on re-queries the active
+  rectangles on the main thread every 100 ms using `core.callLater` (a wx timer) and repaints only
+  when a rectangle actually moved. `post_coreCycle` was rejected because it runs only on wx idle
+  events and lagged by 1–2 s in testing. Measured cost: 0.25% total CPU vs a 0.09–0.18% baseline
+  over 30 s (4 CPUs). Math rects have no object; the browse-mode caret is used as an anchor
+  and the math rect is shifted by the caret delta.
 - Dirty-rect repaint: invalidate the previous and current rect for each context; expand by
   `width + margin + 2` to erase anti-aliasing residue.
 - Draw order: navigator first, focus last (focus wins visually). If focus and navigator have the
@@ -992,7 +1006,22 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
   secure-desktop pause verified; corrupted config falls back to defaults without crash or code
   execution.
 
-## 14. Review findings (v0.1 → v0.12)
+## 14. Review findings (v0.1 → v0.13)
+
+### v0.12 → v0.13 (post-release fixes)
+
+67. **Outlines follow scrolling.** A 100 ms `core.callLater` timer re-queries the active rectangles
+    on the main thread, keeping outlines aligned with content that moves without an NVDA event.
+    `post_coreCycle` was tried first but only runs on wx idle events (1–2 s lag). Verified by moving
+    the target window +150/+100 px: the outline moved by exactly +150/+100 px
+    (`tools/m3/run.ps1 -Scenario follow`), with CPU 0.25% total vs a 0.09–0.18% baseline over 30 s.
+68. **Per-target rules.** `context` is a first-class rule field (`focus`, `navigator`, `review`,
+    `browse`, `math`); an empty value is a wildcard. A target-only rule is a per-target default.
+    Verified: focus rule blue with default red (`-Scenario contexts`: 2,752 blue pixels, 0 red).
+    Overlapping targets draw once, in order focus > navigator > browse > review.
+69. **Color picker.** Both color fields have a live swatch and a "Choose…" button opening the
+    standard `wx.ColourDialog`; `#RRGGBB` stays the stored format. Verified in-process: conversion
+    round-trips (`#12AB34`), `wx.ColourDialog` is available, and the panel/rule dialog build.
 
 ### v0.11 → v0.12 (M4 GUI integration)
 

@@ -64,6 +64,15 @@
 6. Full keyboard walkthrough of both settings panels in English and Czech.
 7. Add-on Store metadata/review; update `url`/author fields from placeholders.
 
+## Post-RC fixes (2026-12-01)
+
+| Item | Result | Evidence |
+|---|---|---|
+| Outlines follow mouse-wheel scrolling / content movement | pass | `tools/m3/run.ps1 -Scenario follow`: window moved +150/+100 px, outline moved +150/+100 px; 100 ms `core.callLater` polling |
+| CPU with position polling | pass | 0.25% total vs 0.09–0.18% built-in-only baseline over 30 s (4 CPUs) |
+| Per-target rule styles (focus/navigator/review/browse/math) | pass | unit tests + `-Scenario contexts` (blue focus rule, 2,752 blue px, 0 red) |
+| Color picker + swatch for default and rule colors | pass | in-process probe: `#12AB34` round-trip, `wx.ColourDialog` present, panel and rule dialog build |
+
 ## Release decision
 
 The add-on is **code-complete and passes all automated checks**. It is not yet submitted to the
