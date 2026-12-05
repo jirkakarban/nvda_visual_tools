@@ -10,7 +10,7 @@
 | Windows | 10 Pro 22H2, 10.0.19045 |
 | NVDA | 2026.3.1 installed (2026.3.1.58288) |
 | DPI / monitors | 96 DPI / 100%, single 1920×1080 |
-| Bundle | `nvdaVisualTools-1.0.0.nvda-addon`, 42,057 bytes, 33 entries |
+| Bundle | `nvdaVisualTools-1.0.0.nvda-addon`, 42,294 bytes, 33 entries |
 | Build | `powershell -File tools\build.ps1 -Version 1.0.0` |
 
 ## Automated / executed evidence
@@ -64,7 +64,7 @@
 6. Full keyboard walkthrough of both settings panels in English and Czech.
 7. Add-on Store metadata/review; update `url`/author fields from placeholders.
 
-## Post-RC fixes (2026-12-01)
+## Post-RC fixes (2026-12-01, 2026-12-05)
 
 | Item | Result | Evidence |
 |---|---|---|
@@ -72,6 +72,8 @@
 | CPU with position polling | pass | 0.25% total vs 0.09–0.18% built-in-only baseline over 30 s (4 CPUs) |
 | Per-target rule styles (focus/navigator/review/browse/math) | pass | unit tests + `-Scenario contexts` (blue focus rule, 2,752 blue px, 0 red) |
 | Color picker + swatch for default and rule colors | pass | in-process probe: `#12AB34` round-trip, `wx.ColourDialog` present, panel and rule dialog build |
+| "Restore built-in" persists the add-on features as disabled | fixed | `restoreBuiltInFeatures` now writes `enabled=False` for both features; previously a restart re-took over while the checkbox showed unchecked |
+| M3 harness focus reliability | fixed | `tools/m3/button.ps1` uses `AttachThreadInput`+`SetForegroundWindow`; `follow` re-verified PASS after the host app started holding the foreground |
 
 ## Release decision
 

@@ -286,7 +286,14 @@ class Coordinator:
 		return True
 
 	def restoreBuiltInFeatures(self):
-		"""Manual escape hatch: stop both add-on features and restore the built-in values."""
+		"""Manual escape hatch: stop both add-on features, persist them as disabled, and restore the
+		built-in values. Persisting matters: otherwise the next NVDA start takes over again even
+		though the settings panel shows the add-on features as unchecked."""
+		try:
+			self.settings.enabled = False
+			config.conf["vision"]["nvdaVisualToolsHighlighter"]["enabled"] = False
+		except Exception:
+			log.debugWarning("Visual Tools: could not persist disabled state on restore", exc_info=True)
 		try:
 			if self.magnifier.isActive:
 				self.magnifier.stop(persist=False)
@@ -303,6 +310,10 @@ class Coordinator:
 			self._restoreBuiltInHighlighter(start=True)
 		except Exception:
 			log.error("Visual Tools: restore highlighter failed", exc_info=True)
+		try:
+			config.conf.save()
+		except Exception:
+			pass
 		# Translators: Announced when the user restores the built-in magnifier and highlighter.
 		ui.message(_("Built-in magnifier and highlight restored."))
 

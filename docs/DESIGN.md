@@ -743,6 +743,8 @@ delegate to the built-in (which is suppressed and will report "not active") or s
 - On add-on startup, if the add-on features are off but a stale snapshot exists, restore the
   built-in values (repair after a crash or a disabled add-on).
 - Provide a "Restore built-in magnifier and highlight" button in settings as a manual escape hatch.
+  It stops both add-on features, restores the built-in values, and persists the add-on features as
+  disabled, so the next NVDA start stays on the built-in features (matching the unchecked checkbox).
 - Never rely on `GlobalPlugin.terminate()` alone; it is not called when the add-on is disabled or
   uninstalled.
 

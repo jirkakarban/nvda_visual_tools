@@ -2,8 +2,9 @@
 
 - Date: 2026-11-30 (audit #1), M5 final audit 2026-11-30
 - NVDA: 2026.3.1 installed
-- Scope: all shipped source — `globalPlugins/nvdaVisualTools/**`, `visionEnhancementProviders/**`,
-  `installTasks.py` (not yet present; M4). `tests/` and `tools/` are repo-only and not bundled.
+- Scope: all shipped source under `addon/` — `globalPlugins/nvdaVisualTools/**`,
+  `visionEnhancementProviders/**`, `installTasks.py`. `tests/`, `tools/`, and `docs/` are
+  repo-only and not bundled.
 - Design: `DESIGN.md` §17 (binding rules).
 
 ## Forbidden-construct scan

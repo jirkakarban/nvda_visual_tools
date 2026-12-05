@@ -198,7 +198,8 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			return
 		enabled = self.enabledCheck.GetValue()
 		wx.CallAfter(self._coordinator.setMagnifierEnabled, enabled)
-		self._refreshDiagnostics()
+		# Refresh after the queued enable/disable has run, so the diagnostics show the new state.
+		wx.CallAfter(self._refreshDiagnostics)
 
 	def _onRestore(self, event):
 		if not self._coordinator:

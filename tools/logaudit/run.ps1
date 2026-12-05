@@ -170,6 +170,8 @@ if ($focused) {
 
 Stop-Nvda
 if ($np -and -not $np.HasExited) { Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue }
+# Remove the marker document; only the audit log is kept for inspection.
+Remove-Item $secretFile -Force -ErrorAction SilentlyContinue
 
 if (-not (Test-Path $log)) { throw "NVDA did not write $log" }
 $addonLines = @(Select-String -Path $log -Pattern "Visual Tools")

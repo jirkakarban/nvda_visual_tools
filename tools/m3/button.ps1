@@ -1,5 +1,31 @@
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class M3Focus {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint attach, uint attachTo, bool fAttach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  // Activate()/SetForegroundWindow alone can be ignored while another process holds the
+  // foreground; attaching to the foreground thread's input queue makes the switch reliable.
+  public static void ForceFocus(IntPtr hwnd) {
+    ShowWindow(hwnd, 9);
+    IntPtr fg = GetForegroundWindow();
+    uint pid;
+    uint fgThread = GetWindowThreadProcessId(fg, out pid);
+    uint me = GetCurrentThreadId();
+    AttachThreadInput(me, fgThread, true);
+    BringWindowToTop(hwnd);
+    SetForegroundWindow(hwnd);
+    AttachThreadInput(me, fgThread, false);
+  }
+}
+"@
 $clicked = Join-Path $PSScriptRoot "clicked.txt"
 if (Test-Path $clicked) { Remove-Item $clicked -Force }
 $out = Join-Path $env:TEMP "opencode\nvda-m3"
@@ -19,12 +45,13 @@ $form.Controls.Add($button)
 $keepFocus = New-Object System.Windows.Forms.Timer
 $keepFocus.Interval = 700
 $keepFocus.Add_Tick({
-  if ($form.Visible -and -not $form.ContainsFocus) {
-    $form.Activate()
-    $button.Focus()
+  if ($form.Visible) {
+    [M3Focus]::ForceFocus($form.Handle)
+    if (-not $form.ContainsFocus) { $button.Focus() }
   }
 })
 $form.Add_Shown({
+  [M3Focus]::ForceFocus($form.Handle)
   $button.Focus()
   $r = $button.RectangleToScreen($button.ClientRectangle)
   Set-Content -Path (Join-Path $out "buttonrect.txt") -Value "$($r.Left),$($r.Top),$($r.Width),$($r.Height)" -Encoding ASCII
