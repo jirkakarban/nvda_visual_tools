@@ -1447,6 +1447,21 @@ construction** and covers the remainder with audits and tests. It is binding on 
   falls back to defaults without crash; portable NVDA without UIAccess degrades gracefully.
 - **Acceptance:** the security audit is a v1 acceptance criterion (§13).
 
+### 17.5 Patent / IP guardrail (added 2026-12-05)
+
+Any new user-facing feature must avoid patented UX signatures and algorithms. Binding rules:
+
+- Use platform primitives (NVDA `speech` index/mark callbacks, `textInfos`, OS Magnification API);
+  do not implement novel synchronization/alignment algorithms.
+- Do **not** implement RSVP/"optimal recognition point" reading, colour-gradient line guidance,
+  generated polygon accessibility frames for text containers, media speech-mark read-along
+  pipelines, cross-device sync, eye tracking, or OCR (OCR also conflicts with §17.2).
+- Keep interactions to long-established patterns (play/pause, speed, line/paragraph jumps,
+  read-from-here, reflow window, ticker, full-screen magnification).
+- Perform a patent search before implementing a distinctive UI and record the result. The risk scan
+  and safe/avoid lists are in `docs/ASSISTIVE_READING_MODE_RESEARCH.md` §9 (not legal advice; a
+  formal FTO review is required before any commercial release).
+
 ---
 
 **Next step:** execute M0 per §13/§15. D1–D7 are resolved (D1 = Option A, public-API magnifier). M1

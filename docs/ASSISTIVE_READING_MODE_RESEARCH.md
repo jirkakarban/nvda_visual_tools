@@ -353,7 +353,70 @@ module is required for any of the reading features below.
 entirely with public NVDA/Windows APIs; option D (OCR) is technically public but excluded by the
 project's privacy/security policy; audio export has no public NVDA API.
 
-## 9. References
+## 9. Patent / IP considerations
+
+> **Not legal advice.** This is a risk scan based on public patent databases (Google Patents,
+> 2026-12-05), not a freedom-to-operate opinion. Patent status, claims, and territorial coverage
+> change; a formal FTO review by a patent attorney is recommended before any commercial release.
+> Patents are territorial: US software patents are the main exposure; in the EU, software "as such"
+> is not patentable but technical effects can be. The NVDA Add-on Store distributes worldwide.
+
+### 9.1 Risk map for the planned reading features
+
+| Technique | Example patents / applications | Risk | Guidance |
+|---|---|---|---|
+| Generic word/sentence highlighting synchronized to TTS | Very old prior art: WO1999066493A1 (1999, character/bitmap highlighting), US6199042 (2001, reading machine), EP1205898A2 (2002, word highlight during narration); CA2417146C (multi-modal renderer with automatic scrolling + word-to-word highlighting, cited as prior art) | **Low** — the concept is decades old and the broad patents have expired | Implement with platform primitives (NVDA speech indexes/SSML marks); do not invent or claim a novel alignment algorithm |
+| Reflow text in a separate reading window | Long-established (word processors, Xerox PARC reflow readers, 1970s–80s) | **Low** | Conventional window + text layout; avoid patented decorative/UI signatures |
+| Single-line scrolling ticker / Line View | Ticker displays date to the 19th century; LED marquees and scrolling text are ubiquitous | **Low** | Generic marquee; no novel motion/optics claims |
+| Screen magnification with focus/caret tracking | Generic magnification predates the 1990s; OS Magnification API is public; e.g., GB2422082A (2005, text/non-text scaling), US9804727B2 (multi-display content) | **Low** for the existing approach | Keep using the OS API; avoid novel multi-display/zoom-region methods |
+| RSVP / one-word-at-a-time at a fixed point, "optimal recognition point" letter emphasis | Spritz family, e.g., US9552596B2 ("Tracking content through serial presentation", Spritz Holding; status: expired – fee related) and related applications US2014/0016867, US2014/0189595; US8903174B2, US9483109B2 | **High** — distinctive, actively marketed, partially patented family | **Avoid RSVP/ORP entirely.** Use continuous scrolling/reflow instead |
+| Colour-gradient text lines to guide the eye | BeeLine Reader, US2015/0234788A1 ("Indicators of Text Continuity"; vendor states foreign patents issued and more pending) | **High** | **Avoid gradient/colour-fade line guidance.** Plain highlight or ruler only |
+| Screen-highlight ↔ voice-over synchronization via generated accessibility frames for text containers with links | US11803353B2 (PayPal, priority 2020, active to ~2041): computes per-line frames, converts them into a polygon "accessibility frame", replaces old frames | **Medium** — the claims target accessibility-frame generation for multi-line text with hyperlinks | Do not generate polygon accessibility frames; our overlay draws highlight rectangles from public `boundingRects` and does not modify app accessibility trees |
+| Read-along synchronization with pre-generated speech marks for documents/media, including OCR'd images | US11537781B1 (Lumos Information Services, 2022, active to ~2041): speech marks, coordinate mapping, highlight by elapsed time, page auto-advance | **Medium** — claims a full read-along pipeline (speech marks + coordinates + resizing) | Avoid building a media read-along/speech-mark pipeline; in-place TTS highlight is a different mechanism |
+| E-reader audio/highlight synchronization | US11657725B2 (e-reader with audio and highlighting synchronization) | **Medium** | Avoid e-book/audio sync features; out of scope |
+| OCR preprocessing/recognition algorithms | Large historical patent estates (Xerox, Caere, Nuance, etc.) | **High** if implemented | Do not implement OCR; if ever needed, call the OS/NVDA OCR API and revisit policy |
+| Eye-tracking / gaze-contingent reading aids | Active patent area | **High** | Out of scope |
+| Cross-device reading-position/highlight sync | Active patent area (cloud sync, companion apps) | **Medium** | Out of scope; keep settings local |
+
+### 9.2 Techniques that are safe by prior art
+
+These are long-published, generic interactions; implementing them independently is low risk:
+
+- Word/sentence/line highlight driven by the synthesizer's own index or SSML mark callbacks.
+- Reflowed text in a window with font, size, colour, line-length and margin settings.
+- Continuous auto-scroll with pause/resume and speed control.
+- Single-line scrolling strip (ticker/marquee).
+- Start/stop, previous/next line or paragraph, read-from-cursor/pointer.
+- Returning focus/caret to the last spoken word.
+- Full-screen magnification via the Windows Magnification API.
+- Highlight overlays drawn from accessibility bounding rectangles.
+
+### 9.3 Design rules to stay clear of patent risk
+
+1. **Use platform primitives, not novel algorithms.** NVDA's `speech` index/mark callbacks and
+   `textInfos` boundaries are generic; do not implement forced alignment or custom
+   grapheme-to-phoneme timing.
+2. **Avoid the patented UX signatures:** RSVP/ORP, colour-gradient line guidance, polygon
+   accessibility frames, media speech-mark pipelines, cross-device sync, eye tracking.
+3. **Keep the interaction conventional.** Play/pause, speed, line/paragraph jumps, read-from-here —
+   all long-established.
+4. **Independent implementation.** Do not copy vendor code, assets, strings, or distinctive visual
+   designs; document the provenance of techniques in this file.
+5. **Prefer the oldest, most generic form** of a feature when two designs are equally usable.
+6. **No OCR** (also excluded by the security policy until reviewed).
+7. **Record prior art.** This public document and the public repository help establish prior art
+   for the generic techniques (defensive publication).
+8. **Do an FTO search before implementing a distinctive UI** and re-check before store submission;
+   monitor expiry (20 years from filing) and reassignments.
+
+### 9.4 Licensing note
+
+The project is distributed under GPL-2.0-or-later. GPLv2 contains no express patent grant (GPLv3
+does); "or later" allows distributing under GPLv3 terms, which include a contributor patent grant.
+That protects against contributors' patents, **not** against third-party patents. If the add-on is
+ever commercialised or bundled with hardware, obtain legal review.
+
+## 10. References
 
 Accessed 2026-12-05.
 
@@ -382,6 +445,22 @@ Accessed 2026-12-05.
   https://support.freedomscientific.com/Products/LowVision/MAGic
 - NVDA 2026.3.1 User Guide, Magnifier section (no reading mode):
   https://download.nvaccess.org/documentation/userGuide.html
+
+### Patents and applications (risk scan)
+
+- Spritz RSVP family, e.g. US9552596B2 (Spritz Holding; status: expired – fee related):
+  https://patents.google.com/patent/US9552596B2/en
+- Spritz applications: US2014/0016867, US2014/0189595 (RSVP display).
+- BeeLine Reader, US2015/0234788A1 (colour-gradient text continuity):
+  https://patents.google.com/patent/US20150234788A1/en
+- PayPal, US11803353B2 (screen focus area / voice-over synchronization; active to ~2041):
+  https://patents.google.com/patent/US11803353B2/en
+- Lumos Information Services, US11537781B1 (read-along sync with speech marks; active to ~2041):
+  https://patents.google.com/patent/US11537781B1/en
+- E-reader audio/highlight synchronization, US11657725B2.
+- Older prior art: WO1999066493A1 (1999), US6199042 (2001), EP1205898A2 (2002),
+  CA2417146C (multi-modal renderer with auto-scroll and word highlighting).
+- Magnification examples: GB2422082A (2005), US9804727B2 (multi-display content).
 
 ## Appendix A — observed key bindings
 

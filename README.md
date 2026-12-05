@@ -96,6 +96,11 @@ rectangles, context names, and static error identifiers — never object names, 
 document text, clipboard, speech, or file paths. Verified by `tools/logaudit/run.ps1`; see
 `docs/SECURITY_AUDIT.md` audit #3.
 
+Patent/IP: new features must avoid patented UX signatures and algorithms (RSVP/ORP, colour-gradient
+line guidance, generated accessibility frames, media speech-mark pipelines, OCR, eye tracking).
+Design guardrail in `docs/DESIGN.md` §17.5; risk scan and safe/avoid lists in
+`docs/ASSISTIVE_READING_MODE_RESEARCH.md` §9 (not legal advice).
+
 ## Test
 
 Copy the contents of `addon/` to `%APPDATA%\nvda\addons\nvdaVisualTools` and restart NVDA.
