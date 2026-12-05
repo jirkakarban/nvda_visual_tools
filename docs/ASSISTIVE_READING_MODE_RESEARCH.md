@@ -294,7 +294,66 @@ reuse the overlay and textInfos; B adds the reflow/window surface.
 8. Privacy: confirm that text extracted for reading stays in memory, is never logged, and is never
    sent anywhere; add a log-audit scenario for the reading feature.
 
-## 8. References
+## 8. Public-API feasibility (NVDA 2026.3.1)
+
+Verified against the installed 2026.3.1 library. "Public" follows this project's definition: a
+non-underscore NVDA module/attribute that add-ons may import (the same standard already used for
+`windowUtils`, `winGDI`, `vision.providerBase`). No `_magnifier`, `_speech`, or other private
+module is required for any of the reading features below.
+
+### 8.1 Verified building blocks
+
+| Area | Public API (2026.3.1) |
+|---|---|
+| Objects / positions | `api.getFocusObject`, `getCaretObject`, `getCaretPosition`, `getReviewPosition`, `setReviewPosition`, `getMouseObject`, `getDesktopObject`, `setFocusObject` |
+| Text access | `NVDAObject.makeTextInfo`, `textInfos.POSITION_*`, `TextInfo.move/copy/collapse/expand/compareEndPoints/text`, `boundingRects`, `updateCaret`, `updateSelection` |
+| Text units | `UNIT_CHARACTER`, `UNIT_WORD`, `UNIT_SENTENCE`, `UNIT_LINE`, `UNIT_PARAGRAPH`, `UNIT_READINGCHUNK`, `UNIT_PAGE`, `UNIT_STORY`, `UNIT_TABLE` |
+| Structure | `TextInfo.getTextWithFields`, `getTextInChunks`, `textInfos.ControlField` (headings, links, lists, tables) |
+| Point / mouse | `api.getMouseObject`, `NVDAObject.objectFromPoint`, `makeTextInfo(locationHelper.Point(x, y))` (same path NVDA's own mouse tracking uses) |
+| Speech | `speech.speak(sequence, symbolLevel, priority)`, `speech.speakSsml(ssml, markCallback=...)`, `speech.cancelSpeech`, `speech.pauseSpeech(switch)`, `speech.speakTextInfo`, `speech.priorities` |
+| Speech commands | `speech.commands.IndexCommand`, `CallbackCommand`, `RateCommand`, `LangChangeCommand`, `BreakCommand`, `CharacterModeCommand`, ... |
+| Speech events | `speech.extensions.pre_speech`, `post_speechPaused` |
+| Rendering | `windowUtils.CustomWindow`, `winGDI`, `winUser` (overlay/strip, already used), `wx` (windows, text controls, timers, clipboard) |
+| Magnification | Windows Magnification API via `winBindings.magnification` (already used) |
+| Settings | `config.conf`, `config.conf.spec`, profiles; `ui.message` for announcements |
+| OCR (policy-sensitive) | `contentRecog.uwpOcr`, `contentRecog.recogUi`, `contentRecog._wgcCapture`; Windows `Windows.Media.Ocr` |
+
+### 8.2 Feature verdicts
+
+| Feature (from §2–§3) | Public-API path | Verdict |
+|---|---|---|
+| In-place continuous reading (AppReader / Read from Here) | `api.getReviewPosition`/`getCaretPosition` + `TextInfo.move` + `speech.speak`/`speakSsml` + `boundingRects` overlay | **Yes** |
+| Reflow reader window (DocReader / Doc Reader) | textInfos + `getTextWithFields` + `wx` window/text control + `wx.Timer` + speech | **Yes** (structure fidelity varies by app) |
+| Single-line ticker / Line View | textInfos + layered click-through `CustomWindow` + GDI+ + timer | **Yes** |
+| Split "enhanced" reading | combination of the reader window/strip and unmagnified context | **Yes** |
+| Word/sentence/line highlight during speech | `speech.speak` with `IndexCommand`/`CallbackCommand`, or `speakSsml(markCallback=...)`; `TextInfo.boundingRects`; in-window styling | **Yes** (callback marshalling required) |
+| Pause / resume / stop / speed | `speech.pauseSpeech(True/False)`, `speech.cancelSpeech`, `RateCommand` + restart | **Yes** (synth-dependent) |
+| Click/middle-click read-from-here, return to last word | `api.getMouseObject`/`objectFromPoint`/`makeTextInfo(Point)`; `TextInfo.updateCaret`/`api.setFocusObject`/`NVDAObject.setFocus` | **Yes** |
+| Spot reading (Speak It) | mouse object + point textInfo + `speech.speakTextInfo` | **Yes** |
+| Text finder, reading zones | textInfos search + overlay; Magnification API panning | **Yes** |
+| OCR reading (Scan & Read) | `contentRecog.uwpOcr` / Windows.Media.Ocr (public) | **Technically yes, policy no** — requires screen capture, which the security guardrails forbid without a new review |
+| Audio export (Recorder) | no public NVDA speech-recording API; SAPI-to-WAV possible | **No (NVDA API)**; SAPI path gives a different voice; loopback capture is content capture |
+| App-specific document models (Word/PDF) | Word COM/PDF libraries (not NVDA APIs) | Not needed; heavy maintenance/security surface |
+
+### 8.3 Caveats
+
+- Speech callbacks (`CallbackCommand`, SSML marks) fire on the **speech thread**; marshal to the
+  main thread (`wx.CallAfter` / `core.callAfter`) before touching windows or textInfos.
+- Index/mark support varies by synthesizer; keep a timed-highlight fallback.
+- `speech.pauseSpeech` delegates to the synth's `pause()`; some synths may not pause mid-utterance.
+- Changing rate mid-sentence requires cancel + re-speak from the current word (all products accept
+  this restart).
+- Text quality is limited by the application's accessibility exposure. Canvas/custom-drawn text and
+  unexposed PDFs need OCR; no public API can read painted pixels without capturing them.
+- `getTextWithFields` structure (headings, lists, tables) is app-dependent; plan for graceful
+  degradation to plain paragraphs.
+- Focus return is best-effort: `updateCaret()` in editable text, `setFocus()` otherwise.
+
+**Conclusion:** options A (in-place reading), C (ticker), and B (reader window) are implementable
+entirely with public NVDA/Windows APIs; option D (OCR) is technically public but excluded by the
+project's privacy/security policy; audio export has no public NVDA API.
+
+## 9. References
 
 Accessed 2026-12-05.
 
