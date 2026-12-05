@@ -49,6 +49,8 @@ files.
   `DESIGN.md` (design document and implementation guardrails), `SECURITY_AUDIT.md`,
   `IMPLEMENTATION_PLAN.md`, `M1_NOTES.md`, `NVDA_HIGHLIGHTING.md`, `M0_REPORT.md`,
   `M5_REPORT.md` (release candidate report and manual matrix status),
+  `ASSISTIVE_READING_MODE_RESEARCH.md` (how commercial magnifiers implement reading modes;
+  research input, not a commitment),
   `UPSTREAM.md` (upstream provenance and private-import tracking, decision D1).
 
 ## Prerequisites (installed)

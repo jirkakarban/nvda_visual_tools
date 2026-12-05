@@ -1,0 +1,339 @@
+# Assistive reading modes in commercial screen magnifiers — research summary
+
+> **Status:** research input for a possible future Visual Tools feature. This document records what
+> commercial products do; it is not a design commitment or an implementation plan.
+> **Date:** 2026-12-05.
+> **Scope:** Windows screen magnifiers with reading support (ZoomText/Fusion, SuperNova, MAGic,
+> Windows Magnifier, legacy LunarPlus), plus a short note on adjacent reading tools.
+> **Method:** vendor product pages, user guides/training material, and AFB *AccessWorld* reviews,
+> checked on 2026-12-05. Statements that come from older material are marked with the version/date.
+
+## 1. Executive summary
+
+Commercial magnifiers solve "reading long text with low vision" with **three distinct patterns**,
+often combined with speech:
+
+1. **In-place continuous reading** — the application keeps its layout; the magnifier tracks the
+   reading position and highlights words as they are spoken (ZoomText **AppReader**, SuperNova
+   **Read from Here**). Editing remains possible.
+2. **Reflow reader window** — text is copied into a separate window and re-laid-out for reading
+   (large font, chosen colours, limited line length, optional auto-scroll), with optional speech and
+   synchronized highlighting (ZoomText **DocReader**, SuperNova **Doc Reader**). This is the
+   "continuous text scrolling in a separate window" pattern.
+3. **Single-line ticker** — the text is reflowed into one continuously scrolling line (marquee) at a
+   fixed screen position, usually without speech (SuperNova **Line View**, ZoomText DocReader
+   *Ticker* mode, ZoomText **Live Text View**, legacy LunarPlus **Line View**).
+
+Common properties:
+
+- Speech is an **edition/option** (ZoomText Magnifier vs Magnifier/Reader; SuperNova Magnifier &
+  Speech vs Magnifier & Screen Reader; MAGic with/without speech).
+- When speech is present, the visual anchor is a **synchronized highlight** — word-level for
+  in-place reading, word and/or sentence/line for reader windows.
+- Reading modes are **separate from magnification views** (full screen, docked, lens, line strip):
+  a reading mode reuses the current zoom/colour settings but changes *what* is displayed.
+- Controls are consistently: start/stop, pause/resume, faster/slower, previous/next line or
+  paragraph, click-to-read-from-here, and "return focus to the last word" on exit.
+- **OCR** is the fallback when text is not exposed to accessibility APIs (scanned PDFs, images).
+- Not every commercial magnifier has a reading mode: **MAGic** has speech but no reader window, and
+  **Windows Magnifier** has none at all.
+
+## 2. Taxonomy
+
+| Pattern | Definition | Examples |
+|---|---|---|
+| In-place continuous reading | Reads the focused document/web page in its own layout; view follows the reading position; words highlighted as spoken | ZoomText AppReader; SuperNova Read from Here |
+| Reflow reader window | Copies text into a dedicated window; reflows to chosen font/size/colours/line length; continuous scroll; optional speech | ZoomText DocReader; SuperNova Doc Reader |
+| Single-line ticker / line view | Reflows text into one scrolling line at a fixed position; marquee-style; minimal screen clutter | SuperNova Line View; ZoomText DocReader Ticker; ZoomText Live Text View; LunarPlus Line View |
+| Split "enhanced" reading | One part of the screen shows moving magnified text, another shows the unmagnified layout for context | SuperNova Enhanced Read from Here |
+| Spot reading | Reads a clicked/dragged region or the text under the pointer, without starting a full reading session | ZoomText Speak It / spot reading; SuperNova Speak Keys |
+| OCR reading | Recognizes text from images/scanned PDFs and feeds it to the reader | SuperNova Scan & Read; ZoomText OCR (2026 update) |
+| Reading aids (not full modes) | Ruler/line strip, reading zones, text finder, item lists | ZoomText Line zoom window, Reading Zones, Text Finder; SuperNova Item Finder |
+
+Note the terminology trap: a **"Line" zoom window** (a magnified strip that follows the mouse) is a
+*magnification view*, while **Line View** (SuperNova/LunarPlus) is a *reading mode* that reflows the
+document into one line. Both exist in the same products.
+
+## 3. Product findings
+
+### 3.1 ZoomText (Vispero; current release 2027, Nov 2026)
+
+Two editions: **Magnifier** and **Magnifier/Reader** (speech). Reading features:
+
+- **AppReader** (hotkey `ALT+SHIFT+A`): continuous reading of documents, e-mail and web pages *in
+  place*. Each word is highlighted as it is read; the user can switch on the fly to a high-contrast
+  text view for visual reading, spot-read blocks, and keep editing while reading.
+- **DocReader** (hotkey `ALT+SHIFT+D`): "reformats a document into a clean reading view at your zoom
+  level and reads it." Historically (ZoomText 9, 2006 review) DocReader offered two presentations:
+  **Ticker** (a single line) and **Prompter** (wrapped lines), with selectable fonts, colours, word
+  highlighting and magnification. Continuous reading is the core behaviour.
+- **Live Text View** (added in the March 2025 update): displays a **continuous line of enhanced text
+  at the top or bottom of the screen**, showing text near the editing cursor or mouse pointer; can be
+  paired with AppReader. The 2026 update adds **OCR** so inaccessible PDFs/images can feed the
+  reader.
+- **Recorder**: converts text to an audio file for later listening.
+- Adjacent reading aids: **Text Finder** (find and highlight/read occurrences), **Reading Zones**
+  (up to 10 named screen regions per application), **Speak It** (read clicked/dragged screen areas).
+
+### 3.2 Fusion (Vispero)
+
+ZoomText and JAWS in one product: the same AppReader/DocReader/Live Text/Recorder features plus a
+full screen reader. Relevant as evidence that the reading-mode UI is expected to coexist with a
+screen reader's own speech and navigation.
+
+### 3.3 SuperNova (Dolphin)
+
+Editions: **Magnifier & Speech** and **Magnifier & Screen Reader** (speech, braille, Dolphin Cursor).
+
+- **Read from Here**: continuous reading from the current focus to the end of the text; speech plus
+  **current word and line highlight**. Controls: `NUMPAD PLUS` start, `SPACE` pause/resume,
+  `ESC`/`CTRL` stop, speed up/down, `UP`/`DOWN` previous/next line, `SHIFT+P`/`P` previous/next
+  paragraph; **middle mouse button** starts "Click and Read from here" at the pointer. On exit the
+  focus is placed at the **last spoken word** (useful for proof-reading).
+- **Enhanced Read from Here**: splits the screen — a magnified strip shows the spoken text as
+  **moving text without line breaks**, while the rest of the screen keeps the unmagnified layout for
+  context. Only available while magnification is active.
+- **Doc Reader**: "reflows your documents and web pages in a dedicated window made for reading";
+  selectable font, colours and line length; press play to speak the text, **highlighting each
+  sentence** (vendor materials also describe word and line highlighting). OCR **Scan & Read** can
+  open scanned paper, camera images and inaccessible PDFs in Doc Reader, with annotation support.
+- **Line View**: smoothly scrolls documents/web pages **across a single line**; configurable font,
+  colours, size and scrolling speed; `SPACE` pauses/resumes, arrows fast-forward/rewind.
+- Adjacent: 8 magnification views (full screen, four split-screen positions, fixed window, movable
+  lens), highlight schemes for mouse/cursor/word/line/focus/Dolphin Cursor, Speak Keys (speak
+  character/word/line/control/window), Item Finder.
+
+### 3.4 MAGic (Vispero)
+
+Magnifier with an optional speech edition. Speech reads text under the mouse or typed text and can
+read documents/e-mail/web pages, but MAGic does **not** provide AppReader/DocReader-style reading
+modes (older compatibility notes state this explicitly). Useful contrast: speech support alone does
+not imply a reading mode.
+
+### 3.5 Windows Magnifier (NVDA's built-in reference, 2026.3.1)
+
+No reading mode. It is a full-screen magnifier with zoom, three colour filters, four tracking
+sources, two full-screen tracking modes, overview and spotlight. NVDA's built-in magnifier is the
+baseline this add-on replaces; it offers no text reflow or read-aloud.
+
+### 3.6 Legacy LunarPlus (Dolphin, reviewed 2006)
+
+Predecessor of SuperNova. Had **Line View** (lines reformatted into one continuously scrolling
+marquee line) and **Document Read / Enhanced Document Read** (a magnified reading line at the top of
+the screen). In 6.5, Line View had **no speech**; Document Read required stopping reading to change
+magnification. These limitations are a useful checklist of what a modern implementation must avoid.
+
+### 3.7 Adjacent, non-magnifier readers
+
+Tools such as Read&Write, ReadSpeaker docReader and DAISY players use the same pattern (reflowed
+text, synchronized highlighting, TTS, speed control) without magnification. They confirm the UX
+conventions but are out of scope for a magnifier add-on.
+
+## 4. Feature comparison
+
+| Feature | ZoomText | Fusion | SuperNova | MAGic | Win Magnifier | LunarPlus (6.5) |
+|---|---|---|---|---|---|---|
+| In-place continuous reading | AppReader | AppReader | Read from Here | – | – | Document Read |
+| Reflow reader window | DocReader | DocReader | Doc Reader | – | – | Doc Read window |
+| Single-line ticker | Ticker / Live Text View | same | Line View | – | – | Line View |
+| Speech (edition/option) | Reader edition | yes (JAWS) | Speech/Reader editions | optional | – | Plus edition |
+| Word highlight while speaking | yes (AppReader) | yes | yes (Read from Here) | n/a | – | limited |
+| Sentence/line highlight | DocReader (word) | yes | Doc Reader (sentence); Read from Here (line) | n/a | – | n/a |
+| Click/middle-click to read from here | spot read | yes | yes | – | – | – |
+| Reading speed control during reading | yes | yes | yes | n/a | – | buggy in 6.5 |
+| Jump by line/paragraph | yes | yes | yes | – | – | – |
+| Return focus to last word | – | – | yes | – | – | – |
+| OCR for inaccessible text | 2026 update | yes (JAWS OCR) | Scan & Read | – | – | – |
+| Audio export | Recorder | Recorder | – | – | – | – |
+
+"–" = not offered; "n/a" = speech/reader not applicable. Vendor wording varies; treat cell details
+as indicative, not contractual.
+
+## 5. Common UX patterns and design parameters
+
+### 5.1 Where the text appears
+
+- **In place** (AppReader/Read from Here): no new window; the magnifier follows the reading caret and
+  the app keeps its layout. Best for editing and for users who need spatial memory of the page.
+- **Separate window** (DocReader/Doc Reader): a dedicated, reflowed reading surface. Best for long
+  text, busy layouts, and users who want a stable, uncluttered view.
+- **Ticker strip** (Line View/Live Text View): one line at a fixed position (top/bottom/centre). Best
+  for "sit back" reading and for keeping the rest of the screen usable.
+- **Split** (Enhanced Read from Here): moving magnified text plus unmagnified context.
+
+### 5.2 Reader-window parameters seen in products
+
+| Parameter | Typical options |
+|---|---|
+| Font family / size | user-selected; size independent of zoom in some products |
+| Colours | foreground/background presets and custom; high-contrast schemes |
+| Line length / margins | limited measure for comfortable reading; adjustable window width |
+| Layout | wrapped lines (Prompter) vs single line (Ticker) |
+| Highlight | word, sentence, line, or none; distinct colours for current word vs current line |
+| Scrolling | continuous auto-scroll; speed in words/min or pixels/sec; pause/resume; fast-forward/rewind |
+| Controls | play/pause, stop, speed, previous/next line/paragraph, start position |
+| Start position | current focus, caret, selection, pointer ("read from here") |
+| Exit behaviour | return focus to the last spoken word (SuperNova); keep app focus (ZoomText) |
+| Persistence | per-user settings; per-application settings (ZoomText Application Settings) |
+
+### 5.3 Accessibility of the reading UI itself
+
+ZoomText 9's DocReader toolbar could not be magnified and its spin-box arrows were too small — a
+documented usability failure. A reader window must itself be magnifiable, keyboard-operable, and
+screen-reader friendly; controls should not rely on tiny hit targets.
+
+### 5.4 Edge behaviour to define
+
+- Text not exposed by accessibility APIs (canvas, images, some PDFs) → OCR or "not available".
+- Dynamic content (live regions, chat, auto-updating pages) → stop, re-read, or follow?
+- Selections and multi-column layouts → reading order.
+- End of document → stop and announce; do not loop silently.
+- Application switch or focus change during reading → pause/stop policy.
+- Paused state must keep the highlight on the last word (SuperNova does this explicitly).
+
+## 6. Technical architecture patterns
+
+### 6.1 Text acquisition
+
+| Source | Used by | Trade-offs |
+|---|---|---|
+| UI Automation / MSAA / IAccessible2 | all commercial readers | correct reading order and word boundaries when the app exposes them; coverage varies by app |
+| Application-specific models (Word, PDF, browser DOM) | ZoomText, SuperNova | best fidelity; high maintenance |
+| Virtual buffer / off-screen model | screen readers | robust for web; complex to build |
+| OCR | SuperNova Scan & Read, ZoomText 2026 OCR | works on any pixels; slower, error-prone, needs image capture |
+| Clipboard | some simple readers | destructive to user clipboard; not continuous |
+
+### 6.2 Reflow and rendering
+
+- Extract text with structure (paragraphs, headings, list items) rather than raw lines.
+- Re-break lines to the window width at the chosen font size; keep paragraph spacing.
+- Render with a large-font-friendly control (e.g., a text view) or draw text directly; avoid
+  inheriting the app's tiny fonts.
+- Keep the reading surface independent of the magnifier transform (the reader window is already
+  large), or let it be magnified like any other window — decide explicitly.
+
+### 6.3 Speech synchronization
+
+- Word-level synchronization requires word boundaries from the text source (textInfo word units) or
+  TTS callbacks/marks (SSML `<mark>`); sentence-level is cheaper and adequate for many users.
+- Highlight must be driven by the same clock as speech; on pause, freeze the highlight; on speed
+  change, re-schedule from the current word.
+- Speech should be interruptible and should not fight the screen reader's own announcements.
+- Reading speed and voice are user settings; per-context voices are a common refinement.
+
+### 6.4 Auto-scroll
+
+- Timer-driven advance (e.g., 20–60 ms ticks) with speed in words/min or pixels/sec.
+- Smooth pixel scrolling vs line stepping; products differ (SuperNova Line View is explicitly
+  smooth).
+- Pause on user input (key/mouse) is common; explicit pause/resume keys are universal.
+- Keep the current word/line within a "comfort zone" of the window rather than always at the top.
+
+### 6.5 Window technology
+
+- Reader window: ordinary top-level window with its own controls; must not steal focus from the
+  document unless the user asks.
+- Ticker strip: a layered, click-through window (like a highlight overlay) so it does not intercept
+  input.
+- In-place highlight: an overlay synchronized with the caret/word rectangle (this add-on already has
+  the overlay machinery).
+
+## 7. Relevance to NVDA Visual Tools
+
+### 7.1 What NVDA already provides
+
+- **Say All** and review commands: continuous speech with caret movement and (with the highlighter)
+  visual feedback; no reflowed window.
+- **Speech Viewer**: a separate window showing spoken text — precedent for a non-modal text window,
+  but it shows *speech*, not a reflowed document.
+- **textInfos** (`UNIT_WORD`, `UNIT_LINE`, `UNIT_PARAGRAPH`), `api.getFocusObject`,
+  `api.getReviewPosition`, `api.getCaretPosition`: public building blocks for text extraction and
+  word boundaries.
+- **speech.speak** with index callbacks: public API for synchronized highlighting.
+- **Vision provider + overlay window** (already in this add-on): rendering highlights and strips.
+- **Braille**: optional synchronized output, if ever desired.
+
+### 7.2 Project constraints that shape a reading mode
+
+- **Public APIs only** (D1): no private `_magnifier`/speech internals; `textInfos`/`speech`/`vision`
+  are public.
+- **No screen capture / OCR without a new security review**: the current guardrails forbid storing or
+  sending screen content, and OCR implies capturing pixels. An OCR path would need an explicit
+  privacy/security amendment; a text-API-only reader does not.
+- **No content logging**: the log-privacy audit must be extended to any reading feature (never log
+  document text).
+- **Low maintenance**: app-specific extraction (Word/PDF models) is expensive; a generic
+  textInfos-based reader is more maintainable but has uneven coverage.
+- **Localization**: all UI strings English + Czech; the reader must handle Czech word boundaries and
+  fonts.
+- **Existing scope**: v1 is full-screen magnification only (D2); a reading mode is a post-1.0
+  feature.
+
+### 7.3 Candidate scopes
+
+| Option | Description | Value | Effort | Risk |
+|---|---|---|---|---|
+| **A. Read from here (in place)** | Continuous speech from the caret/review position with word highlight via the existing overlay; pause/resume/speed; return focus to last word | High — closest to AppReader/Read from Here | Medium | Speech/highlight sync; app coverage |
+| **B. Reflow reader window** | Separate window showing reflowed text (font/colours/line length), auto-scroll, optional speech + sentence/word highlight | High — the "separate window" the user asked about | Medium–high | Text extraction quality; window accessibility; dynamic content |
+| **C. Ticker / Line View strip** | One-line click-through strip with smooth scroll; pause/arrows; no speech | Medium — simple, distinctive | Low–medium | Readability at high zoom; positioning |
+| **D. OCR reading** | Capture and recognize inaccessible text into B | High for scanned PDFs/images | High | Privacy/security review; performance; accuracy |
+
+A sensible sequence is **A → C → B**, deferring D until the security posture is revisited. A and C
+reuse the overlay and textInfos; B adds the reflow/window surface.
+
+### 7.4 Open questions
+
+1. Speech ownership: use NVDA's own speech (consistent voices/braille) or an add-on TTS? NVDA speech
+   is strongly preferred for consistency and maintenance.
+2. Highlight granularity: word-only (cheap, proven) vs word+line (more context, more drawing).
+3. In-place vs window default: which is the primary workflow for the target users?
+4. Text extraction coverage: which apps must work at 1.0 (Notepad, Word, Chrome/Edge, PDF readers)?
+5. Reader-window accessibility: NVDA must be able to read the reader window's own controls.
+6. Focus policy: keep document focus while reading, or move focus to the reader window?
+7. Persistence: per-user only, or per-application profiles?
+8. Privacy: confirm that text extracted for reading stays in memory, is never logged, and is never
+   sent anywhere; add a log-audit scenario for the reading feature.
+
+## 8. References
+
+Accessed 2026-12-05.
+
+- Vispero, *ZoomText — screen magnification* (product page; editions, AppReader/DocReader/Recorder):
+  https://vispero.com/zoomtext-screen-magnifier-software/
+- Vispero/Freedom Scientific, *ZoomText User Guide* (AppReader/DocReader, Live Text View):
+  https://support.freedomscientific.com/content/documents/manuals/ZoomText/ZoomText_User_Guide_English_US.pdf
+- ZoomText hotkeys (AppReader `ALT+SHIFT+A`, DocReader `ALT+SHIFT+D`):
+  https://zoomtext.zendesk.com/hc/en-us/articles/201574423-Hotkeys
+- New England Low Vision, *How to Use ZoomText AppReader and Live Text* (Live Text View, OCR):
+  https://nelowvision.com/how-to-use-zoomtext-appreader-and-live-text-for-work-and-study-success/
+- SAST, *ZoomText — Live Text View (new feature in 2025)*:
+  https://sastltd.zohodesk.eu/portal/en/kb/articles/zoomtext-live-text-view
+- Dolphin, *SuperNova Magnifier & Speech — Features* (Line View, Doc Reader, Read from Here, OCR):
+  https://yourdolphin.com/product/features?id=2&pid=2
+- Dolphin Learning, *Speak Keys and Read From Here* (controls, Enhanced Read from Here, alternative
+  reading modes): https://learn.yourdolphin.com/supernova-magnifier-speech?lesson=speak-keys-and-read-from-here
+- Dolphin, *SuperNova Magnifier & Screen Reader — Features*:
+  https://yourdolphin.com/product/features?id=4&pid=4
+- AFB *AccessWorld*, *Focus on Screen Magnification, Part 1: ZoomText 9.0 and LunarPlus 6.5*
+  (DocReader Ticker/Prompter, LunarPlus Line View/Document Read):
+  https://afb.org/aw/7/2/14524
+- AFB *AccessWorld*, *Enlarging the View: ZoomText and MAGic, Part 2*:
+  https://afb.org/aw/4/5/14820
+- Vispero, *MAGic* product/support pages (speech without a reader window):
+  https://support.freedomscientific.com/Products/LowVision/MAGic
+- NVDA 2026.3.1 User Guide, Magnifier section (no reading mode):
+  https://download.nvaccess.org/documentation/userGuide.html
+
+## Appendix A — observed key bindings
+
+| Function | ZoomText | SuperNova |
+|---|---|---|
+| Start in-place reader | `ALT+SHIFT+A` (AppReader) | `NUMPAD PLUS` (Read from Here) |
+| Reader window | `ALT+SHIFT+D` (DocReader) | `CAPS+NUMPAD PLUS` (Doc Reader) |
+| Pause / resume | reader control | `SPACE` |
+| Stop | reader control | `ESC` or `CTRL` |
+| Faster / slower | reader control | `CTRL+SHIFT+=` / `CTRL+SHIFT+-` |
+| Previous / next line | reader control | `UP` / `DOWN` |
+| Previous / next paragraph | reader control | `SHIFT+P` / `P` |
+| Read from pointer | spot read | middle mouse button |
+| Line View / ticker | Ticker / Live Text View | Line View (magnifier control) |
