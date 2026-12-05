@@ -794,6 +794,11 @@ spec and is semantically the built-in feature's section.
   `pgettext` with a stable context for script/setting labels. Full localization design: §9.2.
 - Logging: `logHandler` at debug level, gated by a debug flag; never log every 12 ms tick. Include
   a diagnostics section in settings (last error, active state, conflict check result).
+  **Privacy rule:** never log object names, window titles, document text, clipboard contents, speech
+  output, or file paths. Log only feature states, settings values, counts, booleans, coordinates,
+  rectangles, context names, and static error identifiers; exception logging must rely on the
+  traceback only (no object reprs, no locals). Verified by `tools/logaudit/run.ps1`
+  (see `SECURITY_AUDIT.md`, audit #3).
 - Help: `doc/en/readme.html` + `doc/cs/readme.html` with commands, settings, known limitations, and
   the uninstall/restore note (language resolution: §9.2).
 

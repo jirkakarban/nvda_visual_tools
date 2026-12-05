@@ -91,3 +91,44 @@ filter=normal`), no traceback attributable to the add-on. **Pass.**
   are restored on exit (`magnifier=True`, `NVDAHighlighter=True` in `nvda.ini`).
 - **Remaining manual:** real add-on-manager uninstall, DPI 150/200%, multi-monitor, secure desktop,
   portable NVDA, Office/Java/browse-mode apps.
+
+## Audit #3 — log privacy (2026-12-05)
+
+**Goal:** confirm the add-on never writes personal or secret information (window titles, document
+text, control values, clipboard, speech) to NVDA's log or to its configuration.
+
+**Method.** (1) Every logging call in the shipped tree (`addon/`) was inventoried and classified;
+(2) `tools/logaudit/run.ps1` stages the add-on in an isolated config, starts NVDA at the most
+verbose level (`-l 10`, "debug, unredacted"), focuses a Notepad document whose title and body
+contain unique markers (`SECRETMARK_*`, a salary-like number, "confidential"), changes focus, and
+then checks the log and config for the markers.
+
+**Inventory (what the add-on logs).**
+
+| Level | Content |
+|---|---|
+| info | feature start/stop, suppression/snapshot booleans, zoom/mode/filter values, repaint/restore state |
+| debug | active context names (`FOCUS,REVIEW,...`), rectangles (`RectLTRB`), tracking source + point coordinates, transform ratio/source/size, HWND |
+| warning/error | static failure identifiers and exception tracebacks (call stack + exception type/message; Python tracebacks contain no locals and the code never includes object reprs) |
+
+No log statement passes an NVDA object, name, title, text, value, clipboard, path, or speech.
+
+**Result.**
+
+- Add-on log lines during the run: 42. Marker occurrences in add-on lines: **0**.
+- Marker occurrences in the add-on configuration: **0**.
+- The focused window was verified by reading the foreground window title; the add-on logged
+  `FOCUS` highlight contexts while it was active (positive control).
+- Tracebacks observed (`NotImplementedError` from caret/review queries) contain only file/line
+  frames and the exception type — no object content.
+- **Pass.**
+
+**Caveat (NVDA core, not the add-on).** NVDA itself logs speech output at IO/debug level
+(`IO - speech.speech.speak: Speaking [... 'window title', ...]`), so a *verbose* NVDA log can
+contain application titles/text from core, and NVDA 2026 exposes "debug (redacted)" vs
+"debug (unredacted)" for exactly this reason. NVDA's default level is `INFO`
+(`configSpec: loggingLevel = "INFO"`), which filters IO speech lines. The add-on does not add to
+this exposure and logs nothing that would need redaction. Configuration stores only user-authored
+rule filters (`appName`, `windowClassName`) and feature settings — never screen content.
+
+**Reproduce:** `powershell -File tools\logaudit\run.ps1` (exits non-zero on failure).

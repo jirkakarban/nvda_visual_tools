@@ -39,6 +39,8 @@ files.
 
 - `tests/` - pure-logic unit tests (`python -m unittest discover -s tests`).
 - `tools/build.ps1` - clean release bundle builder.
+- `tools/logaudit/run.ps1` - log-privacy audit: runs the add-on at verbose logging over a window
+  with marker text and fails if application content appears in the log or config.
 - `tools/m0/`, `tools/m1/`, `tools/m3/` - milestone scenario runners (dev tooling; not bundled).
   `tools/m0/` is **historical**: its `M0PROBE` hooks were spike scaffolding that no longer exists
   in the add-on; the executed evidence is recorded in `docs/M0_REPORT.md`. Current harness:
@@ -86,6 +88,11 @@ config data (JSON + schema validation only), no subprocess/network/telemetry/sel
 Windows hooks or input synthesis, click-through outline overlays, secure-desktop pause, system DLLs
 only, no screen content ever stored or sent. A forbidden-construct audit runs at M2, at M5 before
 add-on store submission, and at every NVDA release (see docs/UPSTREAM.md).
+
+Log privacy: the add-on logs only feature states, settings values, booleans, coordinates,
+rectangles, context names, and static error identifiers — never object names, window titles,
+document text, clipboard, speech, or file paths. Verified by `tools/logaudit/run.ps1`; see
+`docs/SECURITY_AUDIT.md` audit #3.
 
 ## Test
 
