@@ -1,8 +1,8 @@
 # NVDA Visual Tools Add-on (development)
 
-NVDA add-on providing a public-API full-screen magnifier (M1) and, in later milestones, per-object
-outline highlighting. Design and approvals are in `docs/DESIGN.md`; execution evidence in
-`docs/M0_REPORT.md` and `docs/SECURITY_AUDIT.md`.
+NVDA add-on providing a public-API full-screen magnifier and per-object outline highlighting.
+Post-v1 reading modes A/C/B are designed but not implemented. Design and approvals are in
+`docs/DESIGN.md`; execution evidence is in `docs/M0_REPORT.md` and `docs/SECURITY_AUDIT.md`.
 
 ## Status
 
@@ -14,6 +14,7 @@ outline highlighting. Design and approvals are in `docs/DESIGN.md`; execution ev
 | M3 highlighter | **done** (provider, rules, click-through overlay, failure recovery) |
 | M4 coordinator/UI | **done** (panels, rule editor, installTasks, profile guards) |
 | M5 release | **in progress** (docs, catalog, bundle, audit #2; manual matrix/Store pending) |
+| M6–M10 reading modes A→C→B | **designed, not started** (`docs/ASSISTIVE_READING_MODES_DESIGN.md`) |
 
 ## Layout
 
@@ -49,8 +50,9 @@ files.
   `DESIGN.md` (design document and implementation guardrails), `SECURITY_AUDIT.md`,
   `IMPLEMENTATION_PLAN.md`, `M1_NOTES.md`, `NVDA_HIGHLIGHTING.md`, `M0_REPORT.md`,
   `M5_REPORT.md` (release candidate report and manual matrix status),
-  `ASSISTIVE_READING_MODE_RESEARCH.md` (how commercial magnifiers implement reading modes;
-  research input, not a commitment),
+  `ASSISTIVE_READING_MODE_RESEARCH.md` (commercial reading-mode and patent research),
+  `ASSISTIVE_READING_MODES_DESIGN.md` (post-v1 A/C/B integration design; implementation M6–M10 in
+  `IMPLEMENTATION_PLAN.md`),
   `UPSTREAM.md` (upstream provenance and private-import tracking, decision D1).
 
 ## Prerequisites (installed)

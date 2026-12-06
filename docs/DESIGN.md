@@ -1,8 +1,9 @@
-# NVDA Visual Tools - Design Document (v0.13, post-1.0 fixes)
+# NVDA Visual Tools - Design Document (v0.15, post-v1 reading feasibility review)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
-> (maintenance review §16; confirmed by maintainer). The next step is the M0 compatibility spike; no
-> feature code starts before M0's exit criteria pass.
+> (maintenance review §16; confirmed by maintainer). M0–M4 are implemented; M5 release evidence remains
+> the v1 gate. Post-v1 reading modes A/C/B are designed in `ASSISTIVE_READING_MODES_DESIGN.md` and
+> planned as M6–M10; their implementation requires the separate M6 compatibility gate.
 > Review basis: NVDA 2026.3.1 installed build plus `nvaccess/nvda` `release-2026.3.1` tag sources
 > (highlighter review v0.5 verified against the exact release, not master).
 > Revision history: v0.1 draft; v0.2 post-review corrections; v0.3 decisions resolved + fix matrix +
@@ -13,7 +14,8 @@
 > full-screen magnifier implemented and tested (finding #57); v0.10 M2 hardening (findings #58–60:
 > config fuzzing, CPU measurement, curtain/exception isolation); v0.11 M3 highlighter verified
 > (findings #61–62: outlines, per-role rule, click-through, failure recovery); v0.12 M4 settings
-> panels/rule editor/provider control (findings #64–66). Findings in §14.
+> panels/rule editor/provider control (findings #64–66); v0.13 post-release fixes; v0.14 post-v1
+> reading integration (§18); v0.15 reading API/lifecycle feasibility corrections. Findings in §14.
 
 ## 0. Review verdict
 
@@ -101,7 +103,7 @@ These were verified against the installed build and current NVDA sources; they d
 | A `MagUIClass` check is **not** in current master; issue #21152 / PR #21153 are still relevant. | source search, issue tracker |
 | The built-in highlighter uses a topmost layered window with `SetLayeredWindowAttributes` color-key transparency and GDI+ pens; `HighlightStyle` includes a margin. | `source/visionEnhancementProviders/NVDAHighlighter.py` |
 | Provider settings live under `config.conf["vision"][providerId]` and are profile-aware. | `source/config/configSpec.py`, `source/vision/providerBase.py` |
-| `config.pre_configSave`, `post_configSave`, `pre/post_configProfileSwitch`, and `post_configReset` are available. | `source/config/__init__.py` |
+| `config.pre_configSave`, `post_configSave`, `post_configProfileSwitch(prevConf=...)`, and `pre/post_configReset` are available. There is no public pre-profile-switch event. | `source/config/__init__.py` |
 | Public API = all NVDA symbols except underscore-prefixed ones, transitive imports, and packages. Private (any leading `_`, incl. `_magnifier`) "may change or disappear in any release without notice… at their own risk." | installed `developerGuide.html`, "Add-on API stability" |
 | Signature-breaking API changes are allowed only in the annual `.1` release; minor/patch releases preserve signatures but may change behavior. Breaks are preceded by deprecation warnings and listed in "Changes for Developers." | installed `developerGuide.html`, "The API release cycle" |
 | An add-on loads only if `minimumNVDAVersion <= current` AND `lastTestedNVDAVersion >= BACK_COMPAT_TO`; otherwise it is blocked until re-tested and the manifest is bumped. | `source/addonHandler/addonVersionCheck.py`, `isAddonCompatible()` |
@@ -693,11 +695,11 @@ public `globalCommands.commands` object (or dynamic gesture binding). The add-on
   add-on provider. Before the first read, register the spec exactly as the framework would:
   `config.conf["vision"][providerId].spec.update({"enabled": "boolean(default=False)"})`
   (M0 verified). Never rely on config truthiness; convert with an explicit boolean parser.
-- On profile switch, re-apply suppression in `pre_configProfileSwitch` and re-check in
-  `post_configProfileSwitch`. The vision handler registers its own `post_configProfileSwitch` in
-  `postGuiInit`; verify in M0 that our suppression runs before the handler re-syncs providers, so a
-  profile cannot leave both highlighters active. (M0 verified the handler swaps providers correctly;
-  the coordinator must mirror the per-profile suppression state.)
+- On profile switch, handle `post_configProfileSwitch(prevConf=...)` before the vision handler re-syncs
+  providers (registration order); there is no public pre-profile-switch event. The vision handler
+  registers its own post hook in `postGuiInit`; M0 verified that the coordinator can run first and that
+  the handler swaps providers correctly. The coordinator mirrors per-profile suppression state and never
+  logs `prevConf` or profile/application names.
 
 ### 7.6 Guard against manual re-enabling
 
@@ -1020,7 +1022,18 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
   secure-desktop pause verified; corrupted config falls back to defaults without crash or code
   execution.
 
-## 14. Review findings (v0.1 → v0.13)
+## 14. Review findings (v0.1 → v0.15)
+
+### v0.13 → v0.15 (post-v1 reading design and feasibility review)
+
+Added the A→C→B reading integration and M6–M10 plan, then corrected its feasibility assumptions against
+release-2026.3.1 source: Talk/off/beeps/onDemand/silence and pause policy; Manual B without speech; retained
+TextInfo ranges + `moveToCodepointOffset`; render-thread painting vs main-thread TextInfos; cooperative
+rather than hard extraction deadlines; no add-on GDI+ termination and independent-consumer fault tests;
+per-profile snapshots using ordered `post_configProfileSwitch(prevConf)` (there is no pre-profile event);
+reset/manual re-enable/uninstall paths; explicit MagnifierController leases; fail-closed curtain polling;
+retained-endpoint snapshot continuation; measured visible-run ticker timing; and common-command/manifest
+task ownership. Authoritative details: `ASSISTIVE_READING_MODES_DESIGN.md` v0.2. No v1 runtime code changed.
 
 ### v0.12 → v0.13 (post-release fixes)
 
@@ -1273,6 +1286,17 @@ Task-level breakdown (work packages, sizes, verification, decision gates): `IMPL
    restore/uninstall safety, profile-switch guards.
 5. **M5 — Release.** Docs, localization, packaging, add-on store review, manual matrix.
    **Repeat the §17.4 security audit before store submission.**
+6. **M6 — Reading compatibility spike (post-v1).** Prove textInfos acquisition, speech callbacks and
+   arbitration, shared rendering/GDI+ leases, wx reader accessibility, and collision-free gestures.
+7. **M7 — Shared reading core + A.** One session/state machine, bounded source model, NVDA speech,
+   render-service refactor, Read from Here, settings/gestures/localization.
+8. **M8 — C.** Bounded snapshot mapping, click-through Ticker, visual transport, mode switching and
+   magnifier strip tracking.
+9. **M9 — B.** Accessible reflow Document Reader, optional speech/highlighting, auto-scroll, focus and
+   source-return behavior.
+10. **M10 — Combined reading hardening/release.** All switch directions, v1 regressions, security/log
+    privacy, performance, English/Czech docs, packaging and store review. Task details and gates are in
+    `IMPLEMENTATION_PLAN.md`; binding reading decisions are in `ASSISTIVE_READING_MODES_DESIGN.md`.
 
 ## 16. Maintenance model and private-API surface (v0.4 review)
 
@@ -1462,7 +1486,60 @@ Any new user-facing feature must avoid patented UX signatures and algorithms. Bi
   and safe/avoid lists are in `docs/ASSISTIVE_READING_MODE_RESEARCH.md` §9 (not legal advice; a
   formal FTO review is required before any commercial release).
 
+### 17.6 Post-v1 reading surfaces (binding when M7–M9 are implemented)
+
+The object-highlight overlay remains outline-only. The separate reading Ticker is a controlled exception
+that displays application text by explicit user request. It must remain a bounded single-line,
+click-through, no-activate, non-interactive strip with no dialog controls or application title. Read from
+Here adds outlines only; Document Reader uses a normal framed wx window. All reading surfaces hide or
+suspend on secure desktop/screen curtain and require explicit resume.
+
+Password/protected text sources are refused before extraction. Other extracted document text is
+untrusted, ephemeral process-memory data: bounded chunks/snapshots only, never clipboard, files, config,
+network, telemetry, add-on logs, or source/speech exception tracebacks. Application text is never accepted
+as markup/SSML, font paths, commands, gestures, or file paths. Reading stops before built-in
+restore/termination. The shared render service never terminates NVDA's process-global GDI+ token; an
+unrelated consumer can still do so, which is an M6 fault-injection gate with a non-`winGDI` fallback.
+Native painting stays on the render thread; TextInfos stay on NVDA's main thread. Curtain monitoring is
+tri-state/fail-closed with a stated 250 ms polling bound and explicit reading resume. The complete binding
+rules are in `ASSISTIVE_READING_MODES_DESIGN.md` §4–§9; M10 adds a new static and live privacy audit.
+
+## 18. Assistive reading integration (post-v1)
+
+`ASSISTIVE_READING_MODES_DESIGN.md` is the authoritative detailed design. Its binding integration points
+with this v1 design are:
+
+- One Coordinator-owned reading session and one active presenter: **A Read from Here → C Ticker → B
+  Document Reader**. Switching preserves position; no reading session auto-starts or persists.
+- Reading is independent of the add-on magnifier and object highlighter and does not replace NVDA Say All.
+  A/C never take focus; B is a standard accessible window.
+- Direct, remappable `NVDA+control+shift+r/t/d` mode gestures plus Control+Shift+Space pause/resume and
+  Control+Shift+X stop. No global plain keys, Alt defaults, Say All/OCR/review/magnifier rebinding, or
+  application-specific key capture. Native Shift speech-pause and Control stop-speech are observed, not
+  rebound. The exact chords are unassigned in audited stock NVDA 2026.1–2026.3.2 and the current add-on;
+  M6 reconfirms the pinned release, actual third-party bindings, and speech-state behavior.
+- Public `textInfos` and `speech.speak` + `CallbackCommand` only; no direct Index/SSML path, OCR, private
+  Say All/speech/magnifier imports, app-specific COM models, or patented UX signatures. CallbackCommand
+  already runs on NVDA's main thread and defers heavy work with session/generation guards. Automatic A/B
+  requires Talk/unpaused speech, an output-capable synth and completion callbacks; B otherwise uses a
+  static Manual reader, while C remains speech-independent.
+- A with visible reading outlines and C share the add-on render service and reason-based built-in-
+  highlighter suppression leases with object highlighting. A with reading outline `none` and B do not
+  require that suppression. Restoring built-ins first stops reading.
+- Source positions use retained bounded TextInfo ranges and segment-local `moveToCodepointOffset`, never
+  Python offsets as UNIT_CHARACTER counts. Reading leases never span profiles; per-profile built-in
+  snapshots are memory-only, and reset/manual re-enable/uninstall are explicit lifecycle gates.
+- A/C use an explicit MagnifierController reading source-rectangle lease overriding all automatic sources,
+  including relative mouse tracking. Manual pan/overview latches until explicit re-enable; follow remains
+  primary-display-only. Source caret following and return-to-source are explicit options.
+- All settings are validated, all visible text is English/Czech, and M7–M10 rerun v1 regression, security,
+  privacy, accessibility, performance, disable/uninstall, and packaging checks.
+
+Implementation is sequenced as **M6 spike → M7 shared core + A → M8 C → M9 B → M10 combined release** in
+`IMPLEMENTATION_PLAN.md`. M6 is a hard gate; this design addition does not authorize reading feature code
+on the v1 release candidate.
+
 ---
 
-**Next step:** execute M0 per §13/§15. D1–D7 are resolved (D1 = Option A, public-API magnifier). M1
-starts only after M0's exit criteria pass and `M0_REPORT.md` is committed.
+**Next step:** finish the open v1 M5 manual matrix and release metadata. After the v1 baseline is frozen,
+run the M6 reading compatibility spike only with explicit user confirmation for installation/restart.

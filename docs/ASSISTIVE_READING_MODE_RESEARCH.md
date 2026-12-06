@@ -1,8 +1,9 @@
 # Assistive reading modes in commercial screen magnifiers — research summary
 
-> **Status:** research input for a possible future Visual Tools feature. This document records what
-> commercial products do; it is not a design commitment or an implementation plan.
-> **Date:** 2026-12-05.
+> **Status:** completed research input. The post-v1 integration decision is now recorded in
+> `ASSISTIVE_READING_MODES_DESIGN.md`, with ordered work packages in `IMPLEMENTATION_PLAN.md` M6–M10.
+> This document remains the product/patent evidence, not the implementation specification.
+> **Research date:** 2026-12-05; **integration design added:** 2026-12-06.
 > **Scope:** Windows screen magnifiers with reading support (ZoomText/Fusion, SuperNova, MAGic,
 > Windows Magnifier, legacy LunarPlus), plus a short note on adjacent reading tools.
 > **Method:** vendor product pages, user guides/training material, and AFB *AccessWorld* reviews,
@@ -294,6 +295,12 @@ reuse the overlay and textInfos; B adds the reflow/window surface.
 8. Privacy: confirm that text extracted for reading stays in memory, is never logged, and is never
    sent anywhere; add a log-audit scenario for the reading feature.
 
+**Resolution (2026-12-06):** the integration design chooses NVDA speech, word highlighting with a
+chunk-level fallback, A→C→B delivery, generic textInfos extraction, A/C source focus and a normal B
+reader window, profile-aware preferences with no persisted session, and memory-only text with extended
+log audits. Remaining API/synth/renderer questions are explicit M6 compatibility probes rather than
+unresolved product direction; see `ASSISTIVE_READING_MODES_DESIGN.md`.
+
 ## 8. Public-API feasibility (NVDA 2026.3.1)
 
 Verified against the installed 2026.3.1 library. "Public" follows this project's definition: a
@@ -306,17 +313,17 @@ module is required for any of the reading features below.
 | Area | Public API (2026.3.1) |
 |---|---|
 | Objects / positions | `api.getFocusObject`, `getCaretObject`, `getCaretPosition`, `getReviewPosition`, `setReviewPosition`, `getMouseObject`, `getDesktopObject`, `setFocusObject` |
-| Text access | `NVDAObject.makeTextInfo`, `textInfos.POSITION_*`, `TextInfo.move/copy/collapse/expand/compareEndPoints/text`, `boundingRects`, `updateCaret`, `updateSelection` |
+| Text access | `NVDAObject.makeTextInfo`, `textInfos.POSITION_*`, `TextInfo.move/copy/collapse/expand/compareEndPoints/text`, `bookmark`, `moveToCodepointOffset`, `boundingRects`, `updateCaret`, `updateSelection` |
 | Text units | `UNIT_CHARACTER`, `UNIT_WORD`, `UNIT_SENTENCE`, `UNIT_LINE`, `UNIT_PARAGRAPH`, `UNIT_READINGCHUNK`, `UNIT_PAGE`, `UNIT_STORY`, `UNIT_TABLE` |
 | Structure | `TextInfo.getTextWithFields`, `getTextInChunks`, `textInfos.ControlField` (headings, links, lists, tables) |
 | Point / mouse | `api.getMouseObject`, `NVDAObject.objectFromPoint`, `makeTextInfo(locationHelper.Point(x, y))` (same path NVDA's own mouse tracking uses) |
 | Speech | `speech.speak(sequence, symbolLevel, priority)`, `speech.speakSsml(ssml, markCallback=...)`, `speech.cancelSpeech`, `speech.pauseSpeech(switch)`, `speech.speakTextInfo`, `speech.priorities` |
 | Speech commands | `speech.commands.IndexCommand`, `CallbackCommand`, `RateCommand`, `LangChangeCommand`, `BreakCommand`, `CharacterModeCommand`, ... |
-| Speech events | `speech.extensions.pre_speech`, `post_speechPaused` |
+| Speech events | `speech.extensions.pre_speech`, `speechCanceled`, `post_speechPaused`; `synthDriverHandler.synthChanged`, `synthDoneSpeaking` |
 | Rendering | `windowUtils.CustomWindow`, `winGDI`, `winUser` (overlay/strip, already used), `wx` (windows, text controls, timers, clipboard) |
 | Magnification | Windows Magnification API via `winBindings.magnification` (already used) |
 | Settings | `config.conf`, `config.conf.spec`, profiles; `ui.message` for announcements |
-| OCR (policy-sensitive) | `contentRecog.uwpOcr`, `contentRecog.recogUi`, `contentRecog._wgcCapture`; Windows `Windows.Media.Ocr` |
+| OCR (policy-sensitive) | `contentRecog.uwpOcr`, `contentRecog.recogUi`; Windows `Windows.Media.Ocr` |
 
 ### 8.2 Feature verdicts
 
@@ -326,7 +333,7 @@ module is required for any of the reading features below.
 | Reflow reader window (DocReader / Doc Reader) | textInfos + `getTextWithFields` + `wx` window/text control + `wx.Timer` + speech | **Yes** (structure fidelity varies by app) |
 | Single-line ticker / Line View | textInfos + layered click-through `CustomWindow` + GDI+ + timer | **Yes** |
 | Split "enhanced" reading | combination of the reader window/strip and unmagnified context | **Yes** |
-| Word/sentence/line highlight during speech | `speech.speak` with `IndexCommand`/`CallbackCommand`, or `speakSsml(markCallback=...)`; `TextInfo.boundingRects`; in-window styling | **Yes** (callback marshalling required) |
+| Word/sentence/line highlight during speech | `speech.speak` with `CallbackCommand` (preferred; already main-thread), or `speakSsml(markCallback=...)`; `TextInfo.boundingRects`; in-window styling | **Yes** (defer heavy callback work) |
 | Pause / resume / stop / speed | `speech.pauseSpeech(True/False)`, `speech.cancelSpeech`, `RateCommand` + restart | **Yes** (synth-dependent) |
 | Click/middle-click read-from-here, return to last word | `api.getMouseObject`/`objectFromPoint`/`makeTextInfo(Point)`; `TextInfo.updateCaret`/`api.setFocusObject`/`NVDAObject.setFocus` | **Yes** |
 | Spot reading (Speak It) | mouse object + point textInfo + `speech.speakTextInfo` | **Yes** |
@@ -337,12 +344,18 @@ module is required for any of the reading features below.
 
 ### 8.3 Caveats
 
-- Speech callbacks (`CallbackCommand`, SSML marks) fire on the **speech thread**; marshal to the
-  main thread (`wx.CallAfter` / `core.callAfter`) before touching windows or textInfos.
-- Index/mark support varies by synthesizer; keep a timed-highlight fallback.
+- `CallbackCommand.run` executes on **NVDA's main thread** in 2026.3.1; it must return quickly, so defer
+  heavy rectangle/source work with `core.callLater(0)`. Do not assume every speech-related extension has
+  the same threading contract; verify it separately. The integration design uses CallbackCommand only.
+- Callback support varies by synthesizer. Whole-chunk highlighting requires a reliable end
+  `CallbackCommand` or session-associated `synthDoneSpeaking` notification; without one, disable
+  automatic continuous reading rather than inventing timed highlights. `off`, `beeps`, `onDemand`, and
+  the silence synth require an explicit availability policy (covered in design v0.2).
 - `speech.pauseSpeech` delegates to the synth's `pause()`; some synths may not pause mid-utterance.
 - Changing rate mid-sentence requires cancel + re-speak from the current word (all products accept
   this restart).
+- `TextInfo.text` length is not guaranteed to equal the underlying range length. Map Python codepoint
+  offsets within a retained bounded range using `moveToCodepointOffset`, not `UNIT_CHARACTER` arithmetic.
 - Text quality is limited by the application's accessibility exposure. Canvas/custom-drawn text and
   unexposed PDFs need OCR; no public API can read painted pixels without capturing them.
 - `getTextWithFields` structure (headings, lists, tables) is app-dependent; plan for graceful
@@ -365,7 +378,7 @@ project's privacy/security policy; audio export has no public NVDA API.
 
 | Technique | Example patents / applications | Risk | Guidance |
 |---|---|---|---|
-| Generic word/sentence highlighting synchronized to TTS | Very old prior art: WO1999066493A1 (1999, character/bitmap highlighting), US6199042 (2001, reading machine), EP1205898A2 (2002, word highlight during narration); CA2417146C (multi-modal renderer with automatic scrolling + word-to-word highlighting, cited as prior art) | **Low** — the concept is decades old and the broad patents have expired | Implement with platform primitives (NVDA speech indexes/SSML marks); do not invent or claim a novel alignment algorithm |
+| Generic word/sentence highlighting synchronized to TTS | Very old prior art: WO1999066493A1 (1999, character/bitmap highlighting), US6199042 (2001, reading machine), EP1205898A2 (2002, word highlight during narration); CA2417146C (multi-modal renderer with automatic scrolling + word-to-word highlighting, cited as prior art) | **Low** — the concept is decades old and the broad patents have expired | Implement with platform primitives (NVDA speech callback commands); do not invent or claim a novel alignment algorithm |
 | Reflow text in a separate reading window | Long-established (word processors, Xerox PARC reflow readers, 1970s–80s) | **Low** | Conventional window + text layout; avoid patented decorative/UI signatures |
 | Single-line scrolling ticker / Line View | Ticker displays date to the 19th century; LED marquees and scrolling text are ubiquitous | **Low** | Generic marquee; no novel motion/optics claims |
 | Screen magnification with focus/caret tracking | Generic magnification predates the 1990s; OS Magnification API is public; e.g., GB2422082A (2005, text/non-text scaling), US9804727B2 (multi-display content) | **Low** for the existing approach | Keep using the OS API; avoid novel multi-display/zoom-region methods |

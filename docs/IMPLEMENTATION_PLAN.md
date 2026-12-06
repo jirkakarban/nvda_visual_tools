@@ -1,12 +1,13 @@
 # NVDA Visual Tools — Implementation Plan
 
-> Basis: `DESIGN.md` **v0.7** (approved; D1–D7 resolved, D1 = Option A public-API magnifier).
-> This plan turns the design into ordered, verifiable work packages. Task IDs (`M1-T3` etc.) are
+> Basis: `DESIGN.md` **v0.15** (D1–D7 resolved, D1 = Option A public-API magnifier) and
+> `ASSISTIVE_READING_MODES_DESIGN.md` **v0.2** (post-v1 reading integration and feasibility review).
+> This plan turns the designs into ordered, verifiable work packages. Task IDs (`M1-T3` etc.) are
 > stable and should appear in commit messages. Milestone gates match DESIGN §15; M0 exit criteria
 > match DESIGN §13 and the `M0_REPORT.md` template.
 >
-> **Hard gate: no feature code before M0 passes.** M0 installs a throwaway spike into the live
-> NVDA 2026.3.1 and requires an NVDA restart — **explicit user confirmation is required first.**
+> **Hard gate: no v1 feature code before M0 passes, and no reading feature code before M6 passes.**
+> Installing a spike into live NVDA and restarting NVDA requires **explicit user confirmation first.**
 
 ## 0. Ground rules (apply to every task)
 
@@ -24,6 +25,11 @@ From DESIGN guardrails (§4) and §17 — non-negotiable:
    (`addonHandler.initTranslation()`, `pgettext` contexts, translator comments; §9.2). English is
    source; Czech entries added to `locale/cs/LC_MESSAGES/nvda.po` in the same task.
 7. One commit per task (or small coherent group), message prefixed with the task ID.
+8. Reading text is ephemeral untrusted data: refuse password/protected sources before extraction;
+   main-thread `textInfos` only, bounded extraction, no clipboard/files/network/content logs, no
+   auto-resume, and no active session data in config.
+9. Reading gestures use only statically defined, remappable NVDA+Control+Shift defaults; no global
+   plain keys or Alt defaults, and no deliberate shadowing of NVDA Say All/OCR/review/magnifier commands.
 
 ## 1. Working environment and conventions
 
@@ -45,18 +51,20 @@ Sizes are relative effort, not calendar estimates.
 ## 2. Dependency overview
 
 ```text
-M0 spike ──gate──► M1 magnifier core ──► M2 hardening ──► M3 highlighter ──► M4 coordinator+UI ──► M5 release
-   │                    │                                     │                    │
-   │                    └── coordinator skeleton ─────────────┴── extended ───────┘ completed
-   │
-   └── decisions feed M1/M3: rules storage (nested vs rulesJson), D7 rendering fallback,
-       width/margin DPI semantics, delegation mechanism (call vs unbind)
+v1: M0 spike ──gate──► M1 magnifier ──► M2 hardening ──► M3 highlighter ──► M4 coordinator+UI ──► M5 release
+                                                                                                  │
+                                                                                     freeze v1 baseline
+                                                                                                  │
+post-v1:                                             M6 reading spike ──gate──► M7 core + A ──► M8 C ──► M9 B ──► M10 release
 
-Cross-cutting (every milestone): localization (§9.2), security (§17), unit tests, UPSTREAM.md upkeep.
+Cross-cutting (every milestone): localization (DESIGN §9.2), security/privacy (§17), unit tests,
+UPSTREAM.md upkeep. Reading M7–M10 also regression-test the v1 magnifier/highlighter/coordinator.
 ```
 
 M2 may overlap M3 start for independent tasks, but the M2 security audit and soak must complete
-before M5. M4 depends on both M1 and M3 being feature-complete.
+before M5. M4 depends on both M1 and M3 being feature-complete. M6 starts on a frozen v1 baseline;
+M8 and M9 reuse the M7 session/source/speech/renderer infrastructure rather than creating parallel
+reading implementations.
 
 ## 3. M0 — Compatibility spike (throwaway)
 
@@ -194,7 +202,84 @@ pass; bundle submitted to add-on store.
 | M5-T6 | Manifest finalization: `minimumNVDAVersion`, `lastTestedNVDAVersion = 2026.3.1`, version 1.0.0, url; UPSTREAM.md release update | S | §9, §16.6 |
 | M5-T7 | Add-on store submission + review follow-up; tag release commit | M | store is the sanctioned distribution path (§16.4) |
 
-## 9. Decision-point register
+## 9. M6 — Reading compatibility spike (throwaway)
+
+> **Post-v1; no user-facing reading feature ships from this milestone.** Detailed contracts:
+> `ASSISTIVE_READING_MODES_DESIGN.md`. Entry: the v1 baseline is frozen and the user approves installing
+> the spike/restarting NVDA. Exit: every probe is recorded in `docs/M6_READING_REPORT.md`; failed
+> assumptions change the reading design before M7.
+
+| ID | Task | Size | Verifies / produces |
+|---|---|---|---|
+| M6-T1 | Public API/import probe: `api`, `textInfos`, `speech`, `speech.commands`, `speech.extensions`, `synthDriverHandler`, `post_configProfileSwitch(prevConf)` + pre/post-reset, public plugin source-invalidation events, wx text controls, native rendering additions; route accepted imports through `nvdaCompat.py`; update UPSTREAM.md | S | Exact signatures, notification/thread/handler-order contracts, in-memory profile identity, fallback table; zero private imports or invented pre-profile hook |
+| M6-T2 | Text-source probe: validated selection/caret/review start; protected-source refusal; bounded live endpoints/bookmarks; `moveToCodepointOffset` vs `UNIT_CHARACTER`; multi-rects; source events/generations; virtual vs `updateCaret()`; retained-endpoint continuation | L | App matrix incl. Word bullets, UIA, surrogate pairs/combining text and mapping-failure rollback; source-adapter capabilities/snapshot limit; no exception text/tracebacks or protected content in logs |
+| M6-T3 | Speech probe on eSpeak, OneCore and SAPI 5 using `speech.speak` + `CallbackCommand` only: main-thread callback contract, end-callback/`synthDoneSpeaking` completion and session association, Talk/off/beeps/onDemand/silence, pre-existing/global pause and refusal-dialog restoration, mid-session mode/`synthChanged`, per-chunk rate, `speechCanceled`, native Shift/Control, external `pre_speech` handoff | L | Per-synth support/manual fallback; no false playing or direct Index/SSML path; global mode/pause/keys preserved incl. error feedback; external sequence never paused/cancelled; no completion callbacks means no automatic A |
+| M6-T4 | Renderer probe: lazy shared thread; immutable queued snapshots; render-thread-only HDC/windowProc/paint; no add-on `gdiPlusTerminate`; built-in swap ordering; object/reading conditional leases; independent GDI+ consumer termination; native Unicode text measurement/visible-run rendering | L | GDI+ fault/recovery evidence and non-`winGDI` go/no-go; no TextInfo in painting or synchronous cross-thread redraw; Czech/RTL/long-word measurements; profile/reset/manual-re-enable and provider-termination matrices |
+| M6-T5 | wx reader probe: accessible read-only text, automatic non-selection styling/geometry/auto-scroll, static Manual navigation/status, disabled playback controls, focus return, Czech text and magnifier interaction | M | B control choice plus automatic-vs-manual behavior with speechEnabled=false and Talk/off/beeps/onDemand/silence; keyboard/NVDA accessibility evidence |
+| M6-T6 | Gesture runtime probe for `NVDA+control+shift+r/t/d/space/x` (already stock-audited free in NVDA 2026.1–2026.3.2): reconfirm pinned core/add-on bindings; Input Help/remap; desktop/laptop NVDA keys; menus, representative apps, and installed third-party add-ons | M | Final runtime gesture table; no Alt/plain-key fallback; user-specific third-party conflicts resolved by remapping |
+| M6-T7 | Measurement and gate: huge/invalid ranges, post-return size validation, cooperative deadlines between small calls, extraction/CPU/memory budgets, 10-minute soak, static/core-IO privacy attribution; write `M6_READING_REPORT.md` | M | M7 entry gate; finalized limits and residual main-thread provider-blocking risk; a hung/pathological provider is release-blocking, not hidden by a hard-timeout claim |
+
+## 10. M7 — Shared reading core + A (Read from Here)
+
+**Entry:** M6 report accepted; v1 regression tests still green. **Exit:** A works end-to-end with public
+APIs, safe lifecycle, direct gestures, English/Czech UI, and the shared session/source/speech/renderer
+foundation needed by C/B. C/B gestures are not bound until their presenters exist.
+
+| ID | Task | Files | Size | Design ref / verification |
+|---|---|---|---|---|
+| M7-T1 | Reading config/schema and session state machine (`stopped/starting/playing/paused/switching/suspended` plus B `automatic/manual` and speech-availability substates); no active/content state persistence | `reading/settings.py`, `controller.py`, `model.py`, `shared.py` | L | R2/R4/R10; fuzz tests, exhaustive transition/idempotence/stale-session and speech-mode transition tests |
+| M7-T2 | Incremental source with retained bounded endpoints/bookmarks and segment-local `moveToCodepointOffset`; validated review fallback, protected-source refusal, source events/generations + own-caret guard, virtual/follow fallback, mapping-failure rollback | `reading/source.py`, `model.py`, `nvdaCompat.py`, `__init__.py` | L | §2/§5/§6.1; fake-TextInfo tests incl. Word bullets/UIA/surrogates; no generic Python→UNIT_CHARACTER mapping, stale review fallback, exception-content logs, or follow/pause loop |
+| M7-T3 | Speech engine: one chunk, synth ownership/generation, `CallbackCommand` main-thread boundaries + deferred controller work, Talk/off/beeps/onDemand/silence and pre-pause policy, mode/`synthChanged` rechecks, native Shift/Control, external handoff, end-callback/`synthDoneSpeaking` completion association, Manual fallback | `reading/speech.py`, `controller.py`, `nvdaCompat.py` | L | §6.2; full mode/synth matrix; no direct Index/SSML, global mode/pause/key mutation, content traceback, false playing, or external-speech cancellation during cleanup |
+| M7-T4 | Shared render service: persistent lazy render thread, immutable snapshot queue, render-thread-only painting, no add-on GDI+ termination; reason leases, per-profile-stack memory snapshots, ordered post-profile(prevConf), pre/post-reset, manual re-enable, versioned per-feature crash metadata, strict swap/fault recovery | `renderService.py`, `highlightWindow.py`, provider, `coordinator.py`, `nvdaCompat.py` | L | §4.1; independent-provider termination, conditional leases, provider stop both orders, profile/synth ordering, reset/manual/save/startup/reload/failure tests; M3 stays green |
+| M7-T5 | A presenter: live rectangles/source anchors, overlay, no-focus behavior; explicit MagnifierController reading lease/source-rect path overriding all automatic sources incl. relative mouse; latched manual pan/overview; primary-display fallback | `reading/inPlace.py`, `readingOverlay.py`, `magnifier/focusManager.py`, `magnifier/base.py` | L | §7.1; visual/scroll/multi-rect/DPI, magnifier toggle during reading, relative mode, secondary-monitor and manual-pan latch tests |
+| M7-T6 | GlobalPlugin/common commands: A activation/stop, pause/resume/stop, previous/next, rate, explicit follow and return-to-source; source events; tri-state 250 ms fail-closed curtain watcher; secure-exit ordering; idempotent full `shutdownForRemoval()`/installTasks with config-only fallback | `__init__.py`, `coordinator.py`, `controller.py`, `nvdaCompat.py`, `installTasks.py` | L | §3/§5/§7/§9; every common command/return path, curtain error, stale target, full controller teardown before built-in restart, fallback deferred to NVDA restart |
+| M7-T7 | Reading settings category (common + A controls), accessible static speech-unavailable error dialog with pause restoration, localized diagnostics/help and English/Czech manifest descriptions | `readingSettingsPanel.py`, `settingsPanels.py`, `manifest.ini`, locale + `locale/cs/manifest.ini`, `doc/en`, `doc/cs` | M | §8/§9; keyboard dialog/panel walkthrough, no document text, cs/en fallback and add-on-manager metadata |
+| M7-T8 | A verification: unit/M1/M3 regressions, speech-mode/synth/app matrices, mapping/Unicode cases, profiles/reset/manual re-enable, 30-minute soak, real disable/uninstall, log/core-IO attribution | `tests/`, `tools/reading/`, `tools/logaudit/`, `docs/M7_READING_REPORT.md` | L | §10 A gate; zero add-on-origin/config content markers, safe GDI+ faults, no orphan timers/windows or cross-profile restores |
+
+## 11. M8 — C (Ticker)
+
+**Entry:** M7 gate passed. **Exit:** C starts/switches/stops from the shared position, scrolls without
+speech or focus theft, and preserves rendering/magnifier safety.
+
+| ID | Task | Files | Size | Design ref / verification |
+|---|---|---|---|---|
+| M8-T1 | Bounded snapshot with retained segment endpoints and range mappings shared with B; selection limits, source generations, non-mutating Continue after snapshot from retained endpoint, mapping-failure rollback | `reading/source.py`, `model.py`, `controller.py` | M | §2.2/§6.1; Word/UIA/Unicode mapping/fuzz/large-document tests; continuation never relies on unchanged app caret |
+| M8-T2 | Single-line ticker with native word-width measurement/cache, bounded look-ahead and visible-run-only rendering, font/DPI invalidation, fixed work-area layout, click-through/no-activate presentation | `reading/ticker.py`, `readingOverlay.py`, `renderService.py` | L | §7.2; Czech/Unicode/surrogates/RTL/long-word/empty ranges, contrast/DPI/multi-monitor; never lay out/paint the full snapshot |
+| M8-T3 | Monotonic elapsed-time visual clock: per-word `60000/WPM` duration + measured-width interpolation, pause origin, previous/next reset, current-word anchor publication, end/Continue; no speech ownership | `reading/ticker.py`, `controller.py` | M | §5/§7.2; fake-clock/word-width tests, no tick-count velocity, duplicate timers, speech estimation, or external-speech interruption |
+| M8-T4 | A↔C transactional switching and Ticker gesture using mapped live ranges; primary-display fixed-strip lease with latched manual-pan/overview and secondary-display limitation | `controller.py`, `__init__.py`, `magnifier/` | M | §2.3/§3/§7.2; both directions, mapping/presenter-failure rollback, magnifier toggle/relative/pan/zoom/display tests |
+| M8-T5 | Ticker settings, C return-to-source/Continue commands, localized announcements/help/Input Gestures and English/Czech manifest descriptions | `readingSettingsPanel.py`, `manifest.ini`, locale + `locale/cs/manifest.ini`, docs | M | §8; English/Czech keyboard walkthrough and add-on-manager metadata |
+| M8-T6 | C verification: 30-minute visual soak, CPU/memory baseline, secure desktop/curtain, source/app close, nested render leases, privacy audit, M7 regression | tests/tools/report | L | §10 C gate; no text spoofing controls, content leak, orphan strip, or A regression |
+
+## 12. M9 — B (Document Reader)
+
+**Entry:** M8 gate passed and the M6 wx choice remains valid. **Exit:** B provides an accessible
+reflowed window with optional synchronized speech and safe focus/source return; all three views share
+one session.
+
+| ID | Task | Files | Size | Design ref / verification |
+|---|---|---|---|---|
+| M9-T1 | Structured snapshot loading from whitelisted `getTextWithFields` data; paragraph/heading/list/table degradation; no active links/embedded content | `reading/source.py`, `model.py` | L | §6.1; structure/malformed-field/large-document unit and app tests |
+| M9-T2 | Ordinary accessible wx reader with reflow/font/colours; automatic non-selection styling/auto-scroll plus static Manual mode with visible status, explicit caret/paragraph navigation and disabled playback/rate/highlight/scroll | `reading/readerWindow.py` | L | §7.3; both modes, NVDA keyboard exploration, Czech/Unicode/DPI; no pretend progression or estimated timing |
+| M9-T3 | Labelled transport controls and optional speech through M7; startup focus announcements, Talk/off/beeps/onDemand/silence and pre-pause fallback to Manual, mid-session mode/`synthChanged`, explicit Play revalidation, external-speech pause and completion/chunk fallback | `readerWindow.py`, `reading/speech.py`, `controller.py` | L | §6.2/§7.3; no self-pause on open, false playing, automatic resume, selection-echo, or global speech changes |
+| M9-T4 | B activation plus A↔B and C↔B switches in both automatic and Manual modes, reader focus/close/restore-source, shared M7/M8 return-to-position setting, mapping/speech-unavailable failure rollback | `controller.py`, `__init__.py`, `readerWindow.py`, `source.py` | L | §2/§3; every switch direction in both B modes, Manual B→A refusal, source close/foreground change, no unexpected caret mutation |
+| M9-T5 | Reader settings and accessible controls, localized title/buttons/announcements/help and English/Czech manifest descriptions | `readingSettingsPanel.py`, `manifest.ini`, locale + `locale/cs/manifest.ini`, docs | M | §8; full keyboard-only English/Czech walkthrough and add-on-manager metadata |
+| M9-T6 | B verification: text-structure apps, magnifier on/off/zoom, object highlighter on/off, 30-minute speech/window soak, memory release, privacy audit, M7/M8 regressions | tests/tools/report | L | §10 B gate; no orphan reader, stale callback, content leak, or earlier-mode regression |
+
+## 13. M10 — Combined reading hardening and feature release
+
+**Entry:** M7–M9 complete. **Exit:** the combined reading acceptance criteria and all v1 regressions
+pass; the feature release is packaged with current NVDA compatibility metadata.
+
+| ID | Task | Size | Notes |
+|---|---|---|---|
+| M10-T1 | Full combined matrix: all six switches with B automatic **and** Manual, Talk/off/beeps/onDemand/silence/pre-pause/mid-session synth changes, selection/end/Continue, mapping/Unicode, apps, DPI/monitors, portable, profiles/reset/manual re-enable, curtain/UAC, English/Czech | L | Reading design §10 plus entire DESIGN §13; include real disable/uninstall and independent GDI+ fault |
+| M10-T2 | Security/privacy audit: forbidden constructs, protected-source refusal, source/speech exception-text and traceback suppression, config/font validation, UI spoofing, resource caps, residual provider-blocking review; live A/C/B markers with add-on-vs-core-IO attribution | M | Record `SECURITY_AUDIT.md` audit #4; extend logaudit; zero add-on-origin/config markers, document NVDA core IO speech logging |
+| M10-T3 | Performance/reliability: 30-minute soak per mode + repeated switching; CPU/memory/window/timer/callback counts against the v1 baseline; fault injection and no-retry-loop verification | L | Release gate; fix regressions before optimizing further |
+| M10-T4 | Final en/cs catalogs and help: all commands, unassigned optional gestures, source-caret/focus semantics, snapshot/synth/app limitations, restore/uninstall/privacy | M | `msgfmt --check`, hardcoded-string and English-fallback audits |
+| M10-T5 | Packaging/maintenance: update UPSTREAM.md, revalidate `minimumNVDAVersion`, set the feature-release version, rebuild/inspect bundle, install and real disable/uninstall tests, bump `lastTestedNVDAVersion` only after testing | M | No spike/test/content artifacts; manifest version and both compatibility bounds match evidence |
+| M10-T6 | Release review, tag/push only with explicit user approval, add-on-store submission and findings follow-up | M | Store submission remains gated on metadata, manual evidence, and user approval |
+
+## 14. Decision-point register
 
 | Decision | Due | Owner | Status / outcome |
 |---|---|---|---|
@@ -205,28 +290,43 @@ pass; bundle submitted to add-on store.
 | CPU budget confirmation (<2–3% target) | M2-T4 | **user** | open |
 | Magnifier enable checkbox: immediate vs OK/Apply | M4-T2 | **user** | open |
 | Vision `enabled` spec-safe reads | M0-T3 | spike evidence | **mandatory guardrail** (§7.5) |
+| Reading architecture: one session, A→C→B, independent v1 features | M7 entry | reading design R1–R5 | **resolved** (`ASSISTIVE_READING_MODES_DESIGN.md`) |
+| Reading default gestures: NVDA+Control+Shift+R/T/D/Space/X | M6-T6 | compatibility evidence | **stock-verified free** in NVDA 2026.1–2026.3.2 and current add-on; M6 rechecks the pinned release and actual third-party/user remaps |
+| Reading renderer: shared service, no add-on GDI+ termination, reason-based built-in leases | M6-T4 | compatibility evidence | **preferred design**; independent-provider fault must recover safely or select non-`winGDI` renderer |
+| Speech availability and word sync per synth | M6-T3 | compatibility evidence | open; Talk + output-capable synth only for automatic A/B, Manual B fallback, whole-chunk highlighting only with completion notification; no estimated timing/direct Index/SSML |
+| C/B materialized snapshot cap (proposed 250,000 chars) | M6-T2/T7 | measurement | open; post-return bounds and non-mutating Continue after snapshot using retained endpoint; no hard hang guarantee |
 
-## 10. Cross-cutting workstreams
+## 15. Cross-cutting workstreams
 
 - **Localization (§9.2):** every feature task ships English source + Czech entries; per-milestone
   localization pass; M5 completes catalog + language matrix. Config keys, enum names, log messages
   stay English.
-- **Security (§17):** forbidden-construct self-check on every commit (cheap grep); formal audits at
-  M2-T5 and M5-T3 and per NVDA release (§16.6); security rows in every manual matrix run.
+- **Security/privacy (§17):** forbidden-construct self-check on every commit (cheap grep); formal audits
+  at M2-T5, M5-T3, M10-T2, and per NVDA release (§16.6); security rows in every manual matrix run.
+  Reading milestones also fail on document/speech/application markers in add-on logs or config.
 - **Testing:** unit tests grow with each pure-logic module (config validation, matching, style
-  resolution, coordinator, routing, transform math); manual subset per milestone, full matrix at M5.
+  resolution, coordinator, routing, transform math, reading state/source mapping/leases); manual subset
+  per milestone, full v1 matrix at M5 and combined v1+reading matrix at M10.
 - **Maintenance (§16.6):** after each NVDA release — re-run import/behavior checks, matrix subset,
   security audit, bump `lastTestedNVDAVersion`; record in UPSTREAM.md.
-- **Provenance:** UPSTREAM.md import table updated whenever `nvdaCompat.py` changes; derived-files
-  table must stay empty (Option A).
+- **Provenance:** UPSTREAM.md import table updated whenever `nvdaCompat.py` changes (including reading
+  APIs at M6/M7); derived-files table must stay empty (Option A).
+- **Reading session privacy:** no document text, speech sequence, application title, source bookmark, or
+  active reading position in logs/config; run the extended log audit at M7, M8, M9, and M10, not only at
+  the final release.
 
-## 11. Explicitly not planned (v1 scope guard)
+## 16. Explicitly not planned (scope guard)
 
-Fixed/docked/lens views (D2); caret/mouse/foreground highlight contexts and `post_objectUpdate`
+**v1:** fixed/docked/lens views (D2); caret/mouse/foreground highlight contexts and `post_objectUpdate`
 refresh (§6.8, v1.1); background fills; multi-monitor magnification; any network/auto-update code;
 NVDA/Tools menu items (§9.1); private-API imports of any kind.
 
-## 12. Risks that would trigger re-planning
+**Reading M6–M10:** OCR/screen capture, audio export, app-specific Word/PDF/browser-DOM models,
+read-from-pointer or mouse hooks, reading zones, RSVP/ORP, colour-gradient guidance, generated
+accessibility frames, media read-along/speech-mark pipelines, eye tracking, cross-device sync, automatic
+reading resume, and persistence/logging of document content or source bookmarks.
+
+## 17. Risks that would trigger re-planning
 
 | Trigger | Response |
 |---|---|
@@ -235,9 +335,16 @@ NVDA/Tools menu items (§9.1); private-API imports of any kind.
 | CPU budget exceeded at M2-T4 | profile paint/tracking; dirty-rect and interval tuning before adding features |
 | GDI+ refactor lands mid-development | re-pin `nvdaCompat.py` against new release; no design change expected (isolation pays off) |
 | Store review findings | address and re-submit; no self-update channel ever added (§17) |
+| M6 text/speech/renderer/gesture probe fails | update `ASSISTIVE_READING_MODES_DESIGN.md`, re-run the spike; M7 stays blocked; never fall back to private speech/magnifier APIs or independent GDI+ tokens |
+| Public speech callbacks are unreliable on a supported synth | use whole-chunk highlighting only with proven completion callbacks; otherwise disable automatic A and keep B Manual; do not add estimated timing, direct Index/SSML, or private Say All imports |
+| Reading extraction or rendering exceeds CPU/memory bounds | reduce chunk/snapshot/timer/visible-run limits, release cached ranges, and re-run the gate before adding the next view |
+| A provider blocks the NVDA main thread or returns pathological data before validation | record the residual public-provider risk as an M6 release blocker; cooperative deadlines cannot preempt a hung call, so no automatic-A claim for that provider |
+| An unrelated GDI+ consumer terminates the shared token during reading | run the capped failure/recovery path and prove safe restoration; otherwise switch A/C to a non-`winGDI` renderer before M7 |
+| Reading regresses v1 restore/suppression/gestures | stop the reading milestone, fix the shared coordinator regression, and re-run M1/M3/M5 evidence before continuing |
 
-## 13. Immediate next action
+## 18. Immediate next action
 
-**M0-T1 requires user confirmation** (installs a throwaway spike into the live NVDA 2026.3.1 and
-restarts NVDA). On confirmation: build the spike, run M0-T1…T9, fill `M0_REPORT.md`, update design
-if needed, commit — then M1 starts.
+Complete the open v1 M5 manual matrix and release metadata first (`M5_REPORT.md`). Do not start reading
+work on an unstable release candidate. Once the v1 baseline is frozen, **M6-T1…T7** are the next reading
+steps; installing their spike and restarting NVDA still requires explicit user confirmation. M7 (shared
+core + A) starts only after the M6 report and design updates are accepted.
