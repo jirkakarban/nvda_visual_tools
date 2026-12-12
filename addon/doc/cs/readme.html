@@ -6,7 +6,7 @@
 </head>
 <body>
 <h1>NVDA Visual Tools</h1>
-<p>Doplněk pro NVDA se zvětšovací lupou na celou obrazovku a zvýrazňováním obrysů objektů podle
+<p>Doplněk pro NVDA s lupou na celou obrazovku a zvýrazňováním obrysů objektů podle
 jejich typu. Je postavený na veřejných rozhraních Windows a NVDA.</p>
 
 <h2>Požadavky</h2>
@@ -32,37 +32,37 @@ fungují dál. Všechny příkazy lze změnit v nabídce NVDA → Předvolby →
 <h2>Nastavení</h2>
 <ul>
 <li><strong>Nabídka NVDA → Předvolby → Nastavení → Vizuální nástroje</strong>: zapnutí lupy,
-úroveň a krok přiblížení, barevný filtr, krok posunu, sledované zdroje (myš, systémové ohnisko a
-kurzor, kurzor prohlížení, objekt navigátoru), upřednostnění kurzoru, režim střed/relativní,
+míra přiblížení a krok přiblížení, barevný filtr, krok posunu, sledované zdroje (myš, systémový fokus a
+kurzor, čtecí kurzor, prohlížený objekt), upřednostnění kurzoru, režim na střed/relativní,
 interval aktualizace, ohlašování chyb, diagnostika a tlačítko „Obnovit vestavěnou lupu a
-zvýrazňování“.</li>
-<li><strong>Nabídka NVDA → Předvolby → Nastavení → Vidění → Zvýraznění Vizuálních nástrojů</strong>:
+zvýraznění na obrazovce“.</li>
+<li><strong>Nabídka NVDA → Předvolby → Nastavení → Vizuální → Zvýraznění vizuálních nástrojů</strong>:
 zapnutí zvýrazňování obrysů, výchozí barva/šířka/styl/okraj (u pole barvy je vzorek a tlačítko
-„Vybrat…“, které otevře standardní výběr barvy Windows), volbu „Potlačit obrys kurzoru v
-upravitelných polích“ a pravidla.</li>
+„Vybrat…“, které otevře standardní výběr barvy Windows), volbu „Skrýt další obrys kurzoru v
+editačních polích“ a pravidla.</li>
 </ul>
 <p>Zapnutím kterékoli funkce doplňku se pro aktuální relaci potlačí odpovídající vestavěná funkce
 NVDA. Vestavěné nastavení se nikdy neukládá jako vypnuté; obnoví se při vypnutí funkce doplňku nebo
 při odebrání doplňku.</p>
 
 <h2>Pravidla obrysů</h2>
-<p>Pravidlo odpovídá cíli zvýraznění (systémové ohnisko, objekt navigátoru, kurzor prohlížení, režim
-procházení, matematika), roli (například Tlačítko, Odkaz, Upravitelný text), názvu aplikace, třídě
+<p>Pravidlo odpovídá cíli zvýraznění (systémový fokus, prohlížený objekt, čtecí kurzor, režim
+prohlížení, matematika), roli (například Tlačítko, Odkaz, Upravitelný text), názvu aplikace, třídě
 okna nebo jejich kombinaci. Prázdná pole jsou zástupná. Chcete-li dát jednomu cíli vlastní styl,
-přidejte pravidlo jen s vyplněným cílem (například cíl Objekt navigátoru a zelenou barvu); chcete-li
+přidejte pravidlo jen s vyplněným cílem (například cíl Prohlížený objekt a zelenou barvu); chcete-li
 stylovat roli jen v jednom cíli, vyplňte obojí. Pravidla se řadí podle priority (nižší první);
 vyhraje první shoda, jinak se použije výchozí obrys. Když se dva cíle přesně překrývají, kreslí se
-jen jeden obrys, v pořadí ohnisko, navigátor, režim procházení, prohlížení.</p>
+jen jeden obrys, v pořadí fokus, prohlížený objekt, režim prohlížení, čtecí kurzor.</p>
 <p>Barvy se zapisují ve formátu <code>#RRGGBB</code>. U každého pole barvy je vzorek aktuální barvy
 a tlačítko „Vybrat…“ otevře standardní výběr barvy Windows. Šířka a okraj jsou v pixelech a škálují
 se podle DPI. Verze 1 kreslí pouze obrysy, bez výplně pozadí.</p>
-<p>Volitelné nastavení „Potlačit obrys kurzoru v upravitelných polích“ skryje malý obrys kurzoru pro
-procházení nebo prohlížení, pokud leží uvnitř zaměřeného upravitelného pole; obrys ohniska pole
-zůstane viditelný.</p>
+<p>Volitelné nastavení „Skrýt další obrys kurzoru v editačních polích“ skryje malý obrys kurzoru v
+režimu prohlížení nebo čtecího kurzoru, pokud leží uvnitř zaměřeného editačního pole; obrys fokusu
+pole zůstane viditelný.</p>
 
 <h2>Omezení</h2>
 <ul>
-<li>V této verzi je dostupné pouze zobrazení na celou obrazovku; pevné, dokované a lupy s čočkou
+<li>V této verzi je dostupné pouze zobrazení na celou obrazovku; pevné, ukotvené a zobrazení s čočkou
 nejsou implementované.</li>
 <li>Lupa v této verzi sleduje primární obrazovku.</li>
 <li>Přenosné kopie NVDA bez UIAccess nemohou přemapovat vstup myši pro lupu; kliknutí mohou být
@@ -70,9 +70,9 @@ nepřesná.</li>
 <li>Vyhlazování hran a písma není k dispozici (zvýrazňování kreslí pouze ostré obrysy).</li>
 <li>Obrysy se znovu kontrolují přibližně desetkrát za sekundu, takže sledují posouvání kolečkem myši
 a jiný pohyb s prodlevou kolem 0,1 s. Velmi rychlý nebo animovaný pohyb může krátce zaostávat.</li>
-<li>Obrysy matematiky sledují kurzor procházení; pohyb uvnitř matematického výrazu je aktualizuje
+<li>Obrysy matematiky sledují kurzor v režimu prohlížení; pohyb uvnitř matematického výrazu je aktualizuje
 okamžitě.</li>
-<li>Windows Lupa se zjišťuje pouze orientačně; pokud již běží, doplněk odmítne spuštění, aby
+<li>Lupa Windows se zjišťuje pouze orientačně; pokud již běží, doplněk odmítne spuštění, aby
 nevznikl konflikt.</li>
 </ul>
 
@@ -86,9 +86,9 @@ skryjí nebo zničí. Lupa se pozastaví na zabezpečené ploše a při aktivní
 </ul>
 
 <h2>Odinstalace</h2>
-<p>Odebrání doplňku obnoví nastavení vestavěné lupy a zvýrazňování NVDA ze snímku pořízeného při
+<p>Odebrání doplňku obnoví nastavení vestavěné lupy a zvýraznění na obrazovce NVDA ze snímku pořízeného při
 převzetí. Pokud se něco zdá být špatně, použijte před odebráním doplňku tlačítko „Obnovit
-vestavěnou lupu a zvýrazňování“ v nastavení Vizuálních nástrojů. Tímto krokem se také vypnou funkce doplňku.</p>
+vestavěnou lupu a zvýraznění na obrazovce“ v nastavení Vizuálních nástrojů. Tímto krokem se také vypnou funkce doplňku.</p>
 
 <h2>Lokalizace</h2>
 <p>Doplněk je dostupný v angličtině a češtině. Řídí se jazykem rozhraní NVDA; změna jazyka vyžaduje

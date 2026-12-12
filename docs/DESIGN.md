@@ -830,7 +830,7 @@ panels** and **gestures**. All features are reachable from the NVDA menu (`NVDA+
 |---|---|---|
 | Visual Tools settings panel — Magnifier section | NVDA menu → Preferences → Settings → **Visual Tools** (one dedicated category, `gui.SettingsPanel` registered by the GlobalPlugin) | Enable checkbox (user intent, §8.1); zoom level + step; tracking targets (focus/caret/review/navigator/mouse); `preferCaret`; center/relative tracking; color filter; pan step; advanced group (update interval, conflict check, failure announcements); **"Restore built-in magnifier and highlight"** button (§7.8); read-only diagnostics (active state, last error, conflict result) |
 | Visual Tools settings panel — Reading section (post-v1) | Same **Visual Tools** category (no second top-level category) | Common A/C/B preferences, speech/rate policy, in-place outline, ticker, and reader appearance; read-only privacy-safe diagnostics; config under `[nvdaVisualTools][reading]`; never persists an active session |
-| Highlighter settings panel | NVDA menu → Preferences → Settings → **Vision** → "Visual Tools Highlight" (location required by the vision framework) | Enable checkbox applied immediately via `providerControl` (§6.6); default color/width/style/margin; suppress caret outline in editable fields; per-context overrides (§6.3); rule editor: add/remove/reorder rules matching role/app/window class (§6.2); color-key collision warning (§6.5) |
+| Highlighter settings panel | NVDA menu → Preferences → Settings → **Vision** → "Visual Tools Highlight" (location required by the vision framework) | Enable checkbox applied immediately via `providerControl` (§6.6); default color/width/style/margin; hide extra caret outline in editable fields; per-context overrides (§6.3); rule editor: add/remove/reorder rules matching role/app/window class (§6.2); color-key collision warning (§6.5) |
 | Quick commands | Gestures (§7.7); listed and remappable under NVDA menu → Preferences → **Input Gestures** | Toggle magnifier, zoom in/out, filter cycle, pan, overview; post-v1 reading mode/pause/stop commands. Every script defines a `category` (e.g. "Visual Tools") and a translatable `__doc__` so it is discoverable and grouped in the Input Gestures dialog |
 | Help | Add-on help (`doc/<lang>/readme.html`, English/Czech) via NVDA menu → Help | Commands, settings locations, limitations, uninstall/restore note |
 
@@ -1051,7 +1051,8 @@ config remains under `[nvdaVisualTools][reading]`, so panel layout can change wi
 
 Follow-up v1 accessibility fixes: panel labels are associated via `guiHelper.addLabeledControl` (label
 created before control, static-box parent); the highlighter tracks browse mode only inside an active tree
-interceptor and clears caret/mouse-following review outlines.
+interceptor and clears caret/mouse-following review outlines. Czech terminology now follows NVDA's
+official terms (`fokus`, `čtecí kurzor`, `režim prohlížení`, `prohlížený objekt`, `Vizuální`).
 
 ### v0.13 → v0.15 (post-v1 reading design and feasibility review)
 

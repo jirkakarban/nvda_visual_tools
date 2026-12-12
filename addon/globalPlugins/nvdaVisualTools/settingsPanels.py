@@ -343,11 +343,11 @@ class HighlighterSettingsPanel(SettingsPanel):
 		behaviorBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Behavior"))
 		behaviorBoxControl = behaviorBox.GetStaticBox()
 		behaviorHelper = guiHelper.BoxSizerHelper(behaviorBoxControl, sizer=behaviorBox)
-		# Translators: Suppresses the small browse/review caret outline inside editable fields.
+		# Translators: Hides the extra browse/review caret outline inside editable fields.
 		self.suppressCaretCheck = behaviorHelper.addItem(
 			wx.CheckBox(
 				behaviorBoxControl,
-				label=_("Suppress caret outline in editable fields"),
+				label=_("Hide extra caret outline in editable fields"),
 			),
 		)
 		self.suppressCaretCheck.SetValue(

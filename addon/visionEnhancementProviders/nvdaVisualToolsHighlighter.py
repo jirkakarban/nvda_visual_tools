@@ -146,19 +146,30 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		for error in errors:
 			log.warning("Visual Tools: ignoring invalid outline rule: %s", error)
 
+	def _isEditableObject(self, obj):
+		try:
+			role = obj.role
+		except Exception:
+			return False
+		if role in (
+			controlTypes.Role.EDITABLETEXT,
+			controlTypes.Role.SPINBUTTON,
+			controlTypes.Role.COMBOBOX,
+		):
+			return True
+		try:
+			return controlTypes.State.EDITABLE in obj.states
+		except Exception:
+			return False
+
 	def _editableFocusRect(self):
 		if not self._suppressCaretOutlineInEditableFields:
 			return None
 		try:
 			obj = api.getFocusObject()
-			role = obj.role
 		except Exception:
 			return None
-		if role not in (
-			controlTypes.Role.EDITABLETEXT,
-			controlTypes.Role.SPINBUTTON,
-			controlTypes.Role.COMBOBOX,
-		):
+		if not self._isEditableObject(obj):
 			return None
 		try:
 			return nvdaCompat.visionUtil.getContextRect(Context.FOCUS, obj=obj)
@@ -246,9 +257,9 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		changed = False
 		for context, item in list(self._items.items()):
 			rect, style, kind = item
-			if context == Context.REVIEW:
-				# Review is event-driven. Polling would make it follow the caret into
-				# ordinary edit fields and draw a character-sized square.
+			if context == Context.REVIEW and self._suppressCaretOutlineInEditableFields:
+				# Review is event-driven while caret suppression is enabled. Polling would
+				# make it follow the caret into ordinary edit fields and draw a small square.
 				continue
 			if kind == "math":
 				newRect = self._shiftMathRect(rect)
@@ -306,21 +317,15 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			self._updateContext(Context.BROWSEMODE)
 		else:
 			self._setItem(Context.BROWSEMODE, None)
-		try:
-			isEditField = obj.role in (
-				controlTypes.Role.EDITABLETEXT,
-				controlTypes.Role.SPINBUTTON,
-			)
-		except Exception:
-			isEditField = False
-		if isEditField and not inBrowseMode:
+		isEditField = self._isEditableObject(obj)
+		if isEditField and not inBrowseMode and self._suppressCaretOutlineInEditableFields:
 			# A focus change is not an explicit review/navigator move. Clear caret-derived
 			# outlines so they do not appear as a small square inside the edit field.
 			self._setItem(Context.REVIEW, None)
 			self._setItem(Context.NAVIGATOR, None)
 
 	def handleReviewMove(self, context=Context.REVIEW):
-		if context == Context.REVIEW:
+		if context == Context.REVIEW or not self._suppressCaretOutlineInEditableFields:
 			self._updateContext(Context.REVIEW)
 			self._updateContext(Context.NAVIGATOR)
 		else:
