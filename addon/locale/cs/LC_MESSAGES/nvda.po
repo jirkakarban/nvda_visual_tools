@@ -238,6 +238,13 @@ msgstr "Styl"
 msgid "Margin (px)"
 msgstr "Okraj (px)"
 
+msgid "Behavior"
+msgstr "Chování"
+
+# Suppresses the small browse/review caret outline inside editable fields.
+msgid "Suppress caret outline in editable fields"
+msgstr "Potlačit obrys kurzoru v upravitelných polích"
+
 msgid "Rules"
 msgstr "Pravidla"
 

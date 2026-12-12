@@ -13,6 +13,7 @@ addonHandler.initTranslation()
 import config  # noqa: E402
 import controlTypes  # noqa: E402
 import gui  # noqa: E402
+from gui import guiHelper  # noqa: E402
 from gui.settingsDialogs import SettingsPanel  # noqa: E402
 from logHandler import log  # noqa: E402
 
@@ -72,10 +73,13 @@ def _showColorDialog(parent, textCtrl):
 		dialog.Destroy()
 
 
-def _addColorRow(parent, sizer, label, textCtrl):
+def _addColorRow(parent, helper, label, value):
 	"""Add a color text field with a live swatch and the standard Windows color picker."""
 	row = wx.BoxSizer(wx.HORIZONTAL)
-	row.Add(wx.StaticText(parent, label=label), flag=wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, border=8)
+	row.Add(wx.StaticText(parent, label=label), flag=wx.ALIGN_CENTER_VERTICAL)
+	row.AddSpacer(guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL)
+	textCtrl = wx.TextCtrl(parent, value=value)
+	row.Add(textCtrl, proportion=1, flag=wx.ALIGN_CENTER_VERTICAL)
 	swatch = wx.Panel(parent, size=(24, 24), style=wx.BORDER_SIMPLE)
 
 	def updateSwatch(event=None):
@@ -89,12 +93,11 @@ def _addColorRow(parent, sizer, label, textCtrl):
 	button = wx.Button(parent, label=_("Choose…"))
 	textCtrl.Bind(wx.EVT_TEXT, updateSwatch)
 	button.Bind(wx.EVT_BUTTON, lambda event: _showColorDialog(parent, textCtrl))
-	row.Add(textCtrl, proportion=1)
 	row.Add(swatch, flag=wx.ALIGN_CENTER_VERTICAL | wx.LEFT, border=6)
 	row.Add(button, flag=wx.LEFT, border=6)
-	sizer.Add(row, flag=wx.EXPAND | wx.ALL, border=3)
+	helper.addItem(row, flag=wx.EXPAND)
 	updateSwatch()
-	return swatch
+	return textCtrl
 
 
 class VisualToolsSettingsPanel(SettingsPanel):
@@ -104,94 +107,116 @@ class VisualToolsSettingsPanel(SettingsPanel):
 	def makeSettings(self, sizer):
 		self._coordinator = shared.getCoordinator()
 		settings = self._coordinator.settings if self._coordinator else None
+		sHelper = guiHelper.BoxSizerHelper(self, sizer=sizer)
 
 		magnifierBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Magnifier"))
-		self.enabledCheck = wx.CheckBox(self, label=_("&Enable Visual Tools magnifier"))
+		magnifierBoxControl = magnifierBox.GetStaticBox()
+		magnifierHelper = guiHelper.BoxSizerHelper(magnifierBoxControl, sizer=magnifierBox)
+		self.enabledCheck = magnifierHelper.addItem(
+			wx.CheckBox(magnifierBoxControl, label=_("&Enable Visual Tools magnifier")),
+		)
 		self.enabledCheck.SetValue(bool(settings and settings.enabled))
 		self.enabledCheck.Bind(wx.EVT_CHECKBOX, self._onEnableChanged)
-		magnifierBox.Add(self.enabledCheck, flag=wx.ALL, border=5)
-
-		self.zoomSpin = wx.SpinCtrl(self, min=100, max=5000, initial=settings.zoomLevel if settings else 200)
-		self._addLabeled(magnifierBox, _("Zoom level (percent)"), self.zoomSpin)
-		self.stepChoice = wx.Choice(self, choices=[str(step) for step in ZOOM_STEPS])
+		self.zoomSpin = magnifierHelper.addLabeledControl(
+			_("Zoom level (percent)"),
+			wx.SpinCtrl,
+			min=100,
+			max=5000,
+			initial=settings.zoomLevel if settings else 200,
+		)
+		self.stepChoice = magnifierHelper.addLabeledControl(
+			_("Zoom step (percent)"),
+			wx.Choice,
+			choices=[str(step) for step in ZOOM_STEPS],
+		)
 		self.stepChoice.SetSelection(
 			ZOOM_STEPS.index(settings.zoomStep) if settings and settings.zoomStep in ZOOM_STEPS else 2,
 		)
-		self._addLabeled(magnifierBox, _("Zoom step (percent)"), self.stepChoice)
-		self.filterChoice = wx.Choice(self, choices=[FILTER_LABELS[key] for key in FILTER_KEYS])
+		self.filterChoice = magnifierHelper.addLabeledControl(
+			_("Color filter"),
+			wx.Choice,
+			choices=[FILTER_LABELS[key] for key in FILTER_KEYS],
+		)
 		self.filterChoice.SetSelection(
 			FILTER_KEYS.index(settings.colorFilter) if settings and settings.colorFilter in FILTER_KEYS else 0,
 		)
-		self._addLabeled(magnifierBox, _("Color filter"), self.filterChoice)
-		self.panSpin = wx.SpinCtrl(self, min=1, max=100, initial=settings.panStepPercent if settings else 10)
-		self._addLabeled(magnifierBox, _("Pan step (percent)"), self.panSpin)
-		sizer.Add(magnifierBox, flag=wx.EXPAND | wx.ALL, border=5)
+		self.panSpin = magnifierHelper.addLabeledControl(
+			_("Pan step (percent)"),
+			wx.SpinCtrl,
+			min=1,
+			max=100,
+			initial=settings.panStepPercent if settings else 10,
+		)
+		sHelper.addItem(magnifierBox, flag=wx.EXPAND)
 
 		trackingBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Tracking"))
-		self.followMouseCheck = wx.CheckBox(self, label=_("Follow mouse"))
+		trackingBoxControl = trackingBox.GetStaticBox()
+		trackingHelper = guiHelper.BoxSizerHelper(trackingBoxControl, sizer=trackingBox)
+		self.followMouseCheck = trackingHelper.addItem(
+			wx.CheckBox(trackingBoxControl, label=_("Follow mouse")),
+		)
+		self.followFocusCheck = trackingHelper.addItem(
+			wx.CheckBox(trackingBoxControl, label=_("Follow system focus and caret")),
+		)
+		self.followReviewCheck = trackingHelper.addItem(
+			wx.CheckBox(trackingBoxControl, label=_("Follow review cursor")),
+		)
+		self.followNavigatorCheck = trackingHelper.addItem(
+			wx.CheckBox(trackingBoxControl, label=_("Follow navigator object")),
+		)
+		self.preferCaretCheck = trackingHelper.addItem(
+			wx.CheckBox(trackingBoxControl, label=_("Prefer the caret over the focus rectangle")),
+		)
 		self.followMouseCheck.SetValue(bool(settings and settings.followMouse))
-		self.followFocusCheck = wx.CheckBox(self, label=_("Follow system focus and caret"))
 		self.followFocusCheck.SetValue(bool(settings and settings.followFocus))
-		self.followReviewCheck = wx.CheckBox(self, label=_("Follow review cursor"))
 		self.followReviewCheck.SetValue(bool(settings and settings.followReview))
-		self.followNavigatorCheck = wx.CheckBox(self, label=_("Follow navigator object"))
 		self.followNavigatorCheck.SetValue(bool(settings and settings.followNavigator))
-		self.preferCaretCheck = wx.CheckBox(self, label=_("Prefer the caret over the focus rectangle"))
 		self.preferCaretCheck.SetValue(bool(settings and settings.preferCaret))
-		for control in (
-			self.followMouseCheck,
-			self.followFocusCheck,
-			self.followReviewCheck,
-			self.followNavigatorCheck,
-			self.preferCaretCheck,
-		):
-			trackingBox.Add(control, flag=wx.ALL, border=3)
-		self.modeRadio = wx.RadioBox(
-			self,
-			label=_("Tracking mode"),
-			choices=[MODE_LABELS[key] for key in MODE_KEYS],
-			majorDimension=1,
+		self.modeRadio = trackingHelper.addItem(
+			wx.RadioBox(
+				trackingBoxControl,
+				label=_("Tracking mode"),
+				choices=[MODE_LABELS[key] for key in MODE_KEYS],
+				majorDimension=1,
+			),
 		)
 		self.modeRadio.SetSelection(
 			MODE_KEYS.index(settings.trackingMode) if settings and settings.trackingMode in MODE_KEYS else 0,
 		)
-		trackingBox.Add(self.modeRadio, flag=wx.ALL, border=5)
-		sizer.Add(trackingBox, flag=wx.EXPAND | wx.ALL, border=5)
+		sHelper.addItem(trackingBox, flag=wx.EXPAND)
 
 		advancedBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Advanced"))
-		self.intervalSpin = wx.SpinCtrl(
-			self,
+		advancedBoxControl = advancedBox.GetStaticBox()
+		advancedHelper = guiHelper.BoxSizerHelper(advancedBoxControl, sizer=advancedBox)
+		self.intervalSpin = advancedHelper.addLabeledControl(
+			_("Update interval (ms)"),
+			wx.SpinCtrl,
 			min=10,
 			max=1000,
 			initial=settings.updateIntervalMs if settings else 30,
 		)
-		self._addLabeled(advancedBox, _("Update interval (ms)"), self.intervalSpin)
-		self.announceCheck = wx.CheckBox(self, label=_("Announce tracking failures"))
+		self.announceCheck = advancedHelper.addItem(
+			wx.CheckBox(advancedBoxControl, label=_("Announce tracking failures")),
+		)
 		self.announceCheck.SetValue(bool(settings and settings.announceTrackingFailure))
-		advancedBox.Add(self.announceCheck, flag=wx.ALL, border=3)
-		sizer.Add(advancedBox, flag=wx.EXPAND | wx.ALL, border=5)
+		sHelper.addItem(advancedBox, flag=wx.EXPAND)
 
-		self.restoreButton = wx.Button(self, label=_("Restore built-in magnifier and highlight"))
+		self.restoreButton = sHelper.addItem(
+			wx.Button(self, label=_("Restore built-in magnifier and highlight")),
+		)
 		self.restoreButton.Bind(wx.EVT_BUTTON, self._onRestore)
-		sizer.Add(self.restoreButton, flag=wx.ALL, border=5)
 
 		# Translators: Points users to the provider panel.
-		pointer = wx.StaticText(
-			self,
-			label=_("Outline highlighting is configured under Settings → Vision → Visual Tools Highlight."),
+		pointer = sHelper.addItem(
+			wx.StaticText(
+				self,
+				label=_("Outline highlighting is configured under Settings → Vision → Visual Tools Highlight."),
+			),
 		)
 		pointer.Wrap(self.GetClientSize().width or 500)
-		sizer.Add(pointer, flag=wx.ALL, border=5)
 
-		self.diagnostics = wx.StaticText(self, label="")
+		self.diagnostics = sHelper.addItem(wx.StaticText(self, label=""))
 		self._refreshDiagnostics()
-		sizer.Add(self.diagnostics, flag=wx.ALL, border=5)
-
-	def _addLabeled(self, sizer, label, control):
-		row = wx.BoxSizer(wx.HORIZONTAL)
-		row.Add(wx.StaticText(self, label=label), flag=wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, border=8)
-		row.Add(control, proportion=1)
-		sizer.Add(row, flag=wx.EXPAND | wx.ALL, border=3)
 
 	def _onEnableChanged(self, event):
 		if not self._coordinator:
@@ -272,40 +297,70 @@ class HighlighterSettingsPanel(SettingsPanel):
 		super().__init__(parent)
 
 	def makeSettings(self, sizer):
-		self.enabledCheck = wx.CheckBox(self, label=_("&Enable outline highlighting"))
+		sHelper = guiHelper.BoxSizerHelper(self, sizer=sizer)
+		self.enabledCheck = sHelper.addItem(
+			wx.CheckBox(self, label=_("&Enable outline highlighting")),
+		)
 		self.enabledCheck.SetValue(self._providerControl.getProviderInstance() is not None)
 		self.enabledCheck.Bind(wx.EVT_CHECKBOX, self._onEnableChanged)
-		sizer.Add(self.enabledCheck, flag=wx.ALL, border=5)
 
 		base = ("vision", "nvdaVisualToolsHighlighter")
 		styleBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Default outline"))
-		self.colorText = wx.TextCtrl(self, value=str(shared.readValue(base + ("defaultColor",), "#FF0000")))
-		_addColorRow(self, styleBox, _("Color (#RRGGBB)"), self.colorText)
-		self.widthSpin = wx.SpinCtrl(
-			self,
+		styleBoxControl = styleBox.GetStaticBox()
+		styleHelper = guiHelper.BoxSizerHelper(styleBoxControl, sizer=styleBox)
+		self.colorText = _addColorRow(
+			styleBoxControl,
+			styleHelper,
+			_("Color (#RRGGBB)"),
+			str(shared.readValue(base + ("defaultColor",), "#FF0000")),
+		)
+		self.widthSpin = styleHelper.addLabeledControl(
+			_("Width (px)"),
+			wx.SpinCtrl,
 			min=1,
 			max=20,
 			initial=shared.toInt(shared.readValue(base + ("defaultWidth",), 3), 3, 1, 20),
 		)
-		self._addLabeled(styleBox, _("Width (px)"), self.widthSpin)
-		self.styleChoice = wx.Choice(self, choices=[STYLE_LABELS[key] for key in STYLE_KEYS])
+		self.styleChoice = styleHelper.addLabeledControl(
+			_("Style"),
+			wx.Choice,
+			choices=[STYLE_LABELS[key] for key in STYLE_KEYS],
+		)
 		self.styleChoice.SetSelection(
 			STYLE_KEYS.index(shared.readValue(base + ("defaultStyle",), "solid"))
 			if shared.readValue(base + ("defaultStyle",), "solid") in STYLE_KEYS
 			else 0,
 		)
-		self._addLabeled(styleBox, _("Style"), self.styleChoice)
-		self.marginSpin = wx.SpinCtrl(
-			self,
+		self.marginSpin = styleHelper.addLabeledControl(
+			_("Margin (px)"),
+			wx.SpinCtrl,
 			min=0,
 			max=20,
 			initial=shared.toInt(shared.readValue(base + ("defaultMargin",), 5), 5, 0, 20),
 		)
-		self._addLabeled(styleBox, _("Margin (px)"), self.marginSpin)
-		sizer.Add(styleBox, flag=wx.EXPAND | wx.ALL, border=5)
+		sHelper.addItem(styleBox, flag=wx.EXPAND)
+
+		behaviorBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Behavior"))
+		behaviorBoxControl = behaviorBox.GetStaticBox()
+		behaviorHelper = guiHelper.BoxSizerHelper(behaviorBoxControl, sizer=behaviorBox)
+		# Translators: Suppresses the small browse/review caret outline inside editable fields.
+		self.suppressCaretCheck = behaviorHelper.addItem(
+			wx.CheckBox(
+				behaviorBoxControl,
+				label=_("Suppress caret outline in editable fields"),
+			),
+		)
+		self.suppressCaretCheck.SetValue(
+			shared.toBool(
+				shared.readValue(base + ("suppressCaretOutlineInEditableFields",), True),
+				True,
+			),
+		)
+		sHelper.addItem(behaviorBox, flag=wx.EXPAND)
 
 		rulesBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Rules"))
-		self.ruleList = wx.ListBox(self, style=wx.LB_SINGLE)
+		rulesBoxControl = rulesBox.GetStaticBox()
+		self.ruleList = wx.ListBox(rulesBoxControl, style=wx.LB_SINGLE)
 		rulesBox.Add(self.ruleList, proportion=1, flag=wx.EXPAND | wx.ALL, border=3)
 		buttons = wx.BoxSizer(wx.HORIZONTAL)
 		for label, handler in (
@@ -313,19 +368,13 @@ class HighlighterSettingsPanel(SettingsPanel):
 			(_("&Edit"), self._onEditRule),
 			(_("&Remove"), self._onRemoveRule),
 		):
-			button = wx.Button(self, label=label)
+			button = wx.Button(rulesBoxControl, label=label)
 			button.Bind(wx.EVT_BUTTON, handler)
 			buttons.Add(button, flag=wx.RIGHT, border=4)
 		rulesBox.Add(buttons, flag=wx.ALL, border=3)
-		sizer.Add(rulesBox, proportion=1, flag=wx.EXPAND | wx.ALL, border=5)
+		sHelper.addItem(rulesBox, proportion=1, flag=wx.EXPAND)
 
 		self._loadRules()
-
-	def _addLabeled(self, sizer, label, control):
-		row = wx.BoxSizer(wx.HORIZONTAL)
-		row.Add(wx.StaticText(self, label=label), flag=wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, border=8)
-		row.Add(control, proportion=1)
-		sizer.Add(row, flag=wx.EXPAND | wx.ALL, border=3)
 
 	def _loadRules(self):
 		raw = shared.readValue(("vision", "nvdaVisualToolsHighlighter", "rules"), {})
@@ -397,6 +446,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 		section["defaultWidth"] = self.widthSpin.GetValue()
 		section["defaultStyle"] = STYLE_KEYS[self.styleChoice.GetSelection()]
 		section["defaultMargin"] = self.marginSpin.GetValue()
+		section["suppressCaretOutlineInEditableFields"] = self.suppressCaretCheck.GetValue()
 		rules = {}
 		for index, rule in enumerate(self._rules, 1):
 			rules["rule%s" % index] = rule
@@ -417,43 +467,71 @@ class RuleDialog(wx.Dialog):
 			controlTypes.Role[name].displayString for name in self._roleNames[1:]
 		]
 		sizer = wx.BoxSizer(wx.VERTICAL)
+		sHelper = guiHelper.BoxSizerHelper(self, sizer=sizer)
 
 		self._targetKeys = list(TARGET_KEYS)
-		self.targetChoice = wx.Choice(self, choices=[TARGET_LABELS[key] for key in self._targetKeys])
+		self.targetChoice = sHelper.addLabeledControl(
+			_("Target"),
+			wx.Choice,
+			choices=[TARGET_LABELS[key] for key in self._targetKeys],
+		)
 		context = str(rule.get("context", "") or "").lower()
 		self.targetChoice.SetSelection(self._targetKeys.index(context) if context in self._targetKeys else 0)
-		self._addRow(sizer, _("Target"), self.targetChoice)
-		self.roleChoice = wx.Choice(self, choices=self._roleLabels)
+		self.roleChoice = sHelper.addLabeledControl(
+			_("Role"),
+			wx.Choice,
+			choices=self._roleLabels,
+		)
 		self.roleChoice.SetSelection(self._roleNames.index(rule.get("role", "")) if rule.get("role", "") in self._roleNames else 0)
-		self._addRow(sizer, _("Role"), self.roleChoice)
-		self.appText = wx.TextCtrl(self, value=str(rule.get("appName", "") or ""))
-		self._addRow(sizer, _("Application"), self.appText)
-		self.windowText = wx.TextCtrl(self, value=str(rule.get("windowClassName", "") or ""))
-		self._addRow(sizer, _("Window class"), self.windowText)
-		self.colorText = wx.TextCtrl(self, value=str(rule.get("color", "#FF0000") or "#FF0000"))
-		_addColorRow(self, sizer, _("Color (#RRGGBB)"), self.colorText)
-		self.widthSpin = wx.SpinCtrl(self, min=1, max=20, initial=shared.toInt(rule.get("width", 3), 3, 1, 20))
-		self._addRow(sizer, _("Width (px)"), self.widthSpin)
-		self.styleChoice = wx.Choice(self, choices=[STYLE_LABELS[key] for key in STYLE_KEYS])
+		self.appText = sHelper.addLabeledControl(
+			_("Application"),
+			wx.TextCtrl,
+			value=str(rule.get("appName", "") or ""),
+		)
+		self.windowText = sHelper.addLabeledControl(
+			_("Window class"),
+			wx.TextCtrl,
+			value=str(rule.get("windowClassName", "") or ""),
+		)
+		self.colorText = _addColorRow(
+			self,
+			sHelper,
+			_("Color (#RRGGBB)"),
+			str(rule.get("color", "#FF0000") or "#FF0000"),
+		)
+		self.widthSpin = sHelper.addLabeledControl(
+			_("Width (px)"),
+			wx.SpinCtrl,
+			min=1,
+			max=20,
+			initial=shared.toInt(rule.get("width", 3), 3, 1, 20),
+		)
+		self.styleChoice = sHelper.addLabeledControl(
+			_("Style"),
+			wx.Choice,
+			choices=[STYLE_LABELS[key] for key in STYLE_KEYS],
+		)
 		self.styleChoice.SetSelection(STYLE_KEYS.index(rule.get("style", "solid")) if rule.get("style", "solid") in STYLE_KEYS else 0)
-		self._addRow(sizer, _("Style"), self.styleChoice)
-		self.marginSpin = wx.SpinCtrl(self, min=0, max=20, initial=shared.toInt(rule.get("margin", 5), 5, 0, 20))
-		self._addRow(sizer, _("Margin (px)"), self.marginSpin)
-		self.prioritySpin = wx.SpinCtrl(self, min=0, max=10000, initial=shared.toInt(rule.get("priority", 50), 50, 0, 10000))
-		self._addRow(sizer, _("Priority"), self.prioritySpin)
-		self.enabledCheck = wx.CheckBox(self, label=_("Enabled"))
+		self.marginSpin = sHelper.addLabeledControl(
+			_("Margin (px)"),
+			wx.SpinCtrl,
+			min=0,
+			max=20,
+			initial=shared.toInt(rule.get("margin", 5), 5, 0, 20),
+		)
+		self.prioritySpin = sHelper.addLabeledControl(
+			_("Priority"),
+			wx.SpinCtrl,
+			min=0,
+			max=10000,
+			initial=shared.toInt(rule.get("priority", 50), 50, 0, 10000),
+		)
+		self.enabledCheck = sHelper.addItem(wx.CheckBox(self, label=_("Enabled")))
 		self.enabledCheck.SetValue(shared.toBool(rule.get("enabled", True), True))
-		sizer.Add(self.enabledCheck, flag=wx.ALL, border=5)
 
 		sizer.Add(self.CreateButtonSizer(wx.OK | wx.CANCEL), flag=wx.ALL | wx.EXPAND, border=5)
 		self.Bind(wx.EVT_BUTTON, self._onOk, id=wx.ID_OK)
 		self.SetSizerAndFit(sizer)
-
-	def _addRow(self, sizer, label, control):
-		row = wx.BoxSizer(wx.HORIZONTAL)
-		row.Add(wx.StaticText(self, label=label), flag=wx.ALIGN_CENTER_VERTICAL | wx.RIGHT, border=8)
-		row.Add(control, proportion=1)
-		sizer.Add(row, flag=wx.EXPAND | wx.ALL, border=3)
 
 	def _onOk(self, event):
 		color = self.colorText.GetValue()

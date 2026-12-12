@@ -35,6 +35,15 @@ CONTEXT_KINDS = {
 }
 
 
+def _rectInside(inner, outer):
+	return (
+		inner.left >= outer.left
+		and inner.top >= outer.top
+		and inner.right <= outer.right
+		and inner.bottom <= outer.bottom
+	)
+
+
 class NVTProviderSettings(providerBase.VisionEnhancementProviderSettings):
 	@classmethod
 	def getId(cls) -> str:
@@ -75,6 +84,17 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 
 	def refreshSettings(self):
 		self._loadSettings()
+		if self._suppressCaretOutlineInEditableFields:
+			removed = False
+			for context, item in list(self._items.items()):
+				if self._shouldSuppressCaretOutline(context, item[0], item[2]):
+					del self._items[context]
+					removed = True
+			if removed:
+				self._render()
+		else:
+			self._updateContext(Context.BROWSEMODE)
+			self._updateContext(Context.REVIEW)
 		for context, item in list(self._items.items()):
 			rect, _style, kind = item
 			style = objectTypes.resolveStyle(
@@ -97,6 +117,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._rules = []
 		self._pollTimer = None
 		self._mathAnchor = None
+		self._suppressCaretOutlineInEditableFields = True
 		self._loadSettings()
 		winGDI.gdiPlusInitialize()
 		self._thread = threading.Thread(
@@ -115,11 +136,46 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		style = shared.readValue(base + ("defaultStyle",), "solid")
 		margin = shared.toInt(shared.readValue(base + ("defaultMargin",), 5), 5, 0, 20)
 		self._defaultStyle = objectTypes.Style(color=color, width=width, style=style, margin=margin).clamped()
+		self._suppressCaretOutlineInEditableFields = shared.toBool(
+			shared.readValue(base + ("suppressCaretOutlineInEditableFields",), True),
+			True,
+		)
 		rawRules = shared.readValue(base + ("rules",), {})
 		validRoles = set(controlTypes.Role.__members__)
 		self._rules, errors = objectTypes.parseRules(rawRules, validRoles)
 		for error in errors:
 			log.warning("Visual Tools: ignoring invalid outline rule: %s", error)
+
+	def _editableFocusRect(self):
+		if not self._suppressCaretOutlineInEditableFields:
+			return None
+		try:
+			obj = api.getFocusObject()
+			role = obj.role
+		except Exception:
+			return None
+		if role not in (
+			controlTypes.Role.EDITABLETEXT,
+			controlTypes.Role.SPINBUTTON,
+			controlTypes.Role.COMBOBOX,
+		):
+			return None
+		try:
+			return nvdaCompat.visionUtil.getContextRect(Context.FOCUS, obj=obj)
+		except Exception:
+			return None
+
+	@staticmethod
+	def _isSuppressibleCaretContext(context, kind):
+		return context in (Context.BROWSEMODE, Context.REVIEW) and kind != "math"
+
+	def _shouldSuppressCaretOutline(self, context, rect, kind):
+		if not self._suppressCaretOutlineInEditableFields:
+			return False
+		if not self._isSuppressibleCaretContext(context, kind):
+			return False
+		focusRect = self._editableFocusRect()
+		return focusRect is not None and _rectInside(rect, focusRect)
 
 	def _run(self):
 		try:
@@ -190,6 +246,10 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		changed = False
 		for context, item in list(self._items.items()):
 			rect, style, kind = item
+			if context == Context.REVIEW:
+				# Review is event-driven. Polling would make it follow the caret into
+				# ordinary edit fields and draw a character-sized square.
+				continue
 			if kind == "math":
 				newRect = self._shiftMathRect(rect)
 			else:
@@ -238,11 +298,37 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 
 	def handleFocusChange(self, obj):
 		self._updateContext(Context.FOCUS, obj)
-		self._updateContext(Context.BROWSEMODE)
+		try:
+			inBrowseMode = api.isObjectInActiveTreeInterceptor(obj)
+		except Exception:
+			inBrowseMode = False
+		if inBrowseMode:
+			self._updateContext(Context.BROWSEMODE)
+		else:
+			self._setItem(Context.BROWSEMODE, None)
+		try:
+			isEditField = obj.role in (
+				controlTypes.Role.EDITABLETEXT,
+				controlTypes.Role.SPINBUTTON,
+			)
+		except Exception:
+			isEditField = False
+		if isEditField and not inBrowseMode:
+			# A focus change is not an explicit review/navigator move. Clear caret-derived
+			# outlines so they do not appear as a small square inside the edit field.
+			self._setItem(Context.REVIEW, None)
+			self._setItem(Context.NAVIGATOR, None)
 
 	def handleReviewMove(self, context=Context.REVIEW):
-		self._updateContext(Context.REVIEW)
-		self._updateContext(Context.NAVIGATOR)
+		if context == Context.REVIEW:
+			self._updateContext(Context.REVIEW)
+			self._updateContext(Context.NAVIGATOR)
+		else:
+			# Review followed the caret or mouse. The navigator is only implicit here
+			# (often a text leaf at the caret), so do not draw review/navigator squares
+			# inside ordinary edit fields.
+			self._setItem(Context.REVIEW, None)
+			self._setItem(Context.NAVIGATOR, None)
 
 	def handleBrowseModeMove(self, obj):
 		self._mathAnchor = None
@@ -285,6 +371,8 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 	def _setItem(self, context, rect, obj, kind=None):
 		if kind is None:
 			kind = CONTEXT_KINDS.get(context, "focus")
+		if rect is not None and self._shouldSuppressCaretOutline(context, rect, kind):
+			rect = None
 		if rect is None:
 			if context in self._items:
 				log.debug("Visual Tools: %s highlight cleared", kind)
@@ -304,26 +392,43 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			return
 		items = []
 		seen = set()
+		drawn = []
+		focusRect = self._editableFocusRect()
 
-		def add(item):
-			if item and item[0] not in seen:
-				seen.add(item[0])
-				items.append((item[0], item[1]))
+		def add(context, item):
+			if not item:
+				return
+			rect, style, kind = item
+			if (
+				focusRect is not None
+				and self._isSuppressibleCaretContext(context, kind)
+				and _rectInside(rect, focusRect)
+			):
+				return
+			if rect in seen:
+				return
+			seen.add(rect)
+			items.append((rect, style))
+			drawn.append((context, kind, rect))
 
 		focus = self._items.get(Context.FOCUS)
 		navigator = self._items.get(Context.NAVIGATOR)
 		if focus and navigator and focus[0] == navigator[0]:
-			add(focus)
+			add(Context.FOCUS, focus)
 		else:
-			add(navigator)
-			add(focus)
+			add(Context.NAVIGATOR, navigator)
+			add(Context.FOCUS, focus)
 		for context in (Context.BROWSEMODE, Context.REVIEW):
-			add(self._items.get(context))
+			add(context, self._items.get(context))
 		self._window.update(items)
-		if items:
+		if drawn:
 			log.debug(
-				"Visual Tools highlight contexts=%s",
-				",".join(context.name for context in self._items),
+				"Visual Tools highlight contexts=%s rects=%s",
+				",".join(context.name for context, _kind, _rect in drawn),
+				[
+					(kind, rect.left, rect.top, rect.right, rect.bottom)
+					for _context, kind, rect in drawn
+				],
 			)
 
 

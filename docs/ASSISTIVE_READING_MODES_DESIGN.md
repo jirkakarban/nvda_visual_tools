@@ -1,10 +1,11 @@
-# Assistive reading modes — integration design (v0.2, post-v1 feasibility review)
+# Assistive reading modes — integration design (v0.3, post-v1 feasibility and settings review)
 
 > **Status:** proposed post-v1 design, not implemented. Reading work starts only after the v1
 > release baseline is frozen. Task-level work is in `IMPLEMENTATION_PLAN.md` M6–M10.
 > **Basis:** `ASSISTIVE_READING_MODE_RESEARCH.md` options **A → C → B**, NVDA 2026.3.1 public APIs,
 > `DESIGN.md` D1–D7 and §17. No OCR, audio export, private NVDA imports, or patented UX signatures.
-> **Date:** 2026-12-06; **v0.2:** corrected after API/lifecycle feasibility review.
+> **Date:** 2026-12-12; **v0.2:** corrected after API/lifecycle feasibility review.
+> **v0.3:** magnifier and reading share one **Visual Tools** settings category.
 
 ## 1. Product decisions
 
@@ -170,7 +171,7 @@ C never globally capture Space, Escape, arrows, letter keys, or mouse buttons.
 globalPlugins/nvdaVisualTools/
 ├── __init__.py                 # lifecycle and statically declared reading scripts
 ├── coordinator.py              # owns reading lifecycle and built-in suppression leases
-├── readingSettingsPanel.py     # common/A/C/B preferences and privacy-safe diagnostics
+├── readingSettingsPanel.py     # Reading section in the Visual Tools category; preferences/diagnostics
 ├── renderService.py            # one add-on GDI+/native-window owner; shared by object/reading views
 ├── highlightWindow.py          # existing object-outline presentation
 ├── magnifier/
@@ -472,10 +473,28 @@ unsupported on that synth: A reports the limitation and B stays manual. **Never 
 
 ## 8. Settings and GUI
 
-Add **Settings → Visual Tools Reading**, separate from the magnifier panel and the framework-mandated
-Vision provider panel. All controls are standard wx controls with labels, sensible tab order, and
-English/Czech help. Reading status in diagnostics reports only mode/state/error IDs and counts, never
-text or application names.
+Add the reading controls to the existing **Settings → Visual Tools** category; do not create a second
+top-level category and do not put reading under Settings → Vision. `VisualToolsSettingsPanel` remains
+the only class registered in `NVDASettingsDialog.categoryClasses`; it builds the Magnifier section and
+embeds a Reading section supplied by `readingSettingsPanel.py` (common/A in M7, C in M8, B in M9). The
+framework-mandated highlighter panel stays under Vision, with a pointer from the Visual Tools category.
+
+The category scrolls, so a long panel is acceptable. Do not use a nested notebook: NVDA's
+`MultiCategorySettingsDialog` handles Ctrl+Tab for category switching. Use static-box sections and a
+sensible tab order (Magnifier, Reading, Vision pointer, diagnostics). All controls are standard wx
+controls with labels and English/Czech help. Reading diagnostics report only mode/state/error IDs and
+counts, never text or application names.
+
+Config placement is independent of panel placement: reading preferences remain under
+`[nvdaVisualTools][reading]` even though reading shares the Visual Tools panel. Splitting or merging
+panels later therefore needs no configuration migration.
+
+Keep the category title **Visual Tools** and update its `panelDescription` to cover magnifier and
+reading. `VisualToolsSettingsPanel` delegates `onSave`, `isValid`, and activation refresh to the Reading
+section, so the category has one validation/save path. The reading save path applies presentation-safe
+changes (rate, colors, fonts, widths, ticker position) live through the controller; source-affecting
+options (`sourceCaretMode`, `maxSnapshotCharacters`, `returnToSourceOnStop`) take effect only when the
+next session starts.
 
 ```ini
 [nvdaVisualTools]
@@ -591,6 +610,8 @@ Combined M10 acceptance:
 - A 30-minute soak per mode plus repeated mode switching has no crash, orphan window, speech/timer
   duplication, recovery loop, or unbounded memory/CPU growth. Performance is compared with the same
   v1 baseline, not only an idle system.
+- The single **Visual Tools** category exposes magnifier and reading controls; no second add-on category
+  is registered, the Vision pointer is accurate, and keyboard-only navigation reaches every section.
 - The static audit and live privacy audit pass with zero add-on-origin/config content markers and
   documented core-IO attribution. Corrupted config and oversized results degrade safely after return;
   any pathological main-thread provider blocks release rather than being covered by a hard-timeout claim.
@@ -600,6 +621,7 @@ Combined M10 acceptance:
 
 The binding work packages are **M6 compatibility spike → M7 shared core + A → M8 C → M9 B → M10
 combined hardening/release** in `IMPLEMENTATION_PLAN.md`. No reading feature ships from the M6 spike.
+M7 adds the Reading section to the existing Visual Tools panel; M8 and M9 extend that same section.
 Each of M7–M9 must pass its own gate before the next presenter starts, and M10 repeats the complete
 v1 regression/security/localization checks before store submission.
 
@@ -621,3 +643,13 @@ from commercial products:
 - `source/screenCurtain/__init__.py`: public curtain instance/state only; no state-change extension point.
 
 These are compatibility facts; M6 still verifies runtime behavior on supported synths/apps/providers.
+
+## 13. v0.3 settings placement
+
+Magnifier and reading share one top-level **Visual Tools** category. This is a UI-only decision:
+`VisualToolsSettingsPanel` remains the single `categoryClasses` registration; `readingSettingsPanel.py`
+provides an embedded section, not a second `SettingsPanel`. The highlighter remains the only Vision
+provider panel and keeps its framework-owned config section. Reading config stays under
+`[nvdaVisualTools][reading]`, so the panel layout can change later without migration. The rationale is
+discoverability: one place for every add-on-owned setting, with the native category list and no nested
+notebook/Ctrl+Tab conflict.

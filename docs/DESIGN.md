@@ -1,4 +1,4 @@
-# NVDA Visual Tools - Design Document (v0.15, post-v1 reading feasibility review)
+# NVDA Visual Tools - Design Document (v0.16, post-v1 reading feasibility and settings review)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). M0–M4 are implemented; M5 release evidence remains
@@ -15,7 +15,8 @@
 > config fuzzing, CPU measurement, curtain/exception isolation); v0.11 M3 highlighter verified
 > (findings #61–62: outlines, per-role rule, click-through, failure recovery); v0.12 M4 settings
 > panels/rule editor/provider control (findings #64–66); v0.13 post-release fixes; v0.14 post-v1
-> reading integration (§18); v0.15 reading API/lifecycle feasibility corrections. Findings in §14.
+> reading integration (§18); v0.15 reading API/lifecycle feasibility corrections; v0.16 one Visual
+> Tools settings category for magnifier and reading. Findings in §14.
 
 ## 0. Review verdict
 
@@ -452,6 +453,12 @@ combine the target with a role for "blue navigator buttons".
 When two targets produce the same rectangle, only one outline is drawn, in the order
 focus > navigator > browse > review. Overlapping targets cannot show two outlines at once.
 
+Review and derived-navigator outlines refresh only for explicit review navigation (`Context.REVIEW`).
+Caret/mouse-following review updates clear both, because the implicit navigator is often a text leaf
+at the caret and would draw a small square inside ordinary edit fields. Review is event-driven and is
+not position-polled for the same reason. Focus entering an ordinary edit/spin field also clears both
+before drawing its focus outline.
+
 For browse-mode and math rects, the role lookup uses the caret object (`api.getCaretObject()`) when
 available; math rects arrive without an object, so they use the `math` target rules or the default.
 
@@ -524,6 +531,7 @@ Use `config.conf["vision"]["nvdaVisualToolsHighlighter"]` so settings are profil
     defaultWidth = 3
     defaultStyle = "solid"
     defaultMargin = 5
+    suppressCaretOutlineInEditableFields = true
     [[[rules]]]
       [[[[rule1]]]]
         priority = 10
@@ -544,6 +552,10 @@ Use `config.conf["vision"]["nvdaVisualToolsHighlighter"]` so settings are profil
 (applied immediately on click, as the built-in panel does), wrapped by the coordinator so enabling
 cannot bypass mutual exclusivity. Do not call `vision.handler` directly from the panel. Add a schema
 version and a migration path; validate colors, widths, and role names on load.
+
+`suppressCaretOutlineInEditableFields` defaults to true. When enabled, browse/review caret rectangles
+are not drawn if the focused object is an editable field and the caret rectangle lies within its focus
+rectangle; the focus outline and document browse-mode highlighting are unchanged.
 
 **Storage validation (v0.5 evidence):** `configSpec.py` declares only `enabled = boolean` under
 `[vision][[__many__]]`. The built-in stores extra scalar keys (`highlightFocus`, …) and NVDA validates
@@ -791,9 +803,10 @@ spec and is semantically the built-in feature's section.
   relies on (likely 2026.1), `lastTestedNVDAVersion = 2026.3.1`; update after each test cycle.
 - `globalPlugins/nvdaVisualTools/__init__.py`: `GlobalPlugin` with lifecycle, scripts, and settings
   registration.
-- Settings: a dedicated category (e.g. "Visual Tools") plus the provider panel under
-  Settings → Vision. The provider panel must include the enable checkbox and call the coordinator.
-  Details in §9.1.
+- Settings: one **Visual Tools** category hosts the magnifier (v1) and, post-v1, the reading section;
+  the highlighter provider panel remains under Settings → Vision. The provider panel must include the
+  enable checkbox and call the coordinator. Details in §9.1 and
+  `ASSISTIVE_READING_MODES_DESIGN.md` §8.
 - `addonHandler.initTranslation()` in every module containing translatable strings; use
   `pgettext` with a stable context for script/setting labels. Full localization design: §9.2.
 - Logging: `logHandler` at debug level, gated by a debug flag; never log every 12 ms tick. Include
@@ -811,20 +824,25 @@ spec and is semantically the built-in feature's section.
 NVDA has no traditional menu bar and **no documented extension point for adding NVDA/Tools menu
 items** (appending to `gui.mainFrame.sysTrayIcon.toolsMenu` is an undocumented wx surface — do not
 use it, per the maintenance policy). The documented, fully accessible GUI surfaces are **settings
-panels** and **gestures**. Both features are reachable from the NVDA menu (`NVDA+N`):
+panels** and **gestures**. All features are reachable from the NVDA menu (`NVDA+N`):
 
 | Surface | Path | Contents |
 |---|---|---|
-| Magnifier settings panel | NVDA menu → Preferences → Settings → **Visual Tools** (dedicated category, `gui.SettingsPanel` registered by the GlobalPlugin) | Enable checkbox (user intent, §8.1); zoom level + step; tracking targets (focus/caret/review/navigator/mouse); `preferCaret`; center/relative tracking; color filter; pan step; advanced group (update interval, conflict check, failure announcements); **"Restore built-in magnifier and highlight"** button (§7.8); read-only diagnostics (active state, last error, conflict result) |
-| Highlighter settings panel | NVDA menu → Preferences → Settings → **Vision** → "Visual Tools Highlight" (location required by the vision framework) | Enable checkbox applied immediately via `providerControl` (§6.6); default color/width/style/margin; per-context overrides (§6.3); rule editor: add/remove/reorder rules matching role/app/window class (§6.2); color-key collision warning (§6.5) |
-| Quick commands | Gestures (§7.7); listed and remappable under NVDA menu → Preferences → **Input Gestures** | Toggle magnifier, zoom in/out, filter cycle, pan, overview. Every script defines a `category` (e.g. "Visual Tools") and a translatable `__doc__` so it is discoverable and grouped in the Input Gestures dialog |
+| Visual Tools settings panel — Magnifier section | NVDA menu → Preferences → Settings → **Visual Tools** (one dedicated category, `gui.SettingsPanel` registered by the GlobalPlugin) | Enable checkbox (user intent, §8.1); zoom level + step; tracking targets (focus/caret/review/navigator/mouse); `preferCaret`; center/relative tracking; color filter; pan step; advanced group (update interval, conflict check, failure announcements); **"Restore built-in magnifier and highlight"** button (§7.8); read-only diagnostics (active state, last error, conflict result) |
+| Visual Tools settings panel — Reading section (post-v1) | Same **Visual Tools** category (no second top-level category) | Common A/C/B preferences, speech/rate policy, in-place outline, ticker, and reader appearance; read-only privacy-safe diagnostics; config under `[nvdaVisualTools][reading]`; never persists an active session |
+| Highlighter settings panel | NVDA menu → Preferences → Settings → **Vision** → "Visual Tools Highlight" (location required by the vision framework) | Enable checkbox applied immediately via `providerControl` (§6.6); default color/width/style/margin; suppress caret outline in editable fields; per-context overrides (§6.3); rule editor: add/remove/reorder rules matching role/app/window class (§6.2); color-key collision warning (§6.5) |
+| Quick commands | Gestures (§7.7); listed and remappable under NVDA menu → Preferences → **Input Gestures** | Toggle magnifier, zoom in/out, filter cycle, pan, overview; post-v1 reading mode/pause/stop commands. Every script defines a `category` (e.g. "Visual Tools") and a translatable `__doc__` so it is discoverable and grouped in the Input Gestures dialog |
 | Help | Add-on help (`doc/<lang>/readme.html`, English/Czech) via NVDA menu → Help | Commands, settings locations, limitations, uninstall/restore note |
 
 UX notes:
 
-- The two features live in two settings categories (Vision is framework-mandated for the
-  highlighter). The Visual Tools panel includes a one-line pointer: "Outline highlighting is
-  configured under Settings → Vision → Visual Tools Highlight", so users do not have to guess.
+- The highlighter remains in Vision (framework-mandated). The single **Visual Tools** category hosts
+  the magnifier and, post-v1, the reading section, and includes a one-line pointer: "Outline
+  highlighting is configured under Settings → Vision → Visual Tools Highlight", so users do not have
+  to guess. No second reading category or standalone dialog is added.
+- Panel controls use `guiHelper.BoxSizerHelper`/`addLabeledControl`: labels are created before their
+  controls, and controls inside a `wx.StaticBoxSizer` are parented to the static box. This is required
+  for NVDA to announce the label when focus enters the control.
 - Enabling either feature from its panel goes through the coordinator (§7); the panel never
   bypasses mutual exclusivity. Disabling restores the built-in feature per the snapshot.
 - Settings changes apply immediately where the framework does so (highlighter enable checkbox);
@@ -1022,7 +1040,18 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
   secure-desktop pause verified; corrupted config falls back to defaults without crash or code
   execution.
 
-## 14. Review findings (v0.1 → v0.15)
+## 14. Review findings (v0.1 → v0.16)
+
+### v0.15 → v0.16 (reading settings placement)
+
+Reading shares the existing **Visual Tools** category as an embedded section rather than adding a second
+top-level category or reusing Vision. `VisualToolsSettingsPanel` remains the only `categoryClasses`
+registration; `readingSettingsPanel.py` supplies the section; the highlighter stays in Vision. Reading
+config remains under `[nvdaVisualTools][reading]`, so panel layout can change without migration.
+
+Follow-up v1 accessibility fixes: panel labels are associated via `guiHelper.addLabeledControl` (label
+created before control, static-box parent); the highlighter tracks browse mode only inside an active tree
+interceptor and clears caret/mouse-following review outlines.
 
 ### v0.13 → v0.15 (post-v1 reading design and feasibility review)
 
@@ -1033,7 +1062,7 @@ rather than hard extraction deadlines; no add-on GDI+ termination and independen
 per-profile snapshots using ordered `post_configProfileSwitch(prevConf)` (there is no pre-profile event);
 reset/manual re-enable/uninstall paths; explicit MagnifierController leases; fail-closed curtain polling;
 retained-endpoint snapshot continuation; measured visible-run ticker timing; and common-command/manifest
-task ownership. Authoritative details: `ASSISTIVE_READING_MODES_DESIGN.md` v0.2. No v1 runtime code changed.
+task ownership. Authoritative details: `ASSISTIVE_READING_MODES_DESIGN.md` v0.3. No v1 runtime code changed.
 
 ### v0.12 → v0.13 (post-release fixes)
 
@@ -1513,6 +1542,10 @@ with this v1 design are:
   Document Reader**. Switching preserves position; no reading session auto-starts or persists.
 - Reading is independent of the add-on magnifier and object highlighter and does not replace NVDA Say All.
   A/C never take focus; B is a standard accessible window.
+- All add-on-owned settings share one top-level **Visual Tools** category: the magnifier section plus the
+  post-v1 reading section. Reading config stays under `[nvdaVisualTools][reading]`; the highlighter
+  remains the only Vision provider panel, with a pointer from Visual Tools. No second reading category,
+  standalone dialog, or nested notebook is used.
 - Direct, remappable `NVDA+control+shift+r/t/d` mode gestures plus Control+Shift+Space pause/resume and
   Control+Shift+X stop. No global plain keys, Alt defaults, Say All/OCR/review/magnifier rebinding, or
   application-specific key capture. Native Shift speech-pause and Control stop-speech are observed, not

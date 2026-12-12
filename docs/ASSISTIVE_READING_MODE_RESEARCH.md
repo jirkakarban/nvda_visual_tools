@@ -350,7 +350,7 @@ module is required for any of the reading features below.
 - Callback support varies by synthesizer. Whole-chunk highlighting requires a reliable end
   `CallbackCommand` or session-associated `synthDoneSpeaking` notification; without one, disable
   automatic continuous reading rather than inventing timed highlights. `off`, `beeps`, `onDemand`, and
-  the silence synth require an explicit availability policy (covered in design v0.2).
+  the silence synth require an explicit availability policy (covered in design v0.3).
 - `speech.pauseSpeech` delegates to the synth's `pause()`; some synths may not pause mid-utterance.
 - Changing rate mid-sentence requires cancel + re-speak from the current word (all products accept
   this restart).
