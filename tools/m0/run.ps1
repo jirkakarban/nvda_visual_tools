@@ -23,8 +23,8 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$repo = "F:\projects\nvda_visual_tools"
-$root = "C:\Users\jirka\AppData\Local\Temp\opencode\nvda-m0"
+$repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+$root = Join-Path $env:TEMP "opencode\nvda-m0"
 $cfg = Join-Path $root "config-$Scenario"
 $log = Join-Path $cfg "nvda.log"
 $nvdaExe = "C:\Program Files\NVDA\nvda.exe"

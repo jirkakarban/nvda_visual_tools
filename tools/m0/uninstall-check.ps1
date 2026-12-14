@@ -8,7 +8,7 @@ param(
   [int]$WaitSeconds = 12
 )
 $ErrorActionPreference = "Stop"
-$root = "C:\Users\jirka\AppData\Local\Temp\opencode\nvda-m0"
+$root = Join-Path $env:TEMP "opencode\nvda-m0"
 $cfg = Join-Path $root "config-$Scenario"
 $log = Join-Path $cfg "nvda.log"
 $nvdaExe = "C:\Program Files\NVDA\nvda.exe"
