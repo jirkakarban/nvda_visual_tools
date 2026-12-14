@@ -8,6 +8,8 @@ import textInfos
 import winUser
 from logHandler import log
 
+from .trackingHealth import TrackingHealth
+
 Point = namedtuple("Point", ("x", "y"))
 
 
@@ -33,13 +35,30 @@ class FocusManager:
 		self._lastSource = None
 		self._caretBlockedUntil = 0.0
 		self._reviewBlockedUntil = 0.0
+		self._available = {}
+		self._health = TrackingHealth()
+		self._pendingUnavailableAnnouncement = False
 
 	def reset(self):
 		self._lastMouse = None
 		self._lastFocus = None
 		self._lastReview = None
 		self._lastNavigator = None
+		self._lastValidReview = None
+		self._lastValidNavigator = None
 		self._lastReported = None
+		self._lastSource = None
+		self._caretBlockedUntil = 0.0
+		self._reviewBlockedUntil = 0.0
+		self._available = {}
+		self._health.reset()
+		self._pendingUnavailableAnnouncement = False
+
+	def takeUnavailableAnnouncement(self):
+		"""Return True once per failure period when tracking should be announced unavailable."""
+		pending = self._pendingUnavailableAnnouncement
+		self._pendingUnavailableAnnouncement = False
+		return pending
 
 	def _warnOnce(self, key, message, exc_info=False):
 		now = time.monotonic()
@@ -84,19 +103,23 @@ class FocusManager:
 		if self._settings.preferCaret:
 			caret = self._caretPoint()
 			if caret is not None:
+				self._available["focus"] = True
 				return caret
 		try:
 			focus = api.getFocusObject()
 			if focus and focus.location:
 				center = focus.location.center
+				self._available["focus"] = True
 				return Point(center.x, center.y)
 		except Exception:
 			self._warnOnce("focus", "focus object location failed", exc_info=True)
+		self._available["focus"] = False
 		return None
 
 	def _reviewPoint(self):
 		now = time.monotonic()
 		if now < self._reviewBlockedUntil:
+			self._available["review"] = False
 			return self._lastValidReview
 		try:
 			position = api.getReviewPosition()
@@ -106,10 +129,12 @@ class FocusManager:
 					result = Point(point.x, point.y)
 					if result != Point(0, 0):
 						self._lastValidReview = result
+					self._available["review"] = True
 					return result
 		except Exception:
 			self._reviewBlockedUntil = now + 2.0
 			self._warnOnce("review", "review position failed", exc_info=True)
+		self._available["review"] = False
 		return self._lastValidReview
 
 	def _navigatorPoint(self):
@@ -119,17 +144,21 @@ class FocusManager:
 				center = navigator.location.center
 				result = Point(center.x, center.y)
 				self._lastValidNavigator = result
+				self._available["navigator"] = True
 				return result
 		except Exception:
 			self._warnOnce("navigator", "navigator location failed", exc_info=True)
+		self._available["navigator"] = False
 		return self._lastValidNavigator
 
 	def _mousePoint(self):
 		try:
 			x, y = winUser.getCursorPos()
+			self._available["mouse"] = True
 			return Point(int(x), int(y))
 		except Exception:
 			self._warnOnce("mouse", "cursor position failed", exc_info=True)
+			self._available["mouse"] = False
 			return self._lastMouse
 
 	def _mousePressed(self):
@@ -139,10 +168,25 @@ class FocusManager:
 			return False
 
 	def getCurrentPoint(self):
+		now = time.monotonic()
 		mouse = self._mousePoint()
 		focus = self._focusPoint()
 		review = self._reviewPoint()
 		navigator = self._navigatorPoint()
+		enabledSources = []
+		if self._settings.followMouse:
+			enabledSources.append("mouse")
+		if self._settings.followFocus:
+			enabledSources.append("focus")
+		if self._settings.followReview:
+			enabledSources.append("review")
+		if self._settings.followNavigator:
+			enabledSources.append("navigator")
+		# With no tracking source enabled the user chose not to track; do not report a failure.
+		trackingAvailable = not enabledSources or any(
+			self._available.get(source, False) for source in enabledSources
+		)
+		self._pendingUnavailableAnnouncement = self._health.update(trackingAvailable, now)
 
 		mouseChanged = mouse is not None and mouse != self._lastMouse
 		focusChanged = focus is not None and focus != self._lastFocus

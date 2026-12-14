@@ -33,13 +33,18 @@ class OverviewManager:
 			return
 		self._active = True
 		self._savedZoom = self._settings.zoomLevel
-		self._setZoom(100)
+		try:
+			self._setZoom(100)
+		except Exception:
+			self._active = False
+			self._savedZoom = None
+			raise
 		# Translators: Announced when the entire-screen overview starts.
 		self._announce(_("Entire screen overview"))
 		self._scheduleEnd()
 
 	def _scheduleEnd(self):
-		self._cancel()
+		self._cancelTimer()
 		try:
 			self._timer = wx.CallLater(self._settings.overviewIdleMs, self.stop)
 		except Exception:
@@ -50,7 +55,7 @@ class OverviewManager:
 		if self._active:
 			self._scheduleEnd()
 
-	def _cancel(self):
+	def _cancelTimer(self):
 		if self._timer is not None:
 			try:
 				self._timer.Stop()
@@ -59,12 +64,27 @@ class OverviewManager:
 			self._timer = None
 
 	def stop(self):
+		"""End the overview, restore the previous zoom and announce it."""
 		if not self._active:
 			return
-		self._cancel()
+		self._cancelTimer()
 		self._active = False
-		if self._savedZoom is not None:
-			self._setZoom(self._savedZoom)
-			self._savedZoom = None
+		savedZoom = self._savedZoom
+		self._savedZoom = None
+		if savedZoom is not None:
+			try:
+				self._setZoom(savedZoom)
+			except Exception:
+				log.debugWarning("Visual Tools: overview zoom restore failed", exc_info=True)
 		# Translators: Announced when returning from the entire-screen overview.
 		self._announce(_("Back to normal view"))
+
+	def cancel(self):
+		"""End the overview silently without touching the magnification API.
+
+		Used when the magnifier stops (Screen Curtain may already own the shared API state),
+		when a zoom/pan command supersedes the overview, or when settings are applied.
+		"""
+		self._cancelTimer()
+		self._active = False
+		self._savedZoom = None

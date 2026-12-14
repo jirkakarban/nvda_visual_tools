@@ -513,7 +513,12 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		try:
 			rect = nvdaCompat.visionUtil.getContextRect(context, obj=obj)
 		except Exception:
-			rect = None
+			# Transient failure (object died, control recreated, display change): keep the last
+			# rectangle for this context instead of clearing and redrawing it on the next event,
+			# which would look like the outline is blinking. The 100 ms poll still clears it when
+			# the object is really gone or the context no longer reports a rectangle.
+			log.debug("Visual Tools: %s context rectangle unavailable", context)
+			return
 		self._setItem(context, rect, obj)
 
 	def _objectForContext(self, context, obj):

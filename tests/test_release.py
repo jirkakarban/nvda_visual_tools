@@ -137,6 +137,38 @@ class ManifestTests(unittest.TestCase):
 		)
 		self.assertIn('swatch.SetLabel(_("Selected color"))', panels)
 
+	def test_magnifier_overview_cancels_silently_and_zoom_ends_it(self):
+		base = (ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/base.py").read_text(
+			encoding="utf-8",
+		)
+		spotlight = (
+			ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/spotlight.py"
+		).read_text(encoding="utf-8")
+		self.assertIn("def cancel(self)", spotlight)
+		self.assertIn("self._overview.cancel()", base)
+		self.assertNotIn("self._overview.stop()", base)
+		self.assertIn("self._endOverviewForDirectViewCommand()", base)
+
+	def test_magnifier_filter_rate_limit_and_tracking_announcement(self):
+		base = (ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/base.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertIn("filterChangeAllowed", base)
+		self.assertIn("Magnifier tracking unavailable", base)
+		self.assertIn("takeUnavailableAnnouncement", base)
+		self.assertIn("screenCurtainEnabled()", base)
+		fullscreen = (
+			ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/fullscreen.py"
+		).read_text(encoding="utf-8")
+		self.assertIn("self._lastTransform = parameters", fullscreen)
+		self.assertIn("self._lastFilter", fullscreen)
+
+	def test_highlighter_keeps_outline_on_transient_context_failure(self):
+		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
+		text = provider.read_text(encoding="utf-8")
+		self.assertIn("context rectangle unavailable", text)
+		self.assertIn("keep the last", text)
+
 	def test_suppression_flags_are_per_feature(self):
 		coordinator = ROOT / "addon/globalPlugins/nvdaVisualTools/coordinator.py"
 		text = coordinator.read_text(encoding="utf-8")
@@ -177,6 +209,8 @@ class DocumentationTests(unittest.TestCase):
 			"#RRGGBB",
 			"Outline rule",
 			"Priority",
+			"Magnifier tracking unavailable",
+			"200 ms",
 		),
 		"cs": (
 			"Windows 10 nebo 11",
@@ -190,6 +224,8 @@ class DocumentationTests(unittest.TestCase):
 			"#RRGGBB",
 			"Pravidlo obrysu",
 			"Priorita",
+			"Sledování lupy není dostupné",
+			"200 ms",
 		),
 	}
 
@@ -220,6 +256,15 @@ class CatalogTests(unittest.TestCase):
 		self.assertIn("Report-Msgid-Bugs-To: https://", text)
 		self.assertNotIn("example.com", text)
 		self.assertNotIn("Last-Translator: Jirka <", text)
+
+	def test_tracking_unavailable_message_is_localized(self):
+		text = PO.read_text(encoding="utf-8")
+		self.assertRegex(
+			text,
+			r'msgid "Magnifier tracking unavailable"\nmsgstr "Sledování lupy není dostupné"',
+		)
+		pot = (ROOT / "addon/locale/nvda.pot").read_text(encoding="utf-8")
+		self.assertIn('msgid "Magnifier tracking unavailable"', pot)
 
 
 class SecurityScanTests(unittest.TestCase):

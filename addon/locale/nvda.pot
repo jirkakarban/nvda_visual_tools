@@ -9,7 +9,7 @@ msgstr ""
 "Project-Id-Version: nvdaVisualTools 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/jirkakarban/nvda_visual_tools/"
 "issues\n"
-"POT-Creation-Date: 2026-12-14 20:13+0100\n"
+"POT-Creation-Date: 2026-12-14 23:05+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -369,6 +369,9 @@ msgid ""
 msgstr ""
 
 msgid "The magnifier stopped because of repeated errors."
+msgstr ""
+
+msgid "Magnifier tracking unavailable"
 msgstr ""
 
 #, python-brace-format

@@ -76,7 +76,8 @@ percentage, and saves it.</td>
 <td>Cycle color filter</td>
 <td><kbd>NVDA+shift+i</kbd></td>
 <td>Cycles Normal → Grayscale → Inverted, applies the filter immediately, and announces its
-name.</td>
+name. Presses within 200 ms of the previous filter change are ignored to prevent rapid full-screen
+flashing.</td>
 </tr>
 <tr>
 <td>Pan left / right / up / down</td>
@@ -92,9 +93,10 @@ the tracked point moves, you zoom, or magnifier settings are applied.</td>
 <tr>
 <td>Entire-screen overview</td>
 <td><kbd>NVDA+shift+l</kbd></td>
-<td>Temporarily shows the whole screen at 100% zoom. Press again to return immediately, or let the
-overview idle time expire (see Advanced settings). Announces “Entire screen overview” and “Back to
-normal view”.</td>
+<td>Temporarily shows the whole screen at 100% zoom and announces “Entire screen overview”. Press
+again to return immediately, or let the overview idle time expire (see Advanced settings); both
+announce “Back to normal view”. Zoom in/out, pan, or pan-to-edge ends the overview and applies the
+command directly. Turning the magnifier off or saving settings ends it silently.</td>
 </tr>
 <tr>
 <td>Toggle follow mouse / system focus / review cursor / navigator object</td>
@@ -154,8 +156,9 @@ changes are saved.</td>
 <td>Color filter</td>
 <td>Normal</td>
 <td>Normal, Grayscale, Inverted</td>
-<td>Color effect applied to the magnified screen. The Cycle color filter command changes it
-too.</td>
+<td>Color effect applied to the magnified screen. The Cycle color filter command changes it too.
+Filter changes are limited to one per 200 ms (matching NVDA's flashing protection), so the announced
+filter always matches the applied one.</td>
 </tr>
 <tr>
 <td>Pan step (percent)</td>
@@ -242,8 +245,9 @@ and use more CPU; higher values are lighter.</td>
 <td>5000</td>
 <td>1000–60000</td>
 <td>How long the entire-screen overview stays active without another magnifier command. While the
-overview is active, zoom, filter, pan, edge, and follow commands restart this countdown. When it
-expires, the previous zoom is restored and “Back to normal view” is announced.</td>
+overview is active, the filter and follow commands restart this countdown. Zoom, pan, pan-to-edge,
+saving settings, or turning the magnifier off end the overview. When the countdown expires, the
+previous zoom is restored and “Back to normal view” is announced.</td>
 </tr>
 <tr>
 <td>Conflict check</td>
@@ -258,9 +262,11 @@ refuses to start and announces that another magnifier application may already be
 <td>Announce tracking failures</td>
 <td>On</td>
 <td>Checkbox</td>
-<td>When checked, the error that caused the magnifier to stop after repeated failures is stored in
-the Diagnostics line. Regardless of this option, the magnifier announces “The magnifier stopped
-because of repeated errors.” when it stops after consecutive errors.</td>
+<td>When checked, the magnifier announces “Magnifier tracking unavailable” once when all enabled
+tracking sources have been unavailable for about one second, then stays silent until tracking works
+again. It also stores the error that caused the magnifier to stop after repeated failures in the
+Diagnostics line. Regardless of this option, the magnifier announces “The magnifier stopped because
+of repeated errors.” when it stops after consecutive errors.</td>
 </tr>
 </tbody>
 </table>
@@ -525,11 +531,15 @@ NVDA.</li>
 <ul>
 <li>Full-screen view only; fixed, docked, and lens views are not implemented. The Cycle magnifier
 view command only announces this limitation.</li>
-<li>The magnifier follows the primary display in this version.</li>
+<li>The magnifier follows the primary display in this version. Outlines may be misplaced on
+secondary displays with different display scaling; using the same scaling on all displays is
+recommended.</li>
 <li>Portable NVDA copies without UIAccess cannot remap mouse input for the magnifier; clicks may
 be inaccurate. An installed NVDA copy is recommended.</li>
 <li>Smooth edges and font enhancement are not provided; the highlighter draws crisp outlines
 only, with no background fill.</li>
+<li>The magnified view jumps directly to new positions and zoom levels instead of animating
+smoothly; smooth motion is not implemented in this version.</li>
 <li>Highlighter rectangles come from NVDA and Windows accessibility APIs. Controls or content
 without a usable rectangle (some custom controls, Java applications, OCR results, or unsupported
 application surfaces) may not show outlines.</li>
@@ -539,6 +549,10 @@ immediately when navigating within the math expression.</li>
 <li>Windows Magnifier detection is best-effort (window check and/or magnification transform probe
 according to the Conflict check setting); if a conflicting magnifier is detected, the add-on
 refuses to start rather than risk a conflict.</li>
+<li>Other magnifier add-ons are not specifically coordinated. Only the Windows Magnifier window
+and/or an active magnification transform are checked, according to the Conflict check setting. If
+two magnifier add-ons conflict or share gestures, disable one or reassign gestures in Input
+Gestures.</li>
 <li>The default pan gestures include the Alt key; as with other Alt shortcuts, they may close an
 open application menu. Choose different gestures in Input Gestures if needed.</li>
 <li>Outlines are re-checked by polling about ten times per second; extremely fast or animated
@@ -579,7 +593,8 @@ if a translation is missing; changing NVDA's interface language requires restart
 
 <h2 id="license">License and source</h2>
 <p>GNU General Public License, version 2 or later. The license text (<code>COPYING.txt</code>) is
-included in the add-on package. Source code and issue tracker:
+included in the add-on package. The add-on is original code built on NVDA's public APIs and
+documented Windows APIs; no third-party libraries are bundled. Source code and issue tracker:
 <a href="https://github.com/jirkakarban/nvda_visual_tools">https://github.com/jirkakarban/nvda_visual_tools</a>.</p>
 </body>
 </html>

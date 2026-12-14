@@ -33,6 +33,10 @@ MATRICES = {
 
 ORDER = ("normal", "grayscale", "inverted")
 
+#: Minimum time between visual color-filter changes. Mirrors NVDA's own three-flash limiter
+#: (utils.debounce.PREVENT_THREE_HZ_FLASH_MS) to avoid rapid full-screen flashing.
+PREVENT_THREE_HZ_FLASH_MS = 200
+
 
 def nextFilter(name):
 	try:
@@ -44,3 +48,11 @@ def nextFilter(name):
 
 def matrixFor(name):
 	return MATRICES.get(name, NORMAL)
+
+
+def filterChangeAllowed(lastChangeSeconds, nowSeconds, minIntervalMs=PREVENT_THREE_HZ_FLASH_MS):
+	"""Return True when a new full-screen color-filter change is allowed."""
+	if lastChangeSeconds is None:
+		return True
+	# Small tolerance for binary floating-point representation of the monotonic timestamps.
+	return (nowSeconds - lastChangeSeconds) * 1000.0 >= minIntervalMs - 1e-6

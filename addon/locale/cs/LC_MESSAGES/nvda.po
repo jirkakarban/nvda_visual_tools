@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: nvdaVisualTools 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/jirkakarban/nvda_visual_tools/"
 "issues\n"
-"POT-Creation-Date: 2026-12-14 20:13+0100\n"
+"POT-Creation-Date: 2026-12-14 23:01+0100\n"
 "PO-Revision-Date: 2026-12-14 00:00+0100\n"
 "Last-Translator: Jiri Karban <jirka.karban@gmail.com>\n"
 "Language-Team: Czech\n"
@@ -390,6 +390,9 @@ msgstr "Lupu nelze spustit. Možná je již spuštěna jiná zvětšovací aplik
 
 msgid "The magnifier stopped because of repeated errors."
 msgstr "Lupa byla zastavena kvůli opakovaným chybám."
+
+msgid "Magnifier tracking unavailable"
+msgstr "Sledování lupy není dostupné"
 
 # Announces the magnification level, e.g. "250 percent". Keep {zoom}.
 #, python-brace-format

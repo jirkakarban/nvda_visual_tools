@@ -27,8 +27,11 @@ Environment: Windows 11 Pro 25H2 (10.0.26200), 125% scaling, single 1920×1080 d
 | Follow-up scroll/dropdown bugs (found in manual use) | fixed: review outlines are position-polled outside edit fields (no stale outline left behind on mouse-wheel scroll); focus falling back after a mouse-selected drop-down item resolves the actual OS focus control instead of keeping the hidden popup item's rectangle. Reproduced and re-verified in the WinForms fixture on portable 2026.3.2. |
 | Color swatch accessibility (found in manual use) | fixed: the preview swatch next to both color fields in the highlighter panel and the rule dialog has the accessible name “Selected color” (“Vybraná barva” in Czech) instead of an unlabeled “Panel”; verified in live panel construction on 2026.1/2026.2/2026.3.2 in English and Czech. |
 | Help / user documentation | pass: `addon/manifest.ini` declares `docFileName = readme.html`; NVDA layout `addon/doc/en/readme.html` and `addon/doc/cs/readme.html` (exact language, base language, then English fallback). Both guides are self-contained configuration manuals covering commands, every setting with defaults/ranges, rule fields/evaluation/examples, built-in takeover/restore, troubleshooting, limitations, privacy, uninstall, localization and license; structural/UI-label/navigation checks added to release tests. Live NVDA check on 2026.1/2026.2/2026.3.2 in English and Czech: `Addon.getDocFilePath()` resolved the matching localized help file (6/6). |
-| Automated tests | 46 pass |
-| Final bundle | pass: `nvdaVisualTools-1.0.0.nvda-addon`, 70,422 bytes, 34 entries, `COPYING.txt` included, both help files included, no `.po`/`.pot`/backup files |
+| Upstream-research hardening (2026-12-14) | fixed: overview is cancelled silently when the magnifier stops, zooms, pans, or applies settings (so it cannot touch the shared API while Screen Curtain is active, upstream #21148/#21150/#21109); zoom during overview ends the overview and applies the new zoom immediately; color-filter changes are limited to one per 200 ms (NVDA's `PREVENT_THREE_HZ_FLASH_MS`, three-flash protection); `MagApi.setTransform` commits its cache only after a successful call so transient failures retry instead of freezing the view (upstream #20488 class); `FocusManager.reset` clears stale review/navigator points and backoff timers; "Magnifier tracking unavailable" is announced once after all enabled tracking sources stay unavailable for ~1 s when "Announce tracking failures" is checked (upstream #21111), localized in Czech; highlighter keeps the previous rectangle on a transient context-rectangle exception instead of clearing/redrawing it (blinking risk, focusHighlight #25 class). |
+| Automated tests | 54 pass |
+| Final bundle | pass: `nvdaVisualTools-1.0.0.nvda-addon`, 73,687 bytes, 35 entries (25 files), `COPYING.txt` included, both help files included, `magnifier/trackingHealth.py` included, no `.po`/`.pot`/backup files |
+| Live magnifier controller checks (fake API/tracker inside NVDA, EN + CS) | pass on 2026.1 / 2026.2 / 2026.3.2 (6/6): zoom during overview, silent stop during overview, overview round trip, filter rate limit, tracking-unavailable announcement and localization, transient transform retry |
+| Live real magnifier overview + zoom + Screen Curtain (portable 2026.3.2) | pass: 200% → overview transform 1.0 → zoom-in during overview immediately applied 250% (ratio 2.5); overview + Screen Curtain stopped the magnifier without any transform call while the curtain owned the API, and restarting after curtain disable restored 250% with no errors |
 | Still manual-only | 150/200% DPI, dual monitor/negative coordinates, secure desktop/UAC, Office/Java/OCR, full keyboard panel walkthrough, Store submission, translator review |
 
 ## Environment
@@ -91,6 +94,43 @@ Environment: Windows 11 Pro 25H2 (10.0.26200), 125% scaling, single 1920×1080 d
 5. Office/Java/UIA apps and browse-mode/math contexts.
 6. Full keyboard walkthrough of both settings panels in English and Czech.
 7. Add-on Store metadata/review; update `url`/author fields from placeholders.
+
+## Upstream research review (2026-12-14)
+
+Reviewed NVDA magnifier/highlighter issues and the legacy Focus Highlight add-on issue tracker;
+the actionable gaps were fixed and covered by tests (see the hardening row in the table above):
+
+- NVDA #21148 / PR #21150 (screen overview robustness; real magnifier tested on 2026.3.2):
+  overview is now cancelled silently on stop/zoom/pan/edge/settings; zoom during overview ends it
+  and applies the new zoom. This also closes a Screen Curtain race where `stop()` used to restore
+  the overview zoom by calling `MagSetFullscreenTransform` after the curtain owned the shared API.
+- NVDA #21109 / #21110 (deferred colour filter vs Screen Curtain) and three-flash guidance:
+  filter cycling is synchronous but rate-limited to 200 ms; `_applyFilter` and `_applyTransform`
+  refuse to write while Screen Curtain is active. No deferred filter callback exists.
+- NVDA #20860 / #20488 (flicker recovery, frozen transform): no auto-restart loop (already present);
+  `MagApi.setTransform` no longer caches a failed parameter set, so a transient API failure is
+  retried on the next tick and counted by the consecutive-error policy.
+- NVDA #21111 (tracking unavailable announcement): announces once per continuous failure period
+  after all enabled sources are unavailable for 1 s; optional and localized.
+- NVDA #21152 (Windows Magnifier at 100%): already covered by the default `MagUIClass` window check
+  plus transform probe; documented as best-effort.
+- NVDA #21156 (portable input remapping), #20951 (Alt pan gestures close menus), #20360/#20821
+  (caret policy): already implemented/documented; mixed-DPI multi-monitor outline mapping remains
+  a documented limitation and manual test item.
+- Focus Highlight #25 (blinking outlines): transient context-rectangle exceptions keep the last
+  rectangle instead of clearing it until the next event; polling still clears really gone objects.
+- Focus Highlight #21/#24: per-context outlines and the color preview swatch with accessible
+  name were already present.
+
+The exported Google conversation (`nvda-focus-highlight-conversation.pdf`, 2026-12-14) was also
+reviewed. Its recommendations are already reflected in the project: the highlighter is a
+`VisionEnhancementProvider` using public extension points (no raw hook-based overlay), the magnifier
+is built on public Windows/NVDA APIs, legacy Focus Highlight's `NVDA+Alt+P` gesture was not copied
+to avoid shortcut conflicts, no third-party libraries or copied code are bundled, the add-on is
+GPL-2.0-or-later with `COPYING.txt`, and patent/licensing guardrails are in `DESIGN.md` §11/§17.5
+and `ASSISTIVE_READING_MODE_RESEARCH.md`. Help pages now explicitly state that magnifier motion is
+not animated smoothly, that other magnifier add-ons are not specifically coordinated, and that the
+add-on is original code with no bundled third-party libraries.
 
 ## Post-RC fixes (2026-12-01, 2026-12-05)
 

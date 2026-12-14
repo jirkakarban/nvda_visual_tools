@@ -46,6 +46,8 @@ class MagApi:
 		self._inputTransformSupported = nvdaCompat.hasUiAccess()
 		self._displayWidth = 0
 		self._displayHeight = 0
+		self._lastTransform = None
+		self._lastFilter = None
 
 	@property
 	def initialized(self):
@@ -109,6 +111,7 @@ class MagApi:
 		self._displayWidth, self._displayHeight = self._readDisplaySize()
 		self._initialized = True
 		self._lastTransform = None
+		self._lastFilter = None
 		self._inputTransformSupported = nvdaCompat.hasUiAccess()
 		log.info(
 			"Visual Tools: MagInitialize OK display=%sx%s uiaccess=%s",
@@ -119,6 +122,10 @@ class MagApi:
 		# Clear stale Windows API state, as the built-in does (neutral transform + normal filter).
 		try:
 			nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect("normal"))
+			self._lastFilter = "normal"
+		except OSError:
+			pass
+		try:
 			nvdaCompat.magSetFullscreenTransform(1.0, 0, 0)
 		except OSError:
 			pass
@@ -134,10 +141,14 @@ class MagApi:
 	def setColorEffect(self, filterName):
 		if not self._initialized:
 			return
+		if filterName == self._lastFilter:
+			return
 		try:
 			nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect(filterName))
 		except OSError:
 			log.debugWarning("Visual Tools: MagSetFullscreenColorEffect failed", exc_info=True)
+			return
+		self._lastFilter = filterName
 
 	def setTransform(self, zoomPercent, left, top, width, height):
 		if not self._initialized:
@@ -146,7 +157,6 @@ class MagApi:
 		parameters = (round(ratio, 3), int(left), int(top), int(width), int(height))
 		if parameters == self._lastTransform:
 			return
-		self._lastTransform = parameters
 		log.debug(
 			"Visual Tools: transform ratio=%s source=(%s,%s) size=%sx%s",
 			*parameters,
@@ -166,6 +176,9 @@ class MagApi:
 					)
 				else:
 					raise
+		# Commit only after every API call succeeded so a transient failure is retried on the
+		# next timer tick instead of being treated as already applied.
+		self._lastTransform = parameters
 
 	def reset(self):
 		if not self._initialized:
@@ -187,6 +200,7 @@ class MagApi:
 			pass
 		self._initialized = False
 		self._lastTransform = None
+		self._lastFilter = None
 
 	def releasePreservedInitialization(self):
 		"""Balance a MagInitialize call that was left alive while Screen Curtain was active.
@@ -200,6 +214,7 @@ class MagApi:
 			return
 		self._initialized = False
 		self._lastTransform = None
+		self._lastFilter = None
 		try:
 			nvdaCompat.magnification.MagUninitialize()
 		except Exception:

@@ -76,7 +76,8 @@ procento a uloží ho.</td>
 <td>Přepnout barevný filtr</td>
 <td><kbd>NVDA+shift+i</kbd></td>
 <td>Cyklicky přepíná Normální → Odstíny šedi → Obrácené, filtr okamžitě použije a oznámí jeho
-název.</td>
+název. Stisky do 200 ms od předchozí změny filtru se ignorují, aby nedocházelo k rychlému blikání
+celé obrazovky.</td>
 </tr>
 <tr>
 <td>Posun doleva / doprava / nahoru / dolů</td>
@@ -92,9 +93,11 @@ nepohne sledovaný bod, nezměníte přiblížení nebo se nepoužijí nastaven�
 <tr>
 <td>Přehled celé obrazovky</td>
 <td><kbd>NVDA+shift+l</kbd></td>
-<td>Dočasně zobrazí celou obrazovku při přiblížení 100 %. Opětovným stiskem se vrátíte okamžitě,
-jinak počkáte na vypršení doby nečinnosti přehledu (viz Pokročilé). Oznámí „Přehled celé
-obrazovky“ a „Zpět na normální zobrazení“.</td>
+<td>Dočasně zobrazí celou obrazovku při přiblížení 100 % a oznámí „Přehled celé obrazovky“.
+Opětovným stiskem se vrátíte okamžitě, jinak počkáte na vypršení doby nečinnosti přehledu (viz
+Pokročilé); oba způsoby oznámí „Zpět na normální zobrazení“. Příkazy přiblížit, oddálit, posun
+nebo posun k okraji přehled ukončí a daný příkaz provedou přímo. Vypnutí lupy nebo uložení
+nastavení přehled ukončí tiše.</td>
 </tr>
 <tr>
 <td>Přepnout sledování myši / systémového fokusu / čtecího kurzoru / prohlíženého objektu</td>
@@ -153,7 +156,9 @@ NVDA zapne automaticky.</td>
 <td>Barevný filtr</td>
 <td>Normální</td>
 <td>Normální, Odstíny šedi, Obrácené</td>
-<td>Barevný efekt použitý na zvětšenou obrazovku. Mění ho také příkaz Přepnout barevný filtr.</td>
+<td>Barevný efekt použitý na zvětšenou obrazovku. Mění ho také příkaz Přepnout barevný filtr.
+Změny filtru jsou omezeny na jednu za 200 ms (shodně s ochranou proti blikání v NVDA), takže
+oznámený filtr vždy odpovídá použitému filtru.</td>
 </tr>
 <tr>
 <td>Krok posunu (%)</td>
@@ -242,8 +247,9 @@ používají více procesoru; vyšší hodnoty jsou úspornější.</td>
 <td>5000</td>
 <td>1000–60000</td>
 <td>Jak dlouho zůstane přehled celé obrazovky aktivní bez dalšího příkazu lupy. Když je přehled
-aktivní, příkazy pro přiblížení, filtr, posun, okraje a sledování znovu spustí toto odpočítávání.
-Po vypršení se obnoví předchozí přiblížení a oznámí se „Zpět na normální zobrazení“.</td>
+aktivní, příkazy filtru a sledování znovu spustí toto odpočítávání. Příkazy přiblížení, posunu,
+posunu k okraji, uložení nastavení nebo vypnutí lupy přehled ukončí. Po vypršení se obnoví
+předchozí přiblížení a oznámí se „Zpět na normální zobrazení“.</td>
 </tr>
 <tr>
 <td>Kontrola konfliktu</td>
@@ -258,9 +264,11 @@ oznámí, že už může být spuštěná jiná zvětšovací aplikace.</td>
 <td>Ohlašovat chyby sledování</td>
 <td>Zapnuto</td>
 <td>Zaškrtávací políčko</td>
-<td>Je-li zaškrtnuté, chyba, která způsobila zastavení lupy po opakovaných selháních, se uloží do
-řádku Diagnostika. Bez ohledu na tuto možnost lupa při zastavení po opakovaných chybách oznámí
-„Lupa byla zastavena kvůli opakovaným chybám.“</td>
+<td>Je-li zaškrtnuté, lupa jednou oznámí „Sledování lupy není dostupné“, když jsou všechny povolené
+zdroje sledování nedostupné přibližně jednu sekundu, a pak mlčí, dokud sledování znovu nefunguje.
+Také uloží chybu, která způsobila zastavení lupy po opakovaných selháních, do řádku Diagnostika.
+Bez ohledu na tuto možnost lupa při zastavení po opakovaných chybách oznámí „Lupa byla zastavena
+kvůli opakovaným chybám.“</td>
 </tr>
 </tbody>
 </table>
@@ -525,11 +533,14 @@ je doplněk v Katalogu doplňků zakázaný, povolte ho a restartujte NVDA.</li>
 <ul>
 <li>Pouze zobrazení na celou obrazovku; pevné, ukotvené a zobrazení s čočkou nejsou implementované.
 Příkaz Přepnout zobrazení lupy tuto skutečnost pouze oznámí.</li>
-<li>Lupa v této verzi sleduje primární obrazovku.</li>
+<li>Lupa v této verzi sleduje primární obrazovku. Na sekundárních obrazovkách s jiným měřítkem
+zobrazení mohou být obrysy umístěné nesprávně; doporučuje se stejné měřítko na všech obrazovkách.</li>
 <li>Přenosné kopie NVDA bez UIAccess nedokážou přemapovat vstup myši pro lupu; kliknutí mohou být
 nepřesná. Doporučuje se instalovaná kopie NVDA.</li>
 <li>Vyhlazování hran ani písma není k dispozici; zvýrazňování kreslí pouze ostré obrysy bez výplně
 pozadí.</li>
+<li>Zvětšené zobrazení se při sledování a posouvání přesouvá přímo skokem, nikoli plynulou
+animací; plynulý pohyb není v této verzi implementován.</li>
 <li>Obdélníky zvýrazňování pocházejí z rozhraní NVDA a Windows. Ovládací prvky nebo obsah bez
 použitelného obdélníku (některé vlastní ovládací prvky, aplikace Java, výsledky OCR nebo
 nepodporované plochy aplikací) nemusí obrysy zobrazit.</li>
@@ -539,6 +550,9 @@ pohybu uvnitř matematického výrazu se aktualizují okamžitě.</li>
 <li>Zjišťování lupy Windows je nejlepší snaha (kontrola okna a/nebo čtení transformace zvětšení
 podle nastavení Kontrola konfliktu); pokud se zjistí konfliktní lupa, doplněk odmítne spuštění, aby
 nevznikl konflikt.</li>
+<li>Ostatní doplňky lupy nejsou zvlášť koordinované. Podle nastavení Kontrola konfliktu se kontroluje
+pouze okno lupy Windows a/nebo aktivní transformace zvětšení. Pokud dva doplňky lupy kolidují nebo
+sdílejí gesta, jeden zakažte nebo přeřiďte gesta v Klávesových příkazech.</li>
 <li>Výchozí gesta posunu obsahují klávesu Alt; stejně jako u jiných zkratek s Alt mohou zavřít
 otevřenou nabídku aplikace. V případě potřeby zvolte jiná gesta v Klávesových příkazech.</li>
 <li>Obrysy se znovu kontrolují přibližně desetkrát za sekundu; extrémně rychlý nebo animovaný
@@ -579,7 +593,9 @@ angličtinu; změna jazyka rozhraní NVDA vyžaduje restart NVDA.</p>
 
 <h2 id="license">Licence a zdrojový kód</h2>
 <p>GNU General Public License, verze 2 nebo novější. Text licence (<code>COPYING.txt</code>) je
-součástí balíčku doplňku. Zdrojový kód a sledování problémů:
+součástí balíčku doplňku. Doplněk je původní kód postavený na veřejných rozhraních NVDA a
+dokumentovaných rozhraních Windows; nejsou přibalené žádné knihovny třetích stran. Zdrojový kód a
+sledování problémů:
 <a href="https://github.com/jirkakarban/nvda_visual_tools">https://github.com/jirkakarban/nvda_visual_tools</a>.</p>
 </body>
 </html>

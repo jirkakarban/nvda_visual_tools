@@ -20,6 +20,10 @@ def _load(name, relativePath):
 
 geometry = _load("vt_geometry", "addon/globalPlugins/nvdaVisualTools/magnifier/geometry.py")
 filters = _load("vt_filters", "addon/globalPlugins/nvdaVisualTools/magnifier/filterHandler.py")
+trackingHealth = _load(
+	"vt_trackingHealth",
+	"addon/globalPlugins/nvdaVisualTools/magnifier/trackingHealth.py",
+)
 
 
 class GeometryTests(unittest.TestCase):
@@ -66,6 +70,38 @@ class FilterTests(unittest.TestCase):
 
 	def test_unknown_matrix_falls_back(self):
 		self.assertEqual(filters.matrixFor("unknown"), filters.NORMAL)
+
+	def test_filter_change_rate_limit(self):
+		self.assertEqual(filters.PREVENT_THREE_HZ_FLASH_MS, 200)
+		self.assertTrue(filters.filterChangeAllowed(None, 10.0))
+		self.assertFalse(filters.filterChangeAllowed(10.0, 10.199))
+		self.assertTrue(filters.filterChangeAllowed(10.0, 10.2))
+		self.assertTrue(filters.filterChangeAllowed(10.0, 10.5))
+
+
+class TrackingHealthTests(unittest.TestCase):
+	def test_announces_once_after_continuous_unavailability(self):
+		health = trackingHealth.TrackingHealth()
+		self.assertFalse(health.update(False, 0.0))
+		self.assertFalse(health.update(False, 0.9))
+		self.assertTrue(health.update(False, 1.0))
+		self.assertFalse(health.update(False, 5.0))
+
+	def test_available_sample_resets_failure_period(self):
+		health = trackingHealth.TrackingHealth()
+		self.assertFalse(health.update(False, 0.0))
+		self.assertTrue(health.update(False, 1.0))
+		self.assertFalse(health.update(True, 1.1))
+		self.assertFalse(health.update(False, 1.2))
+		self.assertFalse(health.update(False, 2.1))
+		self.assertTrue(health.update(False, 2.2))
+
+	def test_reset_clears_pending_period(self):
+		health = trackingHealth.TrackingHealth()
+		self.assertFalse(health.update(False, 0.0))
+		health.reset()
+		self.assertFalse(health.update(False, 5.0))
+		self.assertTrue(health.update(False, 6.0))
 
 
 if __name__ == "__main__":

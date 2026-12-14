@@ -15,7 +15,7 @@ from .. import nvdaCompat
 from . import geometry
 from .config import MagnifierSettings
 from .errorHandling import MagnifierStartError, RateLimitedLogger
-from .filterHandler import nextFilter
+from .filterHandler import filterChangeAllowed, nextFilter
 from .focusManager import FocusManager
 from .fullscreen import MagApi
 from .spotlight import OverviewManager
@@ -38,6 +38,7 @@ class MagnifierController:
 		self._manualSource = None
 		self._lastTracked = None
 		self._overviewZoom = None
+		self._lastFilterChange = None
 		self._log = RateLimitedLogger()
 
 	@property
@@ -69,7 +70,12 @@ class MagnifierController:
 	def _setOverviewZoom(self, zoom):
 		self._overviewZoom = None if zoom >= self.settings.zoomLevel else zoom
 		if self._active:
-			self._applyTransform()
+			try:
+				self._applyTransform()
+			except Exception:
+				# The regular timer retries and applies the normal consecutive-error policy; an
+				# overview restore failure must not leave the overview or timer state stuck.
+				log.debugWarning("Visual Tools: overview zoom update failed", exc_info=True)
 
 	def start(self):
 		if self._active:
@@ -101,11 +107,13 @@ class MagnifierController:
 		self._api.initialize()
 		self._active = True
 		self._paused = False
+		self._overview.cancel()
 		self._overviewZoom = None
 		self._errors = 0
 		self._manualSource = None
 		self._lastTracked = None
 		self._tracker.reset()
+		self._lastFilterChange = time.monotonic()
 		try:
 			self._applyFilter()
 			self._applyTransform()
@@ -129,7 +137,10 @@ class MagnifierController:
 			return
 		self._stopTimer()
 		self._cancelCurtainCheck()
-		self._overview.stop()
+		# Cancel silently: Screen Curtain may already own the shared magnification state, and a
+		# magnifier stop must not touch the API or announce "Back to normal view".
+		self._overview.cancel()
+		self._overviewZoom = None
 		self._active = False
 		self._paused = False
 		self._curtainStopped = False
@@ -232,6 +243,9 @@ class MagnifierController:
 		self._schedule()
 
 	def _applyFilter(self):
+		# Screen Curtain owns the shared full-screen color effect while it is active.
+		if nvdaCompat.screenCurtainEnabled():
+			return
 		try:
 			self._api.setColorEffect(self.settings.colorFilter)
 		except Exception:
@@ -240,6 +254,9 @@ class MagnifierController:
 	def _applyTransform(self):
 		if not self._active:
 			return
+		# Never race Screen Curtain for the shared Windows Magnification API state.
+		if nvdaCompat.screenCurtainEnabled():
+			return
 		displayWidth, displayHeight = self._api.displaySize
 		zoom = self._overviewZoom or self.settings.zoomLevel
 		if self._overview.active:
@@ -247,6 +264,8 @@ class MagnifierController:
 			return
 
 		point = self._tracker.getCurrentPoint()
+		takeAnnouncement = getattr(self._tracker, "takeUnavailableAnnouncement", None)
+		announceTrackingUnavailable = bool(takeAnnouncement and takeAnnouncement())
 		if point != self._lastTracked:
 			self._lastTracked = point
 			self._manualSource = None
@@ -274,6 +293,13 @@ class MagnifierController:
 				zoom,
 			)
 		self._api.setTransform(zoom, left, top, width, height)
+		if (
+			announceTrackingUnavailable
+			and self._manualSource is None
+			and self.settings.announceTrackingFailure
+		):
+			# Translators: Announced once when all enabled tracking sources are unavailable.
+			self._announce(_("Magnifier tracking unavailable"))
 
 	def _currentSource(self):
 		displayWidth, displayHeight = self._api.displaySize
@@ -291,8 +317,18 @@ class MagnifierController:
 	def zoomOut(self):
 		self._zoomBy(-self.settings.zoomStep)
 
+	def _endOverviewForDirectViewCommand(self):
+		if self._overview.active:
+			self._overview.cancel()
+			self._overviewZoom = None
+			return True
+		return False
+
 	def _zoomBy(self, delta):
 		old = self.settings.zoomLevel
+		if self._overview.active:
+			# Zooming ends the overview and applies the new level immediately.
+			self._endOverviewForDirectViewCommand()
 		self.settings.zoomLevel = max(100, min(5000, old + delta))
 		if self._active:
 			self._manualSource = None
@@ -303,6 +339,12 @@ class MagnifierController:
 		self._announce(_("{zoom} percent").format(zoom=self.settings.zoomLevel))
 
 	def cycleFilter(self):
+		now = time.monotonic()
+		if not filterChangeAllowed(self._lastFilterChange, now):
+			# Ignore rapid repeated presses so the full-screen color effect cannot flash faster
+			# than the three-flash guidance; the announced filter always matches the setting.
+			return
+		self._lastFilterChange = now
 		self.settings.colorFilter = nextFilter(self.settings.colorFilter)
 		if self._active:
 			self._applyFilter()
@@ -318,6 +360,7 @@ class MagnifierController:
 	def pan(self, dxPercent, dyPercent):
 		if not self._active:
 			return
+		self._endOverviewForDirectViewCommand()
 		left, top, width, height = self._currentSource()
 		displayWidth, displayHeight = self._api.displaySize
 		self._manualSource = geometry.panSourceRect(
@@ -336,6 +379,7 @@ class MagnifierController:
 	def panToEdge(self, edge):
 		if not self._active:
 			return
+		self._endOverviewForDirectViewCommand()
 		current = self._currentSource()
 		displayWidth, displayHeight = self._api.displaySize
 		self._manualSource = geometry.edgeSourceRect(
@@ -367,6 +411,9 @@ class MagnifierController:
 	def applySettings(self):
 		if not self._active:
 			return
+		# A new zoom level or filter replaces the 1x overview immediately instead of letting the
+		# old saved zoom override the freshly saved settings when the overview expires.
+		self._endOverviewForDirectViewCommand()
 		self._applyFilter()
 		self._manualSource = None
 		self._applyTransform()
