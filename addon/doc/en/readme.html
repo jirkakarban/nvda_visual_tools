@@ -6,92 +6,580 @@
 </head>
 <body>
 <h1>NVDA Visual Tools</h1>
-<p>An NVDA add-on with a full-screen magnifier and per-object outline highlighting, implemented on
-public Windows and NVDA APIs.</p>
+<p>NVDA Visual Tools is an NVDA add-on with two independent features: a full-screen magnifier and
+per-object outline highlighting. Both are implemented on public Windows and NVDA APIs. The add-on
+interface and this guide are available in English and Czech.</p>
 
-<h2>Requirements</h2>
+<p><strong>Opening this guide again:</strong> in NVDA open Tools → Add-on Store, go to the
+<em>Installed add-ons</em> tab, select NVDA Visual Tools and choose <em>Help</em> from the actions
+menu (press the applications key, Enter, right-click, or double-click the add-on, or use the
+actions button in the details panel).</p>
+
+<h2>Contents</h2>
+<ul>
+<li><a href="#requirements">Requirements and installation</a></li>
+<li><a href="#magnifier">Magnifier</a></li>
+<li><a href="#magnifier-commands">Magnifier commands</a></li>
+<li><a href="#magnifier-settings">Magnifier settings (Visual Tools)</a></li>
+<li><a href="#highlighting">Outline highlighting</a></li>
+<li><a href="#highlight-settings">Highlighter settings (Vision → Visual Tools Highlight)</a></li>
+<li><a href="#rules">Outline rules</a></li>
+<li><a href="#built-in">Built-in NVDA features</a></li>
+<li><a href="#troubleshooting">Troubleshooting</a></li>
+<li><a href="#limitations">Limitations</a></li>
+<li><a href="#privacy">Privacy and security</a></li>
+<li><a href="#uninstall">Uninstalling and restoring built-in behavior</a></li>
+<li><a href="#localization">Localization</a></li>
+<li><a href="#license">License and source</a></li>
+</ul>
+
+<h2 id="requirements">Requirements and installation</h2>
 <ul>
 <li>Windows 10 or 11.</li>
-<li>NVDA 2026.1 or later (last tested with 2026.3.1).</li>
+<li>NVDA 2026.1 or later (last tested with 2026.3.2).</li>
+<li>An installed copy of NVDA is recommended. Portable NVDA copies without UIAccess cannot remap
+mouse input for the magnifier, so clicks may be inaccurate there.</li>
 </ul>
+<p>Install the add-on from the Add-on Store or by opening the downloaded
+<code>.nvda-addon</code> file, then restart NVDA when prompted. After installation the add-on adds
+the settings panels described below. No configuration is required to try the features; the
+default settings work out of the box.</p>
 
-<h2>Magnifier commands</h2>
+<h2 id="magnifier">Magnifier</h2>
+<p>The magnifier enlarges the primary display in full-screen view. It supports zoom from 100% to
+5000%, color filters, tracking of the mouse, system focus and caret, review cursor, and navigator
+object, manual panning, and a temporary entire-screen overview. It does not capture the screen to
+disk.</p>
+
+<h3 id="magnifier-commands">Magnifier commands</h3>
+<p>All commands are listed in NVDA's Input Gestures dialog (NVDA menu → Preferences → Input
+Gestures) under the category “Visual Tools”. You can change the default gestures or add gestures
+there; the table shows the defaults.</p>
 <table>
-<tr><th>Command</th><th>Default gesture</th></tr>
-<tr><td>Toggle the Visual Tools magnifier</td><td>NVDA+shift+w</td></tr>
-<tr><td>Zoom in / out</td><td>NVDA+shift+= / NVDA+shift+-</td></tr>
-<tr><td>Cycle color filter</td><td>NVDA+shift+i</td></tr>
-<tr><td>Pan left / right / up / down</td><td>NVDA+alt+arrows</td></tr>
-<tr><td>Pan to an edge</td><td>NVDA+shift+alt+arrows</td></tr>
-<tr><td>Entire-screen overview</td><td>NVDA+shift+l</td></tr>
+<thead>
+<tr><th scope="col">Command</th><th scope="col">Default gesture</th><th scope="col">What it does</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Toggle the Visual Tools magnifier</td>
+<td><kbd>NVDA+shift+w</kbd></td>
+<td>Starts or stops the add-on magnifier and saves the enable setting. Announces whether the
+magnifier is enabled or disabled.</td>
+</tr>
+<tr>
+<td>Zoom in / Zoom out</td>
+<td><kbd>NVDA+shift+=</kbd> / <kbd>NVDA+shift+-</kbd></td>
+<td>Changes the zoom level by the configured zoom step (clamped to 100–5000%), announces the new
+percentage, and saves it.</td>
+</tr>
+<tr>
+<td>Cycle color filter</td>
+<td><kbd>NVDA+shift+i</kbd></td>
+<td>Cycles Normal → Grayscale → Inverted, applies the filter immediately, and announces its
+name.</td>
+</tr>
+<tr>
+<td>Pan left / right / up / down</td>
+<td><kbd>NVDA+alt+left/right/up/down arrow</kbd></td>
+<td>Moves the magnified view manually by the configured pan step. The manual position lasts until
+the tracked point moves, you zoom, or magnifier settings are applied.</td>
+</tr>
+<tr>
+<td>Pan to the left / right / top / bottom edge</td>
+<td><kbd>NVDA+shift+alt+left/right/up/down arrow</kbd></td>
+<td>Moves the magnified view directly to that edge of the primary display.</td>
+</tr>
+<tr>
+<td>Entire-screen overview</td>
+<td><kbd>NVDA+shift+l</kbd></td>
+<td>Temporarily shows the whole screen at 100% zoom. Press again to return immediately, or let the
+overview idle time expire (see Advanced settings). Announces “Entire screen overview” and “Back to
+normal view”.</td>
+</tr>
+<tr>
+<td>Toggle follow mouse / system focus / review cursor / navigator object</td>
+<td>No default gesture</td>
+<td>Switches the corresponding tracking source on or off for the add-on magnifier and announces
+for example “Follow mouse on” or “Follow mouse off”.</td>
+</tr>
+<tr>
+<td>Cycle magnifier view</td>
+<td>No default gesture</td>
+<td>In this version only the full-screen view exists; the command announces that only the
+full-screen view is available.</td>
+</tr>
+</tbody>
 </table>
-<p>When the add-on magnifier is off, these gestures are passed to NVDA's built-in magnifier, so
-existing muscle memory keeps working. All commands can be remapped in NVDA menu → Preferences →
-Input Gestures, category “Visual Tools”.</p>
+<p>When the add-on magnifier is off, its zoom, filter, pan, overview, and follow commands are
+forwarded to NVDA's built-in magnifier (when NVDA provides the matching command), so existing
+shortcuts keep working. The toggle command always controls the add-on magnifier.</p>
+<p>If the magnifier is enabled in settings, it starts automatically when NVDA starts. If another
+magnifier or Screen Curtain blocks startup, NVDA announces the reason and your enabled preference
+is kept so you can retry later.</p>
 
-<h2>Settings</h2>
+<h3 id="magnifier-settings">Magnifier settings (Visual Tools)</h3>
+<p>Open NVDA menu → Preferences → Settings → <strong>Visual Tools</strong>. The panel has three
+groups (<em>Magnifier</em>, <em>Tracking</em>, and <em>Advanced</em>), a restore button, a
+diagnostics line, and a note pointing to the outline highlighter settings. The <strong>Enable
+Visual Tools magnifier</strong> checkbox starts or stops the magnifier immediately. The other
+magnifier options are applied when you confirm the dialog with OK or Apply; Cancel discards their
+unsaved changes. The settings are saved in the current NVDA configuration profile.</p>
+
+<table>
+<thead>
+<tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Values</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Enable Visual Tools magnifier</td>
+<td>Off</td>
+<td>Checkbox</td>
+<td>Enables the add-on magnifier and starts or stops it immediately. When checked, the magnifier
+starts automatically at NVDA startup.</td>
+</tr>
+<tr>
+<td>Zoom level (percent)</td>
+<td>200</td>
+<td>100–5000</td>
+<td>Current magnification level. It is also changed by the zoom in and zoom out commands, and
+changes are saved.</td>
+</tr>
+<tr>
+<td>Zoom step (percent)</td>
+<td>50</td>
+<td>10–100</td>
+<td>How much the zoom in and zoom out commands change the zoom level.</td>
+</tr>
+<tr>
+<td>Color filter</td>
+<td>Normal</td>
+<td>Normal, Grayscale, Inverted</td>
+<td>Color effect applied to the magnified screen. The Cycle color filter command changes it
+too.</td>
+</tr>
+<tr>
+<td>Pan step (percent)</td>
+<td>10</td>
+<td>1–100</td>
+<td>Distance of one pan command, as a percentage of the visible magnified area. A value of 100
+moves by one full view width or height, limited by the display edges. Edge commands jump directly
+to an edge.</td>
+</tr>
+</tbody>
+</table>
+
+<p><strong>Tracking</strong> controls which sources move the magnifier. Every source can be
+enabled or disabled separately; the changes are applied when you confirm the settings dialog.</p>
+<table>
+<thead>
+<tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Values</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Follow mouse</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Tracks pointer movement and keeps tracking while the left mouse button is held down.</td>
+</tr>
+<tr>
+<td>Follow system focus and caret</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Tracks keyboard focus and the text caret.</td>
+</tr>
+<tr>
+<td>Follow review cursor</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Tracks NVDA's review cursor.</td>
+</tr>
+<tr>
+<td>Follow navigator object</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Tracks NVDA's navigator object.</td>
+</tr>
+<tr>
+<td>Prefer the caret over the focus rectangle</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>When following focus and a text caret is available, centers on the caret instead of the center
+of the focused control's rectangle. If no caret is available, the focus rectangle is used.</td>
+</tr>
+<tr>
+<td>Tracking mode</td>
+<td>Center</td>
+<td>Center, Relative</td>
+<td><em>Center</em> keeps the tracked point in the middle of the magnified view, clamped at the
+display edges. <em>Relative</em> positions the view relative to the mouse pointer so the pointer
+keeps its relative position within the magnified view.</td>
+</tr>
+</tbody>
+</table>
+<p>When several sources change at once, mouse changes take priority, then system focus and caret,
+review cursor, and navigator object. The navigator object takes priority in the special case when
+focus and navigator move together and the review cursor does not (for example table navigation
+with numpad keys). A source is followed only when its Follow checkbox is checked. If no enabled
+source moves, the view stays where it is (or where you panned it) until an enabled source moves or
+you zoom or apply settings. The follow toggle commands change these checkboxes immediately and
+save them.</p>
+
+<p><strong>Advanced</strong> contains timing and conflict options.</p>
+<table>
+<thead>
+<tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Values</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Update interval (ms)</td>
+<td>30</td>
+<td>10–1000</td>
+<td>How often the magnifier refreshes tracking and the magnified view. Lower values react faster
+and use more CPU; higher values are lighter.</td>
+</tr>
+<tr>
+<td>Overview idle time (ms)</td>
+<td>5000</td>
+<td>1000–60000</td>
+<td>How long the entire-screen overview stays active without another magnifier command. While the
+overview is active, zoom, filter, pan, edge, and follow commands restart this countdown. When it
+expires, the previous zoom is restored and “Back to normal view” is announced.</td>
+</tr>
+<tr>
+<td>Conflict check</td>
+<td>All checks</td>
+<td>Window check, Transform check, All checks</td>
+<td>How the add-on checks for a conflicting magnifier before starting. <em>Window check</em> looks
+for the Windows Magnifier window; <em>Transform check</em> reads the current full-screen
+magnification transform; <em>All checks</em> does both. If a conflict is detected, the magnifier
+refuses to start and announces that another magnifier application may already be running.</td>
+</tr>
+<tr>
+<td>Announce tracking failures</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>When checked, the error that caused the magnifier to stop after repeated failures is stored in
+the Diagnostics line. Regardless of this option, the magnifier announces “The magnifier stopped
+because of repeated errors.” when it stops after consecutive errors.</td>
+</tr>
+</tbody>
+</table>
+
+<p><strong>Diagnostics</strong> is a read-only status line at the bottom of the panel. It shows
+<code>Active: yes/no</code> (whether the add-on magnifier is currently running) and
+<code>Last error: none/message</code> (the last startup or tracking error, or “none”). It refreshes
+when the panel opens, when you toggle the magnifier, and when you save settings.</p>
+
+<p><strong>Restore built-in magnifier and highlight</strong> stops and turns off both add-on
+features, restores NVDA's built-in magnifier and Visual Highlight settings from the snapshot taken
+when the add-on took over, and announces “Built-in magnifier and highlight restored.” It also saves
+both add-on features as disabled so they do not take over again on the next NVDA start. Use it if
+the built-in features seem stuck or before removing the add-on.</p>
+
+<h2 id="highlighting">Outline highlighting</h2>
+<p>The highlighter draws click-through outlines around objects tracked by NVDA: system focus,
+navigator object, review cursor, browse-mode caret, and math expressions (NVDA 2026.3 and later).
+Outlines are drawn on top of all windows, never take focus, never block mouse clicks, and have no
+background fill in this version. By default the focused object gets a red, 3-pixel solid outline
+with a 5-pixel margin; you can change that default and add rules for specific targets, object
+roles, applications, and window classes.</p>
+
+<h3 id="highlight-settings">Highlighter settings (Vision → Visual Tools Highlight)</h3>
+<p>Open NVDA menu → Preferences → Settings → <strong>Vision</strong> → <strong>Visual Tools
+Highlight</strong>. The panel contains the enable checkbox, the <em>Default outline</em> group, the
+<em>Behavior</em> group, and the <em>Rules</em> group. The <strong>Enable outline
+highlighting</strong> checkbox applies immediately (starts or stops the add-on provider) and is
+saved. The styling, behavior and rule changes are applied when you confirm the dialog with OK or
+Apply; Cancel discards those unsaved changes.</p>
+
+<table>
+<thead>
+<tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Values</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Enable outline highlighting</td>
+<td>Off (on a new installation)</td>
+<td>Checkbox</td>
+<td>Enables the add-on outline highlighter. While it runs, NVDA's built-in Visual Highlight is
+suppressed for the current session. If the add-on highlighter cannot start, NVDA restores the
+built-in one and announces “Visual Tools highlighting could not start; built-in Visual Highlight
+restored.”</td>
+</tr>
+<tr>
+<td>Color (#RRGGBB)</td>
+<td>#FF0000</td>
+<td>#RRGGBB</td>
+<td>Default outline color. Enter six hexadecimal digits with a leading #, or activate
+<em>Choose…</em> to open the standard Windows color picker. The swatch next to the field shows the
+current color and is announced as “Selected color”. An invalid value is rejected with “The outline
+color must be in #RRGGBB format.”</td>
+</tr>
+<tr>
+<td>Width (px)</td>
+<td>3</td>
+<td>1–20</td>
+<td>Outline thickness in pixels; it scales with the display DPI.</td>
+</tr>
+<tr>
+<td>Style</td>
+<td>Solid</td>
+<td>Solid, Dash, Dot, Dash-dot, Dash-dot-dot</td>
+<td>Line pattern of the outline.</td>
+</tr>
+<tr>
+<td>Margin (px)</td>
+<td>5</td>
+<td>0–20</td>
+<td>Space in pixels added around the target rectangle; it scales with the display DPI. A value of 0
+draws the outline directly on the object's rectangle.</td>
+</tr>
+<tr>
+<td>Hide extra caret outline in editable fields</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>When focus is in an editable control (such as an edit field, combo box, spin button, or any
+control reporting an editable state), hides the browse-mode or review caret outline inside that
+field so it does not add a small square inside the field; the field's focus outline remains
+visible. Uncheck it to always show every outline.</td>
+</tr>
+</tbody>
+</table>
+
+<h3 id="rules">Outline rules</h3>
+<p>Rules override the default outline for objects they match. They are listed in the
+<em>Rules</em> group of the highlighter panel; each row shows target / role / application / color.
+Use <em>Add</em>, <em>Edit</em>, and <em>Remove</em> to manage the list. Changes to the list take
+effect when you confirm the settings dialog with OK or Apply; Cancel discards them. Up to 200
+rules can be stored; trying to add more shows “The maximum number of outline rules is 200.”</p>
+<p><em>Add</em> and <em>Edit</em> open the <em>Outline rule</em> dialog with these fields:</p>
+<table>
+<thead>
+<tr><th scope="col">Field</th><th scope="col">Default</th><th scope="col">Values</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Target</td>
+<td>Any</td>
+<td>Any, System focus, Navigator object, Review cursor, Browse mode, Math</td>
+<td>Limits the rule to one highlighting context. <em>Any</em> matches every context.</td>
+</tr>
+<tr>
+<td>Role</td>
+<td>Any</td>
+<td>Any or an NVDA object role</td>
+<td>Matches the role of the highlighted object, for example button, link, edit, check box, or
+list item. The list contains NVDA's role names; <em>Any</em> matches every role.</td>
+</tr>
+<tr>
+<td>Application</td>
+<td>Empty (any)</td>
+<td>Text</td>
+<td>Matches the application name reported by NVDA's app module, usually the program name without
+<code>.exe</code> (for example <code>notepad++</code> or <code>firefox</code>). Matching ignores
+case. Leave blank to match all applications.</td>
+</tr>
+<tr>
+<td>Window class</td>
+<td>Empty (any)</td>
+<td>Text</td>
+<td>Matches the Windows window class name exactly (case-sensitive). Leave blank to match all
+windows.</td>
+</tr>
+<tr>
+<td>Color (#RRGGBB)</td>
+<td>#FF0000</td>
+<td>#RRGGBB</td>
+<td>Rule outline color, entered or picked with <em>Choose…</em> and the swatch in the same way as
+the default color.</td>
+</tr>
+<tr>
+<td>Width (px)</td>
+<td>3</td>
+<td>1–20</td>
+<td>Rule outline thickness.</td>
+</tr>
+<tr>
+<td>Style</td>
+<td>Solid</td>
+<td>Solid, Dash, Dot, Dash-dot, Dash-dot-dot</td>
+<td>Rule line style.</td>
+</tr>
+<tr>
+<td>Margin (px)</td>
+<td>5</td>
+<td>0–20</td>
+<td>Rule margin around the rectangle.</td>
+</tr>
+<tr>
+<td>Priority</td>
+<td>50</td>
+<td>0–10000</td>
+<td>Rule priority; lower numbers are tried first.</td>
+</tr>
+<tr>
+<td>Enabled</td>
+<td>Checked</td>
+<td>Checkbox</td>
+<td>Uncheck to keep the rule stored but ignored while highlighting.</td>
+</tr>
+</tbody>
+</table>
+
+<h4>How rules are evaluated</h4>
 <ul>
-<li><strong>NVDA menu → Preferences → Settings → Visual Tools</strong>: enable the magnifier, zoom
-level and step, color filter, pan step, tracking sources (mouse, system focus/caret, review cursor,
-navigator object), prefer-caret, center/relative tracking, update interval, failure announcements,
-diagnostics, and a “Restore built-in magnifier and highlight” button.</li>
-<li><strong>NVDA menu → Preferences → Settings → Vision → Visual Tools Highlight</strong>: enable
-outline highlighting, default color/width/style/margin (the color field has a swatch and a
-“Choose…” button that opens the standard Windows color picker), a “Hide extra caret outline in editable
-fields” option, and rules.</li>
+<li>All non-empty conditions must match the highlighted object and context (logical AND).
+<em>Any</em> and blank fields are wildcards. The application match ignores case; the window class
+match is exact and case-sensitive.</li>
+<li>Only enabled rules are considered. They are sorted by priority in ascending order (lower
+number first); the first matching rule provides the entire outline style (color, width, style,
+margin). If no rule matches, the default outline is used.</li>
+<li>A rule can be broad or narrow: a rule with only <em>Target</em> set gives that target its own
+style everywhere; a rule with <em>Target</em> and <em>Role</em> set styles that role only within
+that target; adding <em>Application</em> or <em>Window class</em> limits the rule further.</li>
+<li>When two highlighted targets produce exactly the same rectangle, only one outline is drawn,
+using the style from the first target in this order: system focus, navigator object, browse mode,
+review cursor.</li>
 </ul>
-<p>Enabling either add-on feature suppresses NVDA's built-in counterpart for the current session.
-The built-in setting is never written as disabled; it is restored when the add-on feature is
-disabled or the add-on is removed.</p>
 
-<h2>Outline rules</h2>
-<p>A rule matches a highlight target (System focus, Navigator object, Review cursor, Browse mode,
-Math), a role (for example Button, Link, Editable text), an application name, a window class, or any
-combination. Empty fields are wildcards. To give one target its own style, add a rule with only the
-target set (for example target Navigator object, color green); to style a role only within one
-target, set both. Rules are sorted by priority (lower first); the first match wins, otherwise the
-default outline is used. When two targets overlap exactly, only one outline is drawn, in the order
-focus, navigator, browse mode, review.</p>
-<p>Colors use <code>#RRGGBB</code>. Next to every color field a swatch shows the current color, and
-the “Choose…” button opens the standard Windows color picker. Width and margin are in pixels and
-scale with the display DPI. v1 draws outlines only (no background fill).</p>
-<p>The optional “Hide extra caret outline in editable fields” setting hides the small browse-mode or
-review caret outline when it lies inside the focused edit field; the field’s focus outline remains
-visible.</p>
+<h4>Example rules</h4>
+<ol>
+<li><strong>Green outline for focused buttons:</strong> Target <em>System focus</em>, Role
+<em>button</em>, Application blank, Window class blank, Color <code>#00FF00</code>, Width 4, Style
+Solid, Margin 6, Priority 10, Enabled checked. This rule applies in every application and is
+checked before rules with higher priority numbers and before the default.</li>
+<li><strong>Yellow outline for the review cursor:</strong> Target <em>Review cursor</em>, Role
+<em>Any</em>, Color <code>#FFFF00</code>, Width 2, Style Solid, Margin 2, Priority 80, Enabled
+checked. Because only the target is set, it gives the review cursor its own style regardless of
+object role or application.</li>
+<li><strong>Blue dashed outline for focused edit fields in Firefox:</strong> Target <em>System
+focus</em>, Role <em>edit</em>, Application <code>firefox</code>, Window class blank,
+Color <code>#0000FF</code>, Width 2, Style Dash, Margin 3, Priority 20, Enabled checked.</li>
+</ol>
+<p>To change a rule, select it and choose <em>Edit</em>. To turn a rule off temporarily without
+losing it, edit it and uncheck <em>Enabled</em>. <em>Remove</em> deletes the selected rule from
+the panel list (confirm with OK or Apply to save the list).</p>
+<p><strong>Colors and appearance.</strong> Colors use the format <code>#RRGGBB</code>
+(case-insensitive): a # followed by six hexadecimal digits. Next to every color field is a swatch
+showing the current color, announced as “Selected color”, and a <em>Choose…</em> button that opens
+the standard Windows color picker. Width and margin are in pixels and scale with the display DPI,
+so outlines keep a consistent visual weight at different display scaling settings. Width values
+1–20 px and margin values 0–20 px are accepted. Pure magenta <code>#FF00FF</code> is reserved
+internally as the transparency key, so an outline color of <code>#FF00FF</code> is shifted
+slightly to remain visible. Outlines are crisp, without anti-aliasing, and v1 draws outlines only
+(no background fill).</p>
 
-<h2>Limitations</h2>
+<h2 id="built-in">Built-in NVDA features</h2>
+<p>Each add-on feature replaces its NVDA built-in counterpart independently for the current
+session:</p>
 <ul>
-<li>Full-screen view only in this version; fixed, docked, and lens views are not implemented.</li>
+<li><strong>Magnifier:</strong> enabling the add-on magnifier stops NVDA's built-in magnifier and
+temporarily sets the built-in magnifier setting off for the session. The original built-in setting
+is preserved and restored when you disable the add-on magnifier or remove the add-on. When the
+add-on magnifier is off, the magnifier commands are forwarded to the built-in magnifier.</li>
+<li><strong>Outline highlighting:</strong> enabling the add-on highlighter stops NVDA's built-in
+Visual Highlight and temporarily disables its setting for the session. The built-in setting is
+restored when you disable the add-on highlighter, remove the add-on, or if the add-on highlighter
+fails to start. Only one highlighter runs at a time.</li>
+</ul>
+<p>NVDA's built-in settings are never permanently changed to off by taking over; the add-on
+remembers whether each built-in feature was on before it took over. If something appears stuck,
+use <em>Restore built-in magnifier and highlight</em> in the Visual Tools settings panel (see
+above).</p>
+
+<h2 id="troubleshooting">Troubleshooting</h2>
+<ul>
+<li><strong>The magnifier does not start.</strong> NVDA announces the reason: “Cannot start the
+magnifier while the screen curtain is active.” when Screen Curtain is on, or “Cannot start the
+magnifier. Another magnifier application may already be running.” when the Conflict check detects
+Windows Magnifier. Close the conflicting magnifier or turn off Screen Curtain, then toggle the
+magnifier again. Your enabled preference is kept after a failed start, and Diagnostics shows the
+last error.</li>
+<li><strong>The magnifier stopped by itself.</strong> After repeated update errors it stops and
+announces “The magnifier stopped because of repeated errors.” Check Diagnostics for the last error
+and try enabling it again. If the problem persists, use <em>Restore built-in magnifier and
+highlight</em> or restart NVDA.</li>
+<li><strong>The magnifier does not follow something.</strong> Check that the corresponding Follow
+checkbox is enabled and that at least one tracking source is changing. The Follow commands save
+their changes immediately. A manual pan holds the view until a tracked point moves, you zoom, or
+settings are applied. Remember that <em>Prefer the caret over the focus rectangle</em> follows the
+text caret when one is available.</li>
+<li><strong>An outline color is rejected.</strong> Use exactly #RRGGBB: a # followed by six
+hexadecimal digits (0–9, A–F). The <em>Choose…</em> button always produces a valid color.</li>
+<li><strong>No outlines appear or a rule has no effect.</strong> Make sure outline highlighting is
+enabled and saved, and that the rule is enabled. Check every non-blank condition: a different
+target, role, application, or window class prevents a match. The Math target requires NVDA 2026.3
+or later. <em>Hide extra caret outline in editable fields</em> intentionally hides caret outlines
+inside focused editable fields. If the add-on highlighter cannot start, NVDA restores the built-in
+Visual Highlight and announces it.</li>
+<li><strong>Outlines lag behind scrolling.</strong> Outlines are re-checked about ten times per
+second (every 100 ms), so scrolling and other movement are followed within about 0.1 s; very fast
+or animated motion can show a brief lag.</li>
+<li><strong>A feature is unavailable after installation or a language change.</strong> Restart
+NVDA when prompted after installing or enabling the add-on; changing NVDA's interface language
+also requires a restart. If the add-on is disabled in the Add-on Store, enable it and restart
+NVDA.</li>
+</ul>
+
+<h2 id="limitations">Limitations</h2>
+<ul>
+<li>Full-screen view only; fixed, docked, and lens views are not implemented. The Cycle magnifier
+view command only announces this limitation.</li>
 <li>The magnifier follows the primary display in this version.</li>
-<li>Portable NVDA copies without UIAccess cannot remap mouse input for the magnifier; clicks may be
-inaccurate.</li>
-<li>Smooth edges/font enhancement are not provided (the highlighter draws crisp outlines only).</li>
-<li>Outlines are re-checked about ten times per second, so they follow mouse-wheel scrolling and other
-movement within about 0.1 s. Very fast or animated movement can still show a brief lag.</li>
-<li>Math outlines follow the browse cursor; navigating within the math expression updates them
-immediately.</li>
-<li>Windows Magnifier is detected best-effort; if it is already running, the add-on refuses to start
-rather than conflicting.</li>
+<li>Portable NVDA copies without UIAccess cannot remap mouse input for the magnifier; clicks may
+be inaccurate. An installed NVDA copy is recommended.</li>
+<li>Smooth edges and font enhancement are not provided; the highlighter draws crisp outlines
+only, with no background fill.</li>
+<li>Highlighter rectangles come from NVDA and Windows accessibility APIs. Controls or content
+without a usable rectangle (some custom controls, Java applications, OCR results, or unsupported
+application surfaces) may not show outlines.</li>
+<li>Math target and math navigation outlines require NVDA 2026.3 or later; on NVDA 2026.1 and
+2026.2 the Math target has no effect. Math outlines follow the browse-mode caret and update
+immediately when navigating within the math expression.</li>
+<li>Windows Magnifier detection is best-effort (window check and/or magnification transform probe
+according to the Conflict check setting); if a conflicting magnifier is detected, the add-on
+refuses to start rather than risk a conflict.</li>
+<li>The default pan gestures include the Alt key; as with other Alt shortcuts, they may close an
+open application menu. Choose different gestures in Input Gestures if needed.</li>
+<li>Outlines are re-checked by polling about ten times per second; extremely fast or animated
+movement can briefly lag behind.</li>
+<li>Screen Curtain: the magnifier cannot start while Screen Curtain is active. If Screen Curtain
+turns on while the magnifier is running, the magnifier stops without resetting the shared
+magnification state and restarts automatically after Screen Curtain is turned off (if it is still
+enabled). Highlight overlays are hidden while Screen Curtain is active and return when it is
+turned off. Both features pause on the secure desktop and resume afterwards.</li>
 </ul>
 
-<h2>Privacy and security</h2>
+<h2 id="privacy">Privacy and security</h2>
 <ul>
 <li>No network access, telemetry, auto-update, or screen capture to disk.</li>
-<li>Config is parsed defensively; malformed values fall back to defaults.</li>
-<li>Outline windows are click-through, never take focus, and are hidden/destroyed when the provider
-stops. The magnifier pauses on the secure desktop and while the Screen Curtain is active.</li>
+<li>Outline windows are click-through, never take focus, and are hidden or destroyed when the
+provider stops. The magnifier pauses on the secure desktop, and highlight overlays are suspended
+there.</li>
+<li>Configuration is parsed defensively; malformed values fall back to defaults.</li>
+<li>The add-on does not store or transmit screen content; diagnostics keep only an error
+message.</li>
 </ul>
 
-<h2>Uninstalling</h2>
-<p>Removing the add-on restores the built-in magnifier and Visual Highlight settings from the
-snapshot taken when the add-on took over. If anything looks wrong, use “Restore built-in magnifier
-and highlight” in the Visual Tools settings panel before removing the add-on. This also turns the add-on features off.</p>
+<h2 id="uninstall">Uninstalling and restoring built-in behavior</h2>
+<p>To remove the add-on, open NVDA menu → Tools → Add-on Store, go to the <em>Installed
+add-ons</em> tab, select NVDA Visual Tools, choose <em>Remove</em> from the actions menu, and
+restart NVDA when prompted. Removal restores the built-in magnifier and Visual Highlight settings
+from the snapshot taken when the add-on took over, and removes the add-on's stored settings.</p>
+<p>To turn off the add-on features without removing the add-on, uncheck their enable checkboxes.
+To turn both features off and immediately restore NVDA's built-in magnifier and Visual Highlight,
+use <em>Restore built-in magnifier and highlight</em> in Settings → Visual Tools; this also saves
+both add-on features as disabled. If anything looks wrong with the built-in features, use that
+button before removing the add-on.</p>
 
-<h2>Localization</h2>
-<p>English and Czech are supported. The add-on follows NVDA's interface language; changing it
-requires an NVDA restart.</p>
+<h2 id="localization">Localization</h2>
+<p>English and Czech are supported for the add-on interface, settings, announcements, and
+documentation. The add-on and this guide follow NVDA's interface language, falling back to English
+if a translation is missing; changing NVDA's interface language requires restarting NVDA.</p>
 
-<h2>License</h2>
-<p>GNU General Public License, version 2 or later.</p>
+<h2 id="license">License and source</h2>
+<p>GNU General Public License, version 2 or later. The license text (<code>COPYING.txt</code>) is
+included in the add-on package. Source code and issue tracker:
+<a href="https://github.com/jirkakarban/nvda_visual_tools">https://github.com/jirkakarban/nvda_visual_tools</a>.</p>
 </body>
 </html>

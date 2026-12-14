@@ -87,6 +87,9 @@ def _addColorRow(parent, helper, label, value):
 	textCtrl.SetName(label)
 	row.Add(textCtrl, proportion=1, flag=wx.ALIGN_CENTER_VERTICAL)
 	swatch = wx.Panel(parent, size=(24, 24), style=wx.BORDER_SIMPLE)
+	# Translators: Accessible name of the color preview swatch next to a color field.
+	# SetLabel (not SetName) updates the native window text that MSAA/NVDA exposes.
+	swatch.SetLabel(_("Selected color"))
 
 	def updateSwatch(event=None):
 		value = textCtrl.GetValue()

@@ -34,7 +34,7 @@ foreach ($dir in @("globalPlugins", "visionEnhancementProviders", "locale", "doc
   Copy-Item (Join-Path $src $dir) (Join-Path $stage $dir) -Recurse
 }
 Get-ChildItem $stage -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
-Get-ChildItem $stage -Recurse -File -Include "*.pyc", ".gitkeep", "*.po", "*.pot" | Remove-Item -Force
+Get-ChildItem $stage -Recurse -File -Include "*.pyc", ".gitkeep", "*.po", "*.pot", "*.po~", "*.mo~", "*.bak", "*.orig" | Remove-Item -Force
 
 $msgfmt = "C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe"
 if (-not (Test-Path $msgfmt)) {

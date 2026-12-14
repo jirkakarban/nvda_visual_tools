@@ -131,6 +131,12 @@ class ManifestTests(unittest.TestCase):
 		self.assertIn("def objectFromFocusedWindow", compat)
 		self.assertIn("getNVDAObjectFromEvent", compat)
 
+	def test_color_swatch_has_accessible_name(self):
+		panels = (ROOT / "addon/globalPlugins/nvdaVisualTools/settingsPanels.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertIn('swatch.SetLabel(_("Selected color"))', panels)
+
 	def test_suppression_flags_are_per_feature(self):
 		coordinator = ROOT / "addon/globalPlugins/nvdaVisualTools/coordinator.py"
 		text = coordinator.read_text(encoding="utf-8")
@@ -139,6 +145,71 @@ class ManifestTests(unittest.TestCase):
 		install = (ROOT / "addon/installTasks.py").read_text(encoding="utf-8")
 		self.assertIn("suppressMagnifier", install)
 		self.assertIn("suppressHighlighter", install)
+
+
+class DocumentationTests(unittest.TestCase):
+	DOC_IDS = {
+		"requirements",
+		"magnifier",
+		"magnifier-commands",
+		"magnifier-settings",
+		"highlighting",
+		"highlight-settings",
+		"rules",
+		"built-in",
+		"troubleshooting",
+		"limitations",
+		"privacy",
+		"uninstall",
+		"localization",
+		"license",
+	}
+	REQUIRED_TEXT = {
+		"en": (
+			"Windows 10 or 11",
+			"2026.3.2",
+			"NVDA+shift+w",
+			"Enable Visual Tools magnifier",
+			"Enable outline highlighting",
+			"Hide extra caret outline in editable fields",
+			"Restore built-in magnifier and highlight",
+			"Selected color",
+			"#RRGGBB",
+			"Outline rule",
+			"Priority",
+		),
+		"cs": (
+			"Windows 10 nebo 11",
+			"2026.3.2",
+			"NVDA+shift+w",
+			"Povolit lupu Vizuálních nástrojů",
+			"Povolit zvýrazňování obrysů",
+			"Skrýt další obrys kurzoru v editačních polích",
+			"Obnovit vestavěnou lupu a zvýraznění na obrazovce",
+			"Vybraná barva",
+			"#RRGGBB",
+			"Pravidlo obrysu",
+			"Priorita",
+		),
+	}
+
+	def _doc(self, language):
+		doc_file = manifest_values()["docFileName"]
+		return (ROOT / "addon/doc" / language / doc_file).read_text(encoding="utf-8")
+
+	def test_documentation_covers_configuration_and_navigation(self):
+		for language, required in self.REQUIRED_TEXT.items():
+			text = self._doc(language)
+			self.assertIn(f'<html lang="{language}">', text)
+			ids = set(re.findall(r'\bid="([^"]+)"', text))
+			self.assertEqual(ids, self.DOC_IDS, language)
+			hrefs = set(re.findall(r'\bhref="#([^"]+)"', text))
+			self.assertTrue(hrefs, language)
+			self.assertLessEqual(hrefs, ids, language)
+			for snippet in required:
+				self.assertIn(snippet, text, f"{language}: {snippet}")
+			self.assertNotIn("2026.3.1", text)
+			self.assertNotIn("example.com", text)
 
 
 class CatalogTests(unittest.TestCase):

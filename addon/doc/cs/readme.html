@@ -6,95 +6,580 @@
 </head>
 <body>
 <h1>NVDA Visual Tools</h1>
-<p>Doplněk pro NVDA s lupou na celou obrazovku a zvýrazňováním obrysů objektů podle
-jejich typu. Je postavený na veřejných rozhraních Windows a NVDA.</p>
+<p>NVDA Visual Tools je doplněk pro NVDA se dvěma nezávislými funkcemi: lupou na celou obrazovku a
+zvýrazňováním obrysů objektů. Obě jsou postavené na veřejných rozhraních Windows a NVDA. Rozhraní
+doplňku i tato příručka jsou dostupné v angličtině a češtině.</p>
 
-<h2>Požadavky</h2>
+<p><strong>Opětovné otevření této příručky:</strong> v NVDA otevřete Nástroje → Katalog doplňků,
+přejděte na kartu <em>Nainstalované doplňky</em>, vyberte NVDA Visual Tools a v nabídce akcí zvolte
+<em>Nápověda</em> (stiskněte klávesu aplikací, Enter, klikněte pravým tlačítkem nebo na doplněk
+dvakrát klikněte, případně použijte tlačítko s nabídkou akcí v podrobnostech doplňku).</p>
+
+<h2>Obsah</h2>
+<ul>
+<li><a href="#requirements">Požadavky a instalace</a></li>
+<li><a href="#magnifier">Lupa</a></li>
+<li><a href="#magnifier-commands">Příkazy lupy</a></li>
+<li><a href="#magnifier-settings">Nastavení lupy (Vizuální nástroje)</a></li>
+<li><a href="#highlighting">Zvýrazňování obrysů</a></li>
+<li><a href="#highlight-settings">Nastavení zvýrazňování (Vizuální → Zvýraznění vizuálních nástrojů)</a></li>
+<li><a href="#rules">Pravidla obrysů</a></li>
+<li><a href="#built-in">Vestavěné funkce NVDA</a></li>
+<li><a href="#troubleshooting">Řešení potíží</a></li>
+<li><a href="#limitations">Omezení</a></li>
+<li><a href="#privacy">Soukromí a zabezpečení</a></li>
+<li><a href="#uninstall">Odinstalace a obnovení vestavěného chování</a></li>
+<li><a href="#localization">Lokalizace</a></li>
+<li><a href="#license">Licence a zdrojový kód</a></li>
+</ul>
+
+<h2 id="requirements">Požadavky a instalace</h2>
 <ul>
 <li>Windows 10 nebo 11.</li>
-<li>NVDA 2026.1 nebo novější (testováno s 2026.3.1).</li>
+<li>NVDA 2026.1 nebo novější (naposledy testováno s 2026.3.2).</li>
+<li>Doporučuje se instalovaná kopie NVDA. Přenosné kopie NVDA bez UIAccess nedokážou přemapovat
+vstup myši pro lupu, takže kliknutí v nich mohou být nepřesná.</li>
 </ul>
+<p>Doplněk nainstalujte z Katalogu doplňků nebo otevřením staženého souboru
+<code>.nvda-addon</code> a po výzvě restartujte NVDA. Po instalaci doplněk přidá níže popsané
+panely nastavení. K vyzkoušení funkcí není potřeba nic nastavovat; výchozí hodnoty fungují
+hned.</p>
 
-<h2>Příkazy lupy</h2>
+<h2 id="magnifier">Lupa</h2>
+<p>Lupa zvětšuje primární obrazovku v režimu celé obrazovky. Podporuje přiblížení od 100 % do
+5000 %, barevné filtry, sledování myši, systémového fokusu a kurzoru, čtecího kurzoru a
+prohlíženého objektu, ruční posouvání a dočasný přehled celé obrazovky. Neukládá snímky obrazovky
+na disk.</p>
+
+<h3 id="magnifier-commands">Příkazy lupy</h3>
+<p>Všechny příkazy jsou uvedené v dialogu NVDA Klávesové příkazy (Nabídka NVDA → Předvolby →
+Klávesové příkazy) v kategorii „Vizuální nástroje“. Výchozí gesta tam můžete změnit nebo přidat
+další; tabulka uvádí výchozí hodnoty.</p>
 <table>
-<tr><th>Příkaz</th><th>Výchozí gesto</th></tr>
-<tr><td>Přepnout lupu Vizuálních nástrojů</td><td>NVDA+shift+w</td></tr>
-<tr><td>Přiblížit / oddálit</td><td>NVDA+shift+= / NVDA+shift+-</td></tr>
-<tr><td>Přepnout barevný filtr</td><td>NVDA+shift+i</td></tr>
-<tr><td>Posun doleva / doprava / nahoru / dolů</td><td>NVDA+alt+šipky</td></tr>
-<tr><td>Posun k okraji</td><td>NVDA+shift+alt+šipky</td></tr>
-<tr><td>Přehled celé obrazovky</td><td>NVDA+shift+l</td></tr>
+<thead>
+<tr><th scope="col">Příkaz</th><th scope="col">Výchozí gesto</th><th scope="col">Co dělá</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Přepnout lupu Vizuálních nástrojů</td>
+<td><kbd>NVDA+shift+w</kbd></td>
+<td>Spustí nebo zastaví lupu doplňku a uloží nastavení povolení. Oznámí, zda je lupa zapnutá,
+nebo vypnutá.</td>
+</tr>
+<tr>
+<td>Přiblížit / oddálit</td>
+<td><kbd>NVDA+shift+=</kbd> / <kbd>NVDA+shift+-</kbd></td>
+<td>Změní úroveň přiblížení o nastavený krok přiblížení (omezeno na 100–5000 %), oznámí nové
+procento a uloží ho.</td>
+</tr>
+<tr>
+<td>Přepnout barevný filtr</td>
+<td><kbd>NVDA+shift+i</kbd></td>
+<td>Cyklicky přepíná Normální → Odstíny šedi → Obrácené, filtr okamžitě použije a oznámí jeho
+název.</td>
+</tr>
+<tr>
+<td>Posun doleva / doprava / nahoru / dolů</td>
+<td><kbd>NVDA+alt+šipky</kbd></td>
+<td>Ručně posune zvětšené zobrazení o nastavený krok posunu. Ruční pozice vydrží, dokud se
+nepohne sledovaný bod, nezměníte přiblížení nebo se nepoužijí nastavení lupy.</td>
+</tr>
+<tr>
+<td>Posun k levému / pravému / hornímu / dolnímu okraji</td>
+<td><kbd>NVDA+shift+alt+šipky</kbd></td>
+<td>Přesune zvětšené zobrazení přímo k danému okraji primární obrazovky.</td>
+</tr>
+<tr>
+<td>Přehled celé obrazovky</td>
+<td><kbd>NVDA+shift+l</kbd></td>
+<td>Dočasně zobrazí celou obrazovku při přiblížení 100 %. Opětovným stiskem se vrátíte okamžitě,
+jinak počkáte na vypršení doby nečinnosti přehledu (viz Pokročilé). Oznámí „Přehled celé
+obrazovky“ a „Zpět na normální zobrazení“.</td>
+</tr>
+<tr>
+<td>Přepnout sledování myši / systémového fokusu / čtecího kurzoru / prohlíženého objektu</td>
+<td>Bez výchozího gesta</td>
+<td>Zapne nebo vypne odpovídající zdroj sledování pro lupu doplňku a oznámí například „Sledovat
+myš: zapnuto“ nebo „Sledovat myš: vypnuto“.</td>
+</tr>
+<tr>
+<td>Přepnout zobrazení lupy</td>
+<td>Bez výchozího gesta</td>
+<td>V této verzi existuje jen zobrazení na celou obrazovku; příkaz oznámí, že dostupné je pouze
+zobrazení na celou obrazovku.</td>
+</tr>
+</tbody>
 </table>
-<p>Když je lupa doplňku vypnutá, gesta se předávají vestavěné lupě NVDA, takže zažité návyky
-fungují dál. Všechny příkazy lze změnit v nabídce NVDA → Předvolby → Vstupní gesta v kategorii
-„Vizuální nástroje“.</p>
+<p>Když je lupa doplňku vypnutá, její příkazy pro přiblížení, filtr, posun, přehled a sledování se
+předávají vestavěné lupě NVDA (pokud NVDA nabízí odpovídající příkaz), takže zažité zkratky
+fungují dál. Přepínací příkaz vždy ovládá lupu doplňku.</p>
+<p>Pokud je lupa povolená v nastavení, při spuštění NVDA se automaticky zapne. Pokud spuštění
+zablokuje jiná lupa nebo Clona obrazovky, NVDA oznámí důvod a vaše volba povolení zůstane
+zachována, abyste to mohli později zkusit znovu.</p>
 
-<h2>Nastavení</h2>
+<h3 id="magnifier-settings">Nastavení lupy (Vizuální nástroje)</h3>
+<p>Otevřete Nabídka NVDA → Předvolby → Nastavení → <strong>Vizuální nástroje</strong>. Panel
+obsahuje tři skupiny (<em>Lupa</em>, <em>Sledování</em> a <em>Pokročilé</em>), tlačítko pro
+obnovení, řádek diagnostiky a poznámku odkazující na nastavení zvýrazňování obrysů. Zaškrtávací
+políčko <strong>Povolit lupu Vizuálních nástrojů</strong> lupu okamžitě spustí nebo zastaví.
+Ostatní možnosti lupy se použijí po potvrzení dialogu tlačítkem OK nebo Použít; tlačítko Zrušit
+zahodí jejich neuložené změny. Nastavení se ukládá do aktuálního profilu konfigurace NVDA.</p>
+
+<table>
+<thead>
+<tr><th scope="col">Nastavení</th><th scope="col">Výchozí</th><th scope="col">Hodnoty</th><th scope="col">Popis</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Povolit lupu Vizuálních nástrojů</td>
+<td>Vypnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Zapne lupu doplňku a okamžitě ji spustí nebo zastaví. Je-li zaškrtnuté, lupa se při spuštění
+NVDA zapne automaticky.</td>
+</tr>
+<tr>
+<td>Přiblížení (%)</td>
+<td>200</td>
+<td>100–5000</td>
+<td>Aktuální úroveň přiblížení. Mění se také příkazy přiblížit a oddálit a změny se ukládají.</td>
+</tr>
+<tr>
+<td>Krok přiblížení (%)</td>
+<td>50</td>
+<td>10–100</td>
+<td>O kolik příkazy přiblížit a oddálit změní úroveň přiblížení.</td>
+</tr>
+<tr>
+<td>Barevný filtr</td>
+<td>Normální</td>
+<td>Normální, Odstíny šedi, Obrácené</td>
+<td>Barevný efekt použitý na zvětšenou obrazovku. Mění ho také příkaz Přepnout barevný filtr.</td>
+</tr>
+<tr>
+<td>Krok posunu (%)</td>
+<td>10</td>
+<td>1–100</td>
+<td>Vzdálenost jednoho příkazu posunu jako procento viditelné zvětšené plochy. Hodnota 100 posune
+zobrazení o celou šířku nebo výšku, omezeno okraji obrazovky. Příkazy k okraji skočí přímo na
+okraj.</td>
+</tr>
+</tbody>
+</table>
+
+<p><strong>Sledování</strong> určuje, které zdroje pohybují lupou. Každý zdroj lze zapnout nebo
+vypnout zvlášť; změny se použijí po potvrzení dialogu nastavení.</p>
+<table>
+<thead>
+<tr><th scope="col">Nastavení</th><th scope="col">Výchozí</th><th scope="col">Hodnoty</th><th scope="col">Popis</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Sledovat kurzor myši</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Sleduje pohyb ukazatele myši a pokračuje ve sledování, dokud je drženo levé tlačítko
+myši.</td>
+</tr>
+<tr>
+<td>Sledovat systémový fokus a kurzor</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Sleduje fokus klávesnice a textový kurzor.</td>
+</tr>
+<tr>
+<td>Sledovat čtecí kurzor</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Sleduje čtecí kurzor NVDA.</td>
+</tr>
+<tr>
+<td>Sledovat prohlížený objekt</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Sleduje prohlížený objekt NVDA.</td>
+</tr>
+<tr>
+<td>Upřednostnit kurzor před obdélníkem fokusu</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Při sledování fokusu a dostupném textovém kurzoru vycentruje pohled na kurzor místo středu
+obdélníku zaměřeného ovládacího prvku. Pokud kurzor není dostupný, použije se obdélník
+fokusu.</td>
+</tr>
+<tr>
+<td>Režim sledování</td>
+<td>Na střed</td>
+<td>Na střed, Relativní</td>
+<td><em>Na střed</em> udržuje sledovaný bod uprostřed zvětšeného zobrazení, omezeno okraji
+obrazovky. <em>Relativní</em> umisťuje zobrazení vzhledem k ukazateli myši, takže ukazatel
+zachovává svou relativní polohu ve zvětšeném zobrazení.</td>
+</tr>
+</tbody>
+</table>
+<p>Když se změní více zdrojů najednou, přednost mají změny myši, potom systémový fokus a kurzor,
+čtecí kurzor a prohlížený objekt. Prohlížený objekt má přednost ve zvláštním případě, kdy se fokus
+a prohlížený objekt pohybují společně a čtecí kurzor se nemění (například navigace v tabulce
+numerickou klávesnicí). Zdroj se sleduje jen tehdy, když je zaškrtnuté jeho políčko Sledovat.
+Pokud se žádný zapnutý zdroj nepohybuje, zobrazení zůstane tam, kde je (nebo kam jste ho
+posunuli), dokud se nějaký zapnutý zdroj nepohne, nezměníte přiblížení nebo nepoužijete nastavení.
+Přepínací příkazy sledování mění tato zaškrtávací políčka okamžitě a ukládají je.</p>
+
+<p><strong>Pokročilé</strong> obsahuje možnosti časování a kontroly konfliktů.</p>
+<table>
+<thead>
+<tr><th scope="col">Nastavení</th><th scope="col">Výchozí</th><th scope="col">Hodnoty</th><th scope="col">Popis</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Interval aktualizace (ms)</td>
+<td>30</td>
+<td>10–1000</td>
+<td>Jak často lupa obnovuje sledování a zvětšené zobrazení. Nižší hodnoty reagují rychleji a
+používají více procesoru; vyšší hodnoty jsou úspornější.</td>
+</tr>
+<tr>
+<td>Doba nečinnosti přehledu (ms)</td>
+<td>5000</td>
+<td>1000–60000</td>
+<td>Jak dlouho zůstane přehled celé obrazovky aktivní bez dalšího příkazu lupy. Když je přehled
+aktivní, příkazy pro přiblížení, filtr, posun, okraje a sledování znovu spustí toto odpočítávání.
+Po vypršení se obnoví předchozí přiblížení a oznámí se „Zpět na normální zobrazení“.</td>
+</tr>
+<tr>
+<td>Kontrola konfliktu</td>
+<td>Všechny kontroly</td>
+<td>Kontrola okna, Kontrola transformace, Všechny kontroly</td>
+<td>Jak doplněk před spuštěním zkontroluje konflikt s jinou lupou. <em>Kontrola okna</em> hledá
+okno lupy Windows; <em>Kontrola transformace</em> čte aktuální transformaci zvětšení na celou
+obrazovku; <em>Všechny kontroly</em> provádí obojí. Pokud zjistí konflikt, lupa odmítne spuštění a
+oznámí, že už může být spuštěná jiná zvětšovací aplikace.</td>
+</tr>
+<tr>
+<td>Ohlašovat chyby sledování</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Je-li zaškrtnuté, chyba, která způsobila zastavení lupy po opakovaných selháních, se uloží do
+řádku Diagnostika. Bez ohledu na tuto možnost lupa při zastavení po opakovaných chybách oznámí
+„Lupa byla zastavena kvůli opakovaným chybám.“</td>
+</tr>
+</tbody>
+</table>
+
+<p><strong>Diagnostika</strong> je stavový řádek pouze pro čtení dole na panelu. Zobrazuje
+<code>Aktivní: ano/ne</code> (zda lupa doplňku právě běží) a <code>Poslední chyba: žádná/zpráva</code>
+(poslední chyba spuštění nebo sledování, případně „žádná“). Aktualizuje se při otevření panelu,
+při přepnutí lupy a při uložení nastavení.</p>
+
+<p><strong>Obnovit vestavěnou lupu a zvýraznění na obrazovce</strong> zastaví a vypne obě funkce
+doplňku, obnoví nastavení vestavěné lupy NVDA a zvýraznění na obrazovce ze snímku pořízeného při
+převzetí a oznámí „Vestavěná lupa a zvýraznění na obrazovce byly obnoveny.“ Obě funkce doplňku také
+uloží jako vypnuté, aby se při příštím spuštění NVDA znovu neujaly. Použijte ho, pokud se zdá, že
+vestavěné funkce uvízly, nebo před odebráním doplňku.</p>
+
+<h2 id="highlighting">Zvýrazňování obrysů</h2>
+<p>Zvýrazňování kreslí obrysy, které propouštějí kliknutí, kolem objektů sledovaných NVDA:
+systémový fokus, prohlížený objekt, čtecí kurzor, kurzor režimu prohlížení a matematické výrazy
+(NVDA 2026.3 a novější). Obrysy se kreslí nad všemi okny, nikdy nepřebírají fokus, neblokují
+kliknutí myší a v této verzi nemají výplň pozadí. Ve výchozím nastavení má zaměřený objekt červený
+plný obrys o šířce 3 px s okrajem 5 px; výchozí styl můžete změnit a přidat pravidla pro konkrétní
+cíle, role objektů, aplikace a třídy oken.</p>
+
+<h3 id="highlight-settings">Nastavení zvýrazňování (Vizuální → Zvýraznění vizuálních nástrojů)</h3>
+<p>Otevřete Nabídka NVDA → Předvolby → Nastavení → <strong>Vizuální</strong> →
+<strong>Zvýraznění vizuálních nástrojů</strong>. Panel obsahuje zaškrtávací políčko pro povolení,
+skupinu <em>Výchozí obrys</em>, skupinu <em>Chování</em> a skupinu <em>Pravidla</em>. Zaškrtávací
+políčko <strong>Povolit zvýrazňování obrysů</strong> se použije okamžitě (spustí nebo zastaví
+poskytovatele doplňku) a uloží se. Změny stylu, chování a pravidel se použijí po potvrzení dialogu
+tlačítkem OK nebo Použít; tlačítko Zrušit tyto neuložené změny zahodí.</p>
+
+<table>
+<thead>
+<tr><th scope="col">Nastavení</th><th scope="col">Výchozí</th><th scope="col">Hodnoty</th><th scope="col">Popis</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Povolit zvýrazňování obrysů</td>
+<td>Vypnuto (při nové instalaci)</td>
+<td>Zaškrtávací políčko</td>
+<td>Zapne zvýrazňování obrysů doplňku. Dokud běží, vestavěné Zvýraznění na obrazovce NVDA je pro
+aktuální relaci potlačené. Pokud se zvýrazňování doplňku nepodaří spustit, NVDA obnoví vestavěné a
+oznámí „Zvýrazňování vizuálních nástrojů se nepodařilo spustit; vestavěné zvýraznění na obrazovce
+bylo obnoveno.“</td>
+</tr>
+<tr>
+<td>Barva (#RRGGBB)</td>
+<td>#FF0000</td>
+<td>#RRGGBB</td>
+<td>Výchozí barva obrysu. Zadejte šest hexadecimálních číslic s úvodní mřížkou # nebo aktivujte
+<em>Vybrat…</em> pro otevření standardního výběru barev Windows. Vzorek vedle pole zobrazuje
+aktuální barvu a oznamuje se jako „Vybraná barva“. Neplatná hodnota se odmítne zprávou „Barva
+obrysu musí být ve formátu #RRGGBB.“</td>
+</tr>
+<tr>
+<td>Šířka (px)</td>
+<td>3</td>
+<td>1–20</td>
+<td>Tloušťka obrysu v pixelech; škáluje se podle DPI obrazovky.</td>
+</tr>
+<tr>
+<td>Styl</td>
+<td>Plná</td>
+<td>Plná, Čárkovaná, Tečkovaná, Čerchovaná, Čerchovaná se dvěma tečkami</td>
+<td>Vzor čáry obrysu.</td>
+</tr>
+<tr>
+<td>Okraj (px)</td>
+<td>5</td>
+<td>0–20</td>
+<td>Místo v pixelech přidané kolem cílového obdélníku; škáluje se podle DPI obrazovky. Hodnota 0
+kreslí obrys přímo na obdélníku objektu.</td>
+</tr>
+<tr>
+<td>Skrýt další obrys kurzoru v editačních polích</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Když je fokus v editovatelném ovládacím prvku (například textové pole, rozbalovací seznam,
+číselník nebo jakýkoli prvek hlásící editovatelný stav), skryje obrys kurzoru režimu prohlížení
+nebo čtecího kurzoru uvnitř tohoto pole, aby uvnitř pole nepřidával malý čtvereček; obrys fokusu
+pole zůstane viditelný. Zrušte zaškrtnutí, pokud chcete vždy zobrazovat všechny obrysy.</td>
+</tr>
+</tbody>
+</table>
+
+<h3 id="rules">Pravidla obrysů</h3>
+<p>Pravidla přepisují výchozí obrys pro objekty, kterým odpovídají. Jsou uvedená ve skupině
+<em>Pravidla</em> panelu zvýrazňování; každý řádek zobrazuje cíl / roli / aplikaci / barvu. Ke
+správě seznamu použijte <em>Přidat</em>, <em>Upravit</em> a <em>Odebrat</em>. Změny seznamu se
+projeví po potvrzení dialogu nastavení tlačítkem OK nebo Použít; tlačítko Zrušit je zahodí. Uložit
+lze až 200 pravidel; při pokusu o přidání dalšího se zobrazí „Maximální počet pravidel obrysů je
+200.“</p>
+<p><em>Přidat</em> a <em>Upravit</em> otevřou dialog <em>Pravidlo obrysu</em> s těmito poli:</p>
+<table>
+<thead>
+<tr><th scope="col">Pole</th><th scope="col">Výchozí</th><th scope="col">Hodnoty</th><th scope="col">Popis</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Cíl</td>
+<td>Jakýkoli</td>
+<td>Jakýkoli, Systémový fokus, Prohlížený objekt, Čtecí kurzor, Režim prohlížení, Matematika</td>
+<td>Omezí pravidlo na jeden kontext zvýrazňování. <em>Jakýkoli</em> odpovídá všem kontextům.</td>
+</tr>
+<tr>
+<td>Role</td>
+<td>Jakýkoli</td>
+<td>Jakýkoli nebo název role objektu NVDA</td>
+<td>Odpovídá roli zvýrazněného objektu, například tlačítko, odkaz, editační pole, zaškrtávací
+políčko nebo položka seznamu. Seznam obsahuje názvy rolí NVDA; <em>Jakýkoli</em> odpovídá všem
+rolím.</td>
+</tr>
+<tr>
+<td>Aplikace</td>
+<td>Prázdné (jakákoli)</td>
+<td>Text</td>
+<td>Odpovídá názvu aplikace hlášenému modulem aplikace NVDA, obvykle název programu bez
+<code>.exe</code> (například <code>notepad++</code> nebo <code>firefox</code>). Shoda nerozlišuje
+velikost písmen. Ponechte prázdné pro všechny aplikace.</td>
+</tr>
+<tr>
+<td>Třída okna</td>
+<td>Prázdné (jakákoli)</td>
+<td>Text</td>
+<td>Odpovídá přesně názvu třídy okna Windows (rozlišuje velikost písmen). Ponechte prázdné pro
+všechna okna.</td>
+</tr>
+<tr>
+<td>Barva (#RRGGBB)</td>
+<td>#FF0000</td>
+<td>#RRGGBB</td>
+<td>Barva obrysu pravidla, zadaná nebo vybraná pomocí <em>Vybrat…</em> a vzorku stejně jako
+výchozí barva.</td>
+</tr>
+<tr>
+<td>Šířka (px)</td>
+<td>3</td>
+<td>1–20</td>
+<td>Tloušťka obrysu pravidla.</td>
+</tr>
+<tr>
+<td>Styl</td>
+<td>Plná</td>
+<td>Plná, Čárkovaná, Tečkovaná, Čerchovaná, Čerchovaná se dvěma tečkami</td>
+<td>Styl čáry pravidla.</td>
+</tr>
+<tr>
+<td>Okraj (px)</td>
+<td>5</td>
+<td>0–20</td>
+<td>Okraj pravidla kolem obdélníku.</td>
+</tr>
+<tr>
+<td>Priorita</td>
+<td>50</td>
+<td>0–10000</td>
+<td>Priorita pravidla; nižší čísla se zkoušejí dřív.</td>
+</tr>
+<tr>
+<td>Povoleno</td>
+<td>Zaškrtnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Zrušte zaškrtnutí, pokud má pravidlo zůstat uložené, ale při zvýrazňování se ignorovat.</td>
+</tr>
+</tbody>
+</table>
+
+<h4>Jak se pravidla vyhodnocují</h4>
 <ul>
-<li><strong>Nabídka NVDA → Předvolby → Nastavení → Vizuální nástroje</strong>: zapnutí lupy,
-míra přiblížení a krok přiblížení, barevný filtr, krok posunu, sledované zdroje (myš, systémový fokus a
-kurzor, čtecí kurzor, prohlížený objekt), upřednostnění kurzoru, režim na střed/relativní,
-interval aktualizace, ohlašování chyb, diagnostika a tlačítko „Obnovit vestavěnou lupu a
-zvýraznění na obrazovce“.</li>
-<li><strong>Nabídka NVDA → Předvolby → Nastavení → Vizuální → Zvýraznění vizuálních nástrojů</strong>:
-zapnutí zvýrazňování obrysů, výchozí barva/šířka/styl/okraj (u pole barvy je vzorek a tlačítko
-„Vybrat…“, které otevře standardní výběr barvy Windows), volbu „Skrýt další obrys kurzoru v
-editačních polích“ a pravidla.</li>
+<li>Všechny neprázdné podmínky musí odpovídat zvýrazněnému objektu a kontextu (logické AND).
+<em>Jakýkoli</em> a prázdná pole jsou zástupná. Shoda aplikace nerozlišuje velikost písmen; shoda
+třídy okna je přesná a rozlišuje velikost písmen.</li>
+<li>Berou se jen povolená pravidla. Jsou seřazená vzestupně podle priority (nižší číslo první);
+první odpovídající pravidlo poskytne celý styl obrysu (barvu, šířku, styl, okraj). Pokud
+neodpovídá žádné pravidlo, použije se výchozí obrys.</li>
+<li>Pravidlo může být široké nebo úzké: pravidlo jen s vyplněným cílem dá danému cíli vlastní styl
+všude; pravidlo s cílem a rolí styluje tuto roli jen v daném cíli; přidání aplikace nebo třídy okna
+pravidlo dál omezí.</li>
+<li>Když dva zvýrazněné cíle vytvoří přesně stejný obdélník, kreslí se jen jeden obrys, a to se
+stylem prvního cíle v tomto pořadí: systémový fokus, prohlížený objekt, režim prohlížení, čtecí
+kurzor.</li>
 </ul>
-<p>Zapnutím kterékoli funkce doplňku se pro aktuální relaci potlačí odpovídající vestavěná funkce
-NVDA. Vestavěné nastavení se nikdy neukládá jako vypnuté; obnoví se při vypnutí funkce doplňku nebo
-při odebrání doplňku.</p>
 
-<h2>Pravidla obrysů</h2>
-<p>Pravidlo odpovídá cíli zvýraznění (systémový fokus, prohlížený objekt, čtecí kurzor, režim
-prohlížení, matematika), roli (například Tlačítko, Odkaz, Upravitelný text), názvu aplikace, třídě
-okna nebo jejich kombinaci. Prázdná pole jsou zástupná. Chcete-li dát jednomu cíli vlastní styl,
-přidejte pravidlo jen s vyplněným cílem (například cíl Prohlížený objekt a zelenou barvu); chcete-li
-stylovat roli jen v jednom cíli, vyplňte obojí. Pravidla se řadí podle priority (nižší první);
-vyhraje první shoda, jinak se použije výchozí obrys. Když se dva cíle přesně překrývají, kreslí se
-jen jeden obrys, v pořadí fokus, prohlížený objekt, režim prohlížení, čtecí kurzor.</p>
-<p>Barvy se zapisují ve formátu <code>#RRGGBB</code>. U každého pole barvy je vzorek aktuální barvy
-a tlačítko „Vybrat…“ otevře standardní výběr barvy Windows. Šířka a okraj jsou v pixelech a škálují
-se podle DPI. Verze 1 kreslí pouze obrysy, bez výplně pozadí.</p>
-<p>Volitelné nastavení „Skrýt další obrys kurzoru v editačních polích“ skryje malý obrys kurzoru v
-režimu prohlížení nebo čtecího kurzoru, pokud leží uvnitř zaměřeného editačního pole; obrys fokusu
-pole zůstane viditelný.</p>
+<h4>Příklady pravidel</h4>
+<ol>
+<li><strong>Zelený obrys pro zaměřená tlačítka:</strong> Cíl <em>Systémový fokus</em>, Role
+<em>tlačítko</em>, Aplikace prázdné, Třída okna prázdné, Barva <code>#00FF00</code>, Šířka 4, Styl
+Plná, Okraj 6, Priorita 10, Povoleno zaškrtnuto. Pravidlo platí ve všech aplikacích a zkouší se
+před pravidly s vyšším číslem priority i před výchozím obrysem.</li>
+<li><strong>Žlutý obrys pro čtecí kurzor:</strong> Cíl <em>Čtecí kurzor</em>, Role <em>Jakýkoli</em>,
+Barva <code>#FFFF00</code>, Šířka 2, Styl Plná, Okraj 2, Priorita 80, Povoleno zaškrtnuto. Protože
+je vyplněný jen cíl, dává čtecímu kurzoru vlastní styl bez ohledu na roli objektu nebo
+aplikaci.</li>
+<li><strong>Modrý čárkovaný obrys pro zaměřená editační pole ve Firefoxu:</strong> Cíl
+<em>Systémový fokus</em>, Role <em>editační pole</em>, Aplikace <code>firefox</code>, Třída
+okna prázdné, Barva <code>#0000FF</code>, Šířka 2, Styl Čárkovaná, Okraj 3, Priorita 20, Povoleno
+zaškrtnuto.</li>
+</ol>
+<p>Pravidlo změníte tak, že ho vyberete a zvolíte <em>Upravit</em>. Chcete-li pravidlo dočasně
+vypnout bez ztráty, upravte ho a zrušte zaškrtnutí <em>Povoleno</em>. <em>Odebrat</em> odstraní
+vybrané pravidlo ze seznamu v panelu (uložte tlačítkem OK nebo Použít).</p>
+<p><strong>Barvy a vzhled.</strong> Barvy se zapisují ve formátu <code>#RRGGBB</code>
+(nerozlišuje velikost písmen): mřížka # a šest hexadecimálních číslic. U každého pole barvy je
+vzorek zobrazující aktuální barvu, oznamovaný jako „Vybraná barva“, a tlačítko <em>Vybrat…</em>,
+které otevře standardní výběr barev Windows. Šířka a okraj jsou v pixelech a škálují se podle DPI
+obrazovky, takže obrysy mají při různém škálování zobrazení stejnou vizuální tloušťku. Přijímají se
+hodnoty šířky 1–20 px a okraje 0–20 px. Čistá purpurová <code>#FF00FF</code> je interně vyhrazená
+jako klíč průhlednosti, takže barva obrysu <code>#FF00FF</code> se mírně posune, aby zůstala
+viditelná. Obrysy jsou ostré, bez vyhlazování, a verze 1 kreslí pouze obrysy (bez výplně
+pozadí).</p>
 
-<h2>Omezení</h2>
+<h2 id="built-in">Vestavěné funkce NVDA</h2>
+<p>Každá funkce doplňku nezávisle nahrazuje odpovídající vestavěnou funkci NVDA pro aktuální
+relaci:</p>
 <ul>
-<li>V této verzi je dostupné pouze zobrazení na celou obrazovku; pevné, ukotvené a zobrazení s čočkou
-nejsou implementované.</li>
+<li><strong>Lupa:</strong> zapnutí lupy doplňku zastaví vestavěnou lupu NVDA a pro relaci dočasně
+vypne její nastavení. Původní nastavení se zachová a obnoví se při vypnutí lupy doplňku nebo
+odebrání doplňku. Když je lupa doplňku vypnutá, příkazy lupy se předávají vestavěné lupě.</li>
+<li><strong>Zvýrazňování obrysů:</strong> zapnutí zvýrazňování doplňku zastaví vestavěné Zvýraznění
+na obrazovce NVDA a pro relaci dočasně vypne jeho nastavení. Vestavěné nastavení se obnoví při
+vypnutí zvýrazňování doplňku, odebrání doplňku nebo pokud se zvýrazňování doplňku nepodaří
+spustit. Vždy běží jen jedno zvýrazňování.</li>
+</ul>
+<p>Vestavěná nastavení NVDA se převzetím nikdy trvale nevypnou; doplněk si pamatuje, zda byla
+každá vestavěná funkce před převzetím zapnutá. Pokud se zdá, že něco uvízlo, použijte tlačítko
+<em>Obnovit vestavěnou lupu a zvýraznění na obrazovce</em> v panelu Vizuální nástroje (viz
+výše).</p>
+
+<h2 id="troubleshooting">Řešení potíží</h2>
+<ul>
+<li><strong>Lupa se nespustí.</strong> NVDA oznámí důvod: „Lupu nelze spustit, dokud je aktivní
+clona obrazovky.“, je-li zapnutá Clona obrazovky, nebo „Lupu nelze spustit. Možná je již spuštěna
+jiná zvětšovací aplikace.“, když Kontrola konfliktu zjistí lupu Windows. Zavřete konfliktní lupu
+nebo vypněte Clonu obrazovky a lupu znovu přepněte. Po neúspěšném spuštění zůstane vaše volba
+povolení zachována a Diagnostika zobrazí poslední chybu.</li>
+<li><strong>Lupa se sama zastavila.</strong> Po opakovaných chybách aktualizace se zastaví a oznámí
+„Lupa byla zastavena kvůli opakovaným chybám.“ Zkontrolujte poslední chybu v Diagnostice a zkuste
+lupu znovu zapnout. Pokud problém trvá, použijte <em>Obnovit vestavěnou lupu a zvýraznění na
+obrazovce</em> nebo restartujte NVDA.</li>
+<li><strong>Lupa něco nesleduje.</strong> Zkontrolujte, že je zapnuté odpovídající zaškrtávací
+políčko Sledovat a že se alespoň jeden zdroj sledování mění. Příkazy sledování ukládají změny
+okamžitě. Ruční posun podrží zobrazení, dokud se nepohne sledovaný bod, nezměníte přiblížení nebo
+nepoužijete nastavení. Nezapomeňte, že <em>Upřednostnit kurzor před obdélníkem fokusu</em> sleduje
+textový kurzor, když je dostupný.</li>
+<li><strong>Barva obrysu je odmítnuta.</strong> Použijte přesně #RRGGBB: mřížku # a šest
+hexadecimálních číslic (0–9, A–F). Tlačítko <em>Vybrat…</em> vždy vytvoří platnou barvu.</li>
+<li><strong>Nezobrazují se žádné obrysy nebo pravidlo nemá účinek.</strong> Ověřte, že je
+zvýrazňování obrysů zapnuté a uložené a že je pravidlo povolené. Zkontrolujte každou neprázdnou
+podmínku: jiný cíl, role, aplikace nebo třída okna zabrání shodě. Cíl Matematika vyžaduje NVDA
+2026.3 nebo novější. <em>Skrýt další obrys kurzoru v editačních polích</em> záměrně skrývá obrysy
+kurzoru uvnitř zaměřených editačních polí. Pokud se zvýrazňování doplňku nepodaří spustit, NVDA
+obnoví vestavěné Zvýraznění na obrazovce a oznámí to.</li>
+<li><strong>Obrysy zaostávají za posouváním.</strong> Obrysy se znovu kontrolují přibližně desetkrát
+za sekundu (každých 100 ms), takže posouvání a jiný pohyb sledují s prodlevou kolem 0,1 s; velmi
+rychlý nebo animovaný pohyb může krátce zaostávat.</li>
+<li><strong>Funkce není po instalaci nebo změně jazyka dostupná.</strong> Po instalaci nebo povolení
+doplňku restartujte NVDA, jak výzva uvádí; změna jazyka rozhraní NVDA také vyžaduje restart. Pokud
+je doplněk v Katalogu doplňků zakázaný, povolte ho a restartujte NVDA.</li>
+</ul>
+
+<h2 id="limitations">Omezení</h2>
+<ul>
+<li>Pouze zobrazení na celou obrazovku; pevné, ukotvené a zobrazení s čočkou nejsou implementované.
+Příkaz Přepnout zobrazení lupy tuto skutečnost pouze oznámí.</li>
 <li>Lupa v této verzi sleduje primární obrazovku.</li>
-<li>Přenosné kopie NVDA bez UIAccess nemohou přemapovat vstup myši pro lupu; kliknutí mohou být
-nepřesná.</li>
-<li>Vyhlazování hran a písma není k dispozici (zvýrazňování kreslí pouze ostré obrysy).</li>
-<li>Obrysy se znovu kontrolují přibližně desetkrát za sekundu, takže sledují posouvání kolečkem myši
-a jiný pohyb s prodlevou kolem 0,1 s. Velmi rychlý nebo animovaný pohyb může krátce zaostávat.</li>
-<li>Obrysy matematiky sledují kurzor v režimu prohlížení; pohyb uvnitř matematického výrazu je aktualizuje
-okamžitě.</li>
-<li>Lupa Windows se zjišťuje pouze orientačně; pokud již běží, doplněk odmítne spuštění, aby
+<li>Přenosné kopie NVDA bez UIAccess nedokážou přemapovat vstup myši pro lupu; kliknutí mohou být
+nepřesná. Doporučuje se instalovaná kopie NVDA.</li>
+<li>Vyhlazování hran ani písma není k dispozici; zvýrazňování kreslí pouze ostré obrysy bez výplně
+pozadí.</li>
+<li>Obdélníky zvýrazňování pocházejí z rozhraní NVDA a Windows. Ovládací prvky nebo obsah bez
+použitelného obdélníku (některé vlastní ovládací prvky, aplikace Java, výsledky OCR nebo
+nepodporované plochy aplikací) nemusí obrysy zobrazit.</li>
+<li>Cíl Matematika a obrysy matematické navigace vyžadují NVDA 2026.3 nebo novější; v NVDA 2026.1
+a 2026.2 cíl Matematika nemá účinek. Obrysy matematiky sledují kurzor v režimu prohlížení a při
+pohybu uvnitř matematického výrazu se aktualizují okamžitě.</li>
+<li>Zjišťování lupy Windows je nejlepší snaha (kontrola okna a/nebo čtení transformace zvětšení
+podle nastavení Kontrola konfliktu); pokud se zjistí konfliktní lupa, doplněk odmítne spuštění, aby
 nevznikl konflikt.</li>
+<li>Výchozí gesta posunu obsahují klávesu Alt; stejně jako u jiných zkratek s Alt mohou zavřít
+otevřenou nabídku aplikace. V případě potřeby zvolte jiná gesta v Klávesových příkazech.</li>
+<li>Obrysy se znovu kontrolují přibližně desetkrát za sekundu; extrémně rychlý nebo animovaný
+pohyb může krátce zaostávat.</li>
+<li>Clona obrazovky: lupu nelze spustit, dokud je Clona obrazovky aktivní. Pokud se Clona obrazovky
+zapne během běhu lupy, lupa se zastaví bez resetování sdíleného stavu zvětšení a po vypnutí Clony
+obrazovky se automaticky znovu spustí (pokud je stále povolená). Obrysy zvýraznění se během aktivní
+Clony obrazovky skryjí a po jejím vypnutí se vrátí. Obě funkce se na zabezpečené ploše pozastaví a
+poté pokračují.</li>
 </ul>
 
-<h2>Soukromí a bezpečnost</h2>
+<h2 id="privacy">Soukromí a zabezpečení</h2>
 <ul>
 <li>Žádný přístup k síti, telemetrie, automatické aktualizace ani ukládání snímků obrazovky na
 disk.</li>
-<li>Konfigurace se načítá defenzivně; poškozené hodnoty se nahradí výchozími.</li>
 <li>Okna obrysů propouštějí kliknutí, nikdy nepřebírají fokus a při zastavení poskytovatele se
-skryjí nebo zničí. Lupa se pozastaví na zabezpečené ploše a při aktivní cloně obrazovky.</li>
+skryjí nebo zničí. Lupa se pozastaví na zabezpečené ploše a obrysy zvýraznění jsou tam
+pozastavené.</li>
+<li>Konfigurace se načítá defenzivně; poškozené hodnoty se nahradí výchozími.</li>
+<li>Doplněk neukládá ani nepřenáší obsah obrazovky; diagnostika uchovává jen chybovou zprávu.</li>
 </ul>
 
-<h2>Odinstalace</h2>
-<p>Odebrání doplňku obnoví nastavení vestavěné lupy a zvýraznění na obrazovce NVDA ze snímku pořízeného při
-převzetí. Pokud se něco zdá být špatně, použijte před odebráním doplňku tlačítko „Obnovit
-vestavěnou lupu a zvýraznění na obrazovce“ v nastavení Vizuálních nástrojů. Tímto krokem se také vypnou funkce doplňku.</p>
+<h2 id="uninstall">Odinstalace a obnovení vestavěného chování</h2>
+<p>Doplněk odeberete tak, že otevřete Nabídka NVDA → Nástroje → Katalog doplňků, přejdete na kartu
+<em>Nainstalované doplňky</em>, vyberete NVDA Visual Tools, v nabídce akcí zvolíte <em>Odebrat</em> a
+po výzvě restartujete NVDA. Odebrání obnoví nastavení vestavěné lupy a Zvýraznění na obrazovce ze
+snímku pořízeného při převzetí a odstraní uložené nastavení doplňku.</p>
+<p>Funkce doplňku vypnete bez odebrání zrušením zaškrtnutí příslušných políček. Chcete-li obě
+funkce vypnout a okamžitě obnovit vestavěnou lupu a Zvýraznění na obrazovce NVDA, použijte
+<em>Obnovit vestavěnou lupu a zvýraznění na obrazovce</em> v Nastavení → Vizuální nástroje; obě
+funkce doplňku se také uloží jako vypnuté. Pokud se zdá, že vestavěné funkce nefungují správně,
+použijte toto tlačítko před odebráním doplňku.</p>
 
-<h2>Lokalizace</h2>
-<p>Doplněk je dostupný v angličtině a češtině. Řídí se jazykem rozhraní NVDA; změna jazyka vyžaduje
-restart NVDA.</p>
+<h2 id="localization">Lokalizace</h2>
+<p>Angličtina a čeština jsou podporované pro rozhraní doplňku, nastavení, oznámení a dokumentaci.
+Doplněk i tato příručka se řídí jazykem rozhraní NVDA a v případě chybějícího překladu přejdou na
+angličtinu; změna jazyka rozhraní NVDA vyžaduje restart NVDA.</p>
 
-<h2>Licence</h2>
-<p>GNU General Public License, verze 2 nebo novější.</p>
+<h2 id="license">Licence a zdrojový kód</h2>
+<p>GNU General Public License, verze 2 nebo novější. Text licence (<code>COPYING.txt</code>) je
+součástí balíčku doplňku. Zdrojový kód a sledování problémů:
+<a href="https://github.com/jirkakarban/nvda_visual_tools">https://github.com/jirkakarban/nvda_visual_tools</a>.</p>
 </body>
 </html>

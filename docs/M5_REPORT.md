@@ -25,8 +25,10 @@ Environment: Windows 11 Pro 25H2 (10.0.26200), 125% scaling, single 1920×1080 d
 | Add-on Store removal path | pass: `AddonStoreVM.removeAddon` marks pending removal; next start restores built-in values, removes add-on config section, and removes the add-on from available add-ons; NVDA leaves only its ignored `.delete` cleanup directory |
 | Uninstall config cleanup bug found and fixed | `config.conf` is NVDA's `ConfigManager` (no `pop`/`__delitem__`); now removes the section from underlying profile ConfigObj objects, spec, and cache |
 | Follow-up scroll/dropdown bugs (found in manual use) | fixed: review outlines are position-polled outside edit fields (no stale outline left behind on mouse-wheel scroll); focus falling back after a mouse-selected drop-down item resolves the actual OS focus control instead of keeping the hidden popup item's rectangle. Reproduced and re-verified in the WinForms fixture on portable 2026.3.2. |
-| Automated tests | 44 pass |
-| Final bundle | pass: `nvdaVisualTools-1.0.0.nvda-addon`, 55,822 bytes, 34 entries, `COPYING.txt` included, no `.po`/`.pot` |
+| Color swatch accessibility (found in manual use) | fixed: the preview swatch next to both color fields in the highlighter panel and the rule dialog has the accessible name “Selected color” (“Vybraná barva” in Czech) instead of an unlabeled “Panel”; verified in live panel construction on 2026.1/2026.2/2026.3.2 in English and Czech. |
+| Help / user documentation | pass: `addon/manifest.ini` declares `docFileName = readme.html`; NVDA layout `addon/doc/en/readme.html` and `addon/doc/cs/readme.html` (exact language, base language, then English fallback). Both guides are self-contained configuration manuals covering commands, every setting with defaults/ranges, rule fields/evaluation/examples, built-in takeover/restore, troubleshooting, limitations, privacy, uninstall, localization and license; structural/UI-label/navigation checks added to release tests. Live NVDA check on 2026.1/2026.2/2026.3.2 in English and Czech: `Addon.getDocFilePath()` resolved the matching localized help file (6/6). |
+| Automated tests | 46 pass |
+| Final bundle | pass: `nvdaVisualTools-1.0.0.nvda-addon`, 70,422 bytes, 34 entries, `COPYING.txt` included, both help files included, no `.po`/`.pot`/backup files |
 | Still manual-only | 150/200% DPI, dual monitor/negative coordinates, secure desktop/UAC, Office/Java/OCR, full keyboard panel walkthrough, Store submission, translator review |
 
 ## Environment

@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: nvdaVisualTools 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/jirkakarban/nvda_visual_tools/"
 "issues\n"
-"POT-Creation-Date: 2026-12-14 14:40+0100\n"
+"POT-Creation-Date: 2026-12-14 20:13+0100\n"
 "PO-Revision-Date: 2026-12-14 00:00+0100\n"
 "Last-Translator: Jiri Karban <jirka.karban@gmail.com>\n"
 "Language-Team: Czech\n"
@@ -115,6 +115,10 @@ msgstr "Režim prohlížení"
 msgctxt "highlight target"
 msgid "Math"
 msgstr "Matematika"
+
+# Translators: Accessible name of the color preview swatch next to a color field.
+msgid "Selected color"
+msgstr "Vybraná barva"
 
 # Translators: Button that opens the standard Windows color picker.
 msgid "Choose…"
