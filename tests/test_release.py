@@ -113,6 +113,24 @@ class ManifestTests(unittest.TestCase):
 		self.assertIn("releasePreservedInitialization", base)
 		self.assertIn("def releasePreservedInitialization", fullscreen)
 
+	def test_highlighter_refreshes_review_outline_outside_edit_fields(self):
+		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
+		text = provider.read_text(encoding="utf-8")
+		self.assertIn("and self._isEditableFocus()", text)
+		self.assertIn("newRect = nvdaCompat.visionUtil.getContextRect(context)", text)
+
+	def test_highlighter_recovers_hidden_popup_focus(self):
+		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
+		text = provider.read_text(encoding="utf-8")
+		compat = (ROOT / "addon/globalPlugins/nvdaVisualTools/nvdaCompat.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertIn("winUser.isWindowVisible", text)
+		self.assertIn("winUser.getGUIThreadInfo(0).hwndFocus", text)
+		self.assertIn("def _focusObject(", text)
+		self.assertIn("def objectFromFocusedWindow", compat)
+		self.assertIn("getNVDAObjectFromEvent", compat)
+
 	def test_suppression_flags_are_per_feature(self):
 		coordinator = ROOT / "addon/globalPlugins/nvdaVisualTools/coordinator.py"
 		text = coordinator.read_text(encoding="utf-8")

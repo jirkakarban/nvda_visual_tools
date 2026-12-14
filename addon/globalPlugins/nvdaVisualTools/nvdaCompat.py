@@ -172,6 +172,25 @@ def screenCurtainEnabled():
 		return True
 
 
+def objectFromFocusedWindow(hwnd):
+	"""Resolve the NVDA object for an OS focus window.
+
+	Used only when NVDA's cached focus object belongs to a popup window that has
+	already been hidden (for example a collapsed combo-box drop-down list).
+	"""
+	if not hwnd:
+		return None
+	try:
+		import winUser  # noqa: PLC0415
+
+		from NVDAObjects.IAccessible import getNVDAObjectFromEvent  # noqa: PLC0415
+
+		return getNVDAObjectFromEvent(hwnd, winUser.OBJID_CLIENT, 0)
+	except Exception:
+		log.debugWarning("Visual Tools: could not resolve the system focus object", exc_info=True)
+		return None
+
+
 #: Optional read-only transform probe. A non-neutral result is a best-effort conflict
 #: signal. A failure is inconclusive.
 def magnifierTransform():

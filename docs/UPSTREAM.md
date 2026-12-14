@@ -51,6 +51,8 @@ See `M0_REPORT.md` for evidence.
 | `Magnification.dll!MagGetFullscreenTransform` | documented OS API (local ctypes prototype) | Read-only conflict probe | Inconclusive; rely on window check |
 | `screenCurtain.screenCurtain` (public instance, `.enabled`) | public | Coordinate color effect with Screen Curtain; fail closed on read error | Treat curtain as active (refuse start) |
 | `extensionPoints.post_mathNavigation` (provider callback) | public (NVDA 2026.3+) | Math navigation outline retargeting | Registered only when present; highlighter still starts on 2026.1/2 |
+| `winUser.isWindowVisible` / `winUser.getGUIThreadInfo(0).hwndFocus` | public | Detect a focus object left in a hidden popup (e.g. a collapsed drop-down list) | Keep the outline on the last rectangle |
+| `NVDAObjects.IAccessible.getNVDAObjectFromEvent` (lazy import) | public | Resolve the actual focused control when NVDA's cached focus object is a hidden popup item | Clear the stale focus outline |
 | `addonHandler.initTranslation` / translated manifest / `doc/<lang>` help | public | Localization: English + Czech (§9.2) | English fallback (built in) |
 | `controlTypes.Role.displayString` | public | Translated role labels in the rule editor (NVDA core translations, incl. Czech) | Raw enum name |
 | `_magnifier` | **not used (Option A)** | — | — |

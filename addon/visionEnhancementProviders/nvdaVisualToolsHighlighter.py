@@ -117,6 +117,9 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._rules = []
 		self._pollTimer = None
 		self._mathAnchor = None
+		self._lastFocusObject = None
+		self._resolvedFocusHwnd = None
+		self._resolvedFocusObject = None
 		self._suppressCaretOutlineInEditableFields = True
 		self._suspended = False
 		self._curtainHidden = False
@@ -183,14 +186,59 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		except Exception:
 			return False
 
-	def _editableFocusRect(self):
-		if not self._suppressCaretOutlineInEditableFields:
+	def _focusObjectIsHidden(self, obj):
+		hwnd = getattr(obj, "windowHandle", None)
+		if not hwnd:
+			return False
+		try:
+			return not winUser.isWindowVisible(hwnd)
+		except Exception:
+			return False
+
+	def _systemFocusObject(self):
+		try:
+			hwndFocus = winUser.getGUIThreadInfo(0).hwndFocus
+		except Exception:
 			return None
+		if not hwndFocus:
+			return None
+		if hwndFocus == self._resolvedFocusHwnd and self._resolvedFocusObject is not None:
+			return self._resolvedFocusObject
+		obj = nvdaCompat.objectFromFocusedWindow(hwndFocus)
+		if obj is None or self._focusObjectIsHidden(obj):
+			return None
+		self._resolvedFocusHwnd = hwndFocus
+		self._resolvedFocusObject = obj
+		return obj
+
+	def _focusObject(self):
+		"""Return the real focus object.
+
+		After a mouse selection in a drop-down list, NVDA can keep a list item from
+		the popup as the focus object even though the popup has closed and the
+		underlying control has focus again. That stale item still reports its old
+		rectangle, so resolve the actual OS focus control instead.
+		"""
 		try:
 			obj = api.getFocusObject()
 		except Exception:
 			return None
-		if not self._isEditableObject(obj):
+		if obj is None or not self._focusObjectIsHidden(obj):
+			return obj
+		return self._systemFocusObject()
+
+	def _isEditableFocus(self):
+		obj = self._focusObject()
+		return obj is not None and self._isEditableObject(obj)
+
+	def _editableFocusRect(self):
+		if not self._suppressCaretOutlineInEditableFields:
+			return None
+		try:
+			obj = self._focusObject()
+		except Exception:
+			return None
+		if obj is None or not self._isEditableObject(obj):
 			return None
 		try:
 			return nvdaCompat.visionUtil.getContextRect(Context.FOCUS, obj=obj)
@@ -255,6 +303,9 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			self._window = None
 			self._releaseGdiPlus()
 		self._mathAnchor = None
+		self._lastFocusObject = None
+		self._resolvedFocusHwnd = None
+		self._resolvedFocusObject = None
 		self._items.clear()
 		self._suspended = False
 		self._curtainHidden = False
@@ -333,25 +384,51 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 
 	def _refreshPositions(self):
 		changed = False
+		focusObj = None
 		for context, item in list(self._items.items()):
 			rect, style, kind = item
-			if context == Context.REVIEW and self._suppressCaretOutlineInEditableFields:
-				# Review is event-driven while caret suppression is enabled. Polling would
-				# make it follow the caret into ordinary edit fields and draw a small square.
+			if (
+				context == Context.REVIEW
+				and self._suppressCaretOutlineInEditableFields
+				and self._isEditableFocus()
+			):
+				# Review is event-driven inside ordinary edit fields. Polling there would
+				# make it follow the caret and draw a small square.
 				continue
 			if kind == "math":
 				newRect = self._shiftMathRect(rect)
+			elif context == Context.FOCUS:
+				focusObj = self._focusObject()
+				if focusObj is None:
+					newRect = None
+				else:
+					try:
+						newRect = nvdaCompat.visionUtil.getContextRect(context, obj=focusObj)
+					except Exception:
+						# Transient failure (object died, display change): keep the last rectangle.
+						continue
 			else:
 				try:
 					newRect = nvdaCompat.visionUtil.getContextRect(context)
 				except Exception:
 					# Transient failure (object died, display change): keep the last rectangle.
 					continue
-				if newRect is None:
-					del self._items[context]
-					changed = True
-					continue
-			if not _rectMoved(rect, newRect):
+			if newRect is None:
+				del self._items[context]
+				changed = True
+				continue
+			styleChanged = False
+			if context == Context.FOCUS and focusObj is not self._lastFocusObject:
+				self._lastFocusObject = focusObj
+				newStyle = objectTypes.resolveStyle(
+					focusObj,
+					self._rules,
+					self._defaultStyle,
+					kind,
+				)
+				styleChanged = newStyle != style
+				style = newStyle
+			if not _rectMoved(rect, newRect) and not styleChanged:
 				continue
 			log.debug("Visual Tools: %s rect %s -> %s", kind, rect, newRect)
 			self._items[context] = (newRect, style, kind)
@@ -386,6 +463,8 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			return rect
 
 	def handleFocusChange(self, obj):
+		self._resolvedFocusHwnd = None
+		self._resolvedFocusObject = None
 		self._updateContext(Context.FOCUS, obj)
 		try:
 			inBrowseMode = api.isObjectInActiveTreeInterceptor(obj)
@@ -426,6 +505,11 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			self._setItem(Context.BROWSEMODE, rect, None, kind="math")
 
 	def _updateContext(self, context, obj=None):
+		if context == Context.FOCUS and obj is None:
+			obj = self._focusObject()
+			if obj is None:
+				self._setItem(context, None, None)
+				return
 		try:
 			rect = nvdaCompat.visionUtil.getContextRect(context, obj=obj)
 		except Exception:
@@ -437,6 +521,9 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			return obj
 		try:
 			if context == Context.FOCUS:
+				focusObj = self._focusObject()
+				if focusObj is not None:
+					return focusObj
 				return api.getFocusObject()
 			if context == Context.NAVIGATOR:
 				return api.getNavigatorObject()

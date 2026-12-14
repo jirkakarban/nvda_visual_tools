@@ -24,7 +24,8 @@ Environment: Windows 11 Pro 25H2 (10.0.26200), 125% scaling, single 1920×1080 d
 | Real apps | pass: Notepad++ edit (caret suppression), Calculator UIA, Edge and Firefox browse mode, Firefox MathCAT math navigation (`math` outline rects) |
 | Add-on Store removal path | pass: `AddonStoreVM.removeAddon` marks pending removal; next start restores built-in values, removes add-on config section, and removes the add-on from available add-ons; NVDA leaves only its ignored `.delete` cleanup directory |
 | Uninstall config cleanup bug found and fixed | `config.conf` is NVDA's `ConfigManager` (no `pop`/`__delitem__`); now removes the section from underlying profile ConfigObj objects, spec, and cache |
-| Automated tests | 42 pass |
+| Follow-up scroll/dropdown bugs (found in manual use) | fixed: review outlines are position-polled outside edit fields (no stale outline left behind on mouse-wheel scroll); focus falling back after a mouse-selected drop-down item resolves the actual OS focus control instead of keeping the hidden popup item's rectangle. Reproduced and re-verified in the WinForms fixture on portable 2026.3.2. |
+| Automated tests | 44 pass |
 | Final bundle | pass: `nvdaVisualTools-1.0.0.nvda-addon`, 55,822 bytes, 34 entries, `COPYING.txt` included, no `.po`/`.pot` |
 | Still manual-only | 150/200% DPI, dual monitor/negative coordinates, secure desktop/UAC, Office/Java/OCR, full keyboard panel walkthrough, Store submission, translator review |
 
