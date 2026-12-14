@@ -118,15 +118,36 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._pollTimer = None
 		self._mathAnchor = None
 		self._suppressCaretOutlineInEditableFields = True
+		self._suspended = False
+		self._curtainHidden = False
 		self._loadSettings()
-		winGDI.gdiPlusInitialize()
+		self._ownsGdiPlus = getattr(winGDI, "gdipToken", None) is None
+		try:
+			winGDI.gdiPlusInitialize()
+		except Exception:
+			self._ownsGdiPlus = False
+			raise
 		self._thread = threading.Thread(
 			name="nvdaVisualToolsHighlighter",
 			target=self._run,
 			daemon=True,
 		)
 		self._thread.start()
-		if not self._ready.wait(1.0) or self._window is None:
+		try:
+			ready = self._ready.wait(1.0) and self._window is not None
+		except Exception:
+			ready = False
+		if not ready:
+			thread = self._thread
+			if thread is not None and thread.is_alive():
+				try:
+					ctypes.windll.user32.PostThreadMessageW(thread.ident, winUser.WM_QUIT, 0, 0)
+					thread.join(timeout=1.0)
+				except Exception:
+					pass
+			if thread is None or not thread.is_alive():
+				self._window = None
+				self._releaseGdiPlus()
 			raise RuntimeError("Visual Tools highlighter window failed to initialize")
 
 	def _loadSettings(self):
@@ -201,6 +222,15 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			log.exception("Visual Tools: highlighter thread failed")
 			self._ready.set()
 
+	def _releaseGdiPlus(self):
+		if not getattr(self, "_ownsGdiPlus", False):
+			return
+		self._ownsGdiPlus = False
+		try:
+			winGDI.gdiPlusTerminate()
+		except Exception:
+			log.debugWarning("Visual Tools: gdiPlusTerminate failed", exc_info=True)
+
 	def terminate(self):
 		log.info("Visual Tools: terminating highlighter provider")
 		if self._pollTimer is not None:
@@ -209,13 +239,25 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			except Exception:
 				pass
 			self._pollTimer = None
-		if self._thread is not None and self._thread.is_alive():
-			ctypes.windll.user32.PostThreadMessageW(self._thread.ident, winUser.WM_QUIT, 0, 0)
-			self._thread.join(timeout=2.0)
+		thread = self._thread
+		if thread is not None and thread.is_alive():
+			try:
+				ctypes.windll.user32.PostThreadMessageW(thread.ident, winUser.WM_QUIT, 0, 0)
+				thread.join(timeout=2.0)
+			except Exception:
+				log.debugWarning("Visual Tools: highlighter thread shutdown failed", exc_info=True)
 		self._thread = None
-		self._window = None
+		if thread is not None and thread.is_alive():
+			# Do not null the window reference or shut down GDI+ while the window thread
+			# may still be painting. Leaking is safer than crashing NVDA.
+			log.error("Visual Tools: highlighter thread did not exit; leaving window and GDI+ alive")
+		else:
+			self._window = None
+			self._releaseGdiPlus()
 		self._mathAnchor = None
 		self._items.clear()
+		self._suspended = False
+		self._curtainHidden = False
 
 	def registerEventExtensionPoints(self, extensionPoints):
 		if extensionPoints is self._extensionPoints:
@@ -224,7 +266,11 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		extensionPoints.post_focusChange.register(self.handleFocusChange)
 		extensionPoints.post_reviewMove.register(self.handleReviewMove)
 		extensionPoints.post_browseModeMove.register(self.handleBrowseModeMove)
-		extensionPoints.post_mathNavigation.register(self.handleMathNavigation)
+		# post_mathNavigation was added in NVDA 2026.3. Keep math highlighting optional
+		# so the provider still starts on the minimum supported 2026.1 API.
+		postMathNavigation = getattr(extensionPoints, "post_mathNavigation", None)
+		if postMathNavigation is not None:
+			postMathNavigation.register(self.handleMathNavigation)
 		self._schedulePoll()
 
 	def _schedulePoll(self):
@@ -235,6 +281,29 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		except Exception:
 			self._pollTimer = None
 			log.debugWarning("Visual Tools: could not schedule position polling", exc_info=True)
+
+	def suspend(self):
+		"""Hide the overlay while a privacy surface (secure desktop/curtain) is active."""
+		self._suspended = True
+		if self._window is not None:
+			try:
+				self._window.hide()
+			except Exception:
+				pass
+
+	def resume(self):
+		self._suspended = False
+		if self._window is not None:
+			try:
+				if nvdaCompat.screenCurtainEnabled():
+					self._curtainHidden = True
+					self._window.hide()
+				else:
+					self._curtainHidden = False
+					self._window.show()
+					self._render()
+			except Exception:
+				log.debugWarning("Visual Tools: could not resume the highlighter", exc_info=True)
 
 	def _poll(self):
 		"""Re-query the active rectangles on the main thread so scrolling is followed.
@@ -247,7 +316,16 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		if self._window is None:
 			return
 		try:
-			if self._items:
+			curtain = nvdaCompat.screenCurtainEnabled()
+			if curtain:
+				if not self._curtainHidden:
+					self._curtainHidden = True
+					self._window.hide()
+			elif self._curtainHidden:
+				self._curtainHidden = False
+				self._window.show()
+				self._render()
+			if not self._suspended and not curtain and self._items:
 				self._refreshPositions()
 		except Exception:
 			log.debugWarning("Visual Tools: highlight position refresh failed", exc_info=True)
@@ -316,13 +394,13 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		if inBrowseMode:
 			self._updateContext(Context.BROWSEMODE)
 		else:
-			self._setItem(Context.BROWSEMODE, None)
+			self._setItem(Context.BROWSEMODE, None, None)
 		isEditField = self._isEditableObject(obj)
 		if isEditField and not inBrowseMode and self._suppressCaretOutlineInEditableFields:
 			# A focus change is not an explicit review/navigator move. Clear caret-derived
 			# outlines so they do not appear as a small square inside the edit field.
-			self._setItem(Context.REVIEW, None)
-			self._setItem(Context.NAVIGATOR, None)
+			self._setItem(Context.REVIEW, None, None)
+			self._setItem(Context.NAVIGATOR, None, None)
 
 	def handleReviewMove(self, context=Context.REVIEW):
 		if context == Context.REVIEW or not self._suppressCaretOutlineInEditableFields:
@@ -332,8 +410,8 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			# Review followed the caret or mouse. The navigator is only implicit here
 			# (often a text leaf at the caret), so do not draw review/navigator squares
 			# inside ordinary edit fields.
-			self._setItem(Context.REVIEW, None)
-			self._setItem(Context.NAVIGATOR, None)
+			self._setItem(Context.REVIEW, None, None)
+			self._setItem(Context.NAVIGATOR, None, None)
 
 	def handleBrowseModeMove(self, obj):
 		self._mathAnchor = None

@@ -3,27 +3,44 @@
   Build a clean .nvda-addon bundle (repo-only tooling).
 #>
 param(
-  [string]$Version = "1.0.0",
+  [string]$Version = "",
   [string]$Output = ""
 )
 $ErrorActionPreference = "Stop"
 $repo = Split-Path $PSScriptRoot -Parent
 $src = Join-Path $repo "addon"
-if (-not (Test-Path (Join-Path $src "manifest.ini"))) { throw "addon\manifest.ini not found under $src" }
+$manifestPath = Join-Path $src "manifest.ini"
+if (-not (Test-Path $manifestPath)) { throw "addon\manifest.ini not found under $src" }
+
+$manifest = Get-Content $manifestPath -Raw
+if ($manifest -notmatch '(?m)^\s*version\s*=\s*"([^"]+)"') {
+  throw "manifest.ini has no quoted version field"
+}
+$manifestVersion = $Matches[1]
+if (-not $Version) { $Version = $manifestVersion }
+if ($Version -ne $manifestVersion) {
+  throw "Requested version $Version does not match manifest version $manifestVersion"
+}
 if (-not $Output) { $Output = Join-Path $repo "nvdaVisualTools-$Version.nvda-addon" }
 $stage = Join-Path $env:TEMP "nvdaVisualTools-build"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
-Copy-Item (Join-Path $src "manifest.ini") $stage
+Copy-Item $manifestPath $stage
 Copy-Item (Join-Path $src "installTasks.py") $stage
+$copying = Join-Path $repo "COPYING.txt"
+if (Test-Path $copying) { Copy-Item $copying $stage }
 foreach ($dir in @("globalPlugins", "visionEnhancementProviders", "locale", "doc")) {
   Copy-Item (Join-Path $src $dir) (Join-Path $stage $dir) -Recurse
 }
 Get-ChildItem $stage -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
-Get-ChildItem $stage -Recurse -File -Include "*.pyc", ".gitkeep", "*.po" | Remove-Item -Force
+Get-ChildItem $stage -Recurse -File -Include "*.pyc", ".gitkeep", "*.po", "*.pot" | Remove-Item -Force
 
 $msgfmt = "C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe"
+if (-not (Test-Path $msgfmt)) {
+  $msgfmt = (Get-Command msgfmt.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+}
+if (-not $msgfmt) { throw "msgfmt.exe not found (install NVDA or GNU gettext)" }
 $po = Join-Path $src "locale\cs\LC_MESSAGES\nvda.po"
 $mo = Join-Path $stage "locale\cs\LC_MESSAGES\nvda.mo"
 
@@ -46,5 +63,15 @@ if ($LASTEXITCODE -ne 0) { throw "msgfmt failed" }
 Copy-Item $repoMo $mo -Force
 
 if (Test-Path $Output) { Remove-Item $Output -Force }
-python -m zipfile -c $Output (Join-Path $stage "manifest.ini") (Join-Path $stage "globalPlugins") (Join-Path $stage "visionEnhancementProviders") (Join-Path $stage "installTasks.py") (Join-Path $stage "locale") (Join-Path $stage "doc")
+$zipItems = @(
+  (Join-Path $stage "manifest.ini"),
+  (Join-Path $stage "globalPlugins"),
+  (Join-Path $stage "visionEnhancementProviders"),
+  (Join-Path $stage "installTasks.py"),
+  (Join-Path $stage "locale"),
+  (Join-Path $stage "doc")
+)
+if (Test-Path (Join-Path $stage "COPYING.txt")) { $zipItems += (Join-Path $stage "COPYING.txt") }
+python -m zipfile -c $Output @zipItems
+if ($LASTEXITCODE -ne 0) { throw "bundle creation failed" }
 "Built $Output ($((Get-Item $Output).Length) bytes)"

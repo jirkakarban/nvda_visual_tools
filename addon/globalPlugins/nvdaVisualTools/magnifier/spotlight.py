@@ -45,6 +45,11 @@ class OverviewManager:
 		except Exception:
 			log.debugWarning("Visual Tools: overview timer failed", exc_info=True)
 
+	def resetIdle(self):
+		"""Restart the idle countdown after an explicit user command."""
+		if self._active:
+			self._scheduleEnd()
+
 	def _cancel(self):
 		if self._timer is not None:
 			try:

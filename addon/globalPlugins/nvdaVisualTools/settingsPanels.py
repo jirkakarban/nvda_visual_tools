@@ -21,32 +21,37 @@ from . import objectTypes, shared  # noqa: E402
 
 FILTER_KEYS = ("normal", "grayscale", "inverted")
 FILTER_LABELS = {
-	"normal": _("Normal"),
-	"grayscale": _("Grayscale"),
-	"inverted": _("Inverted"),
+	"normal": pgettext("color filter", "Normal"),
+	"grayscale": pgettext("color filter", "Grayscale"),
+	"inverted": pgettext("color filter", "Inverted"),
 }
 MODE_KEYS = ("center", "relative")
 MODE_LABELS = {
-	"center": _("Center"),
-	"relative": _("Relative"),
+	"center": pgettext("tracking mode", "Center"),
+	"relative": pgettext("tracking mode", "Relative"),
 }
 STYLE_KEYS = ("solid", "dash", "dot", "dash-dot", "dash-dot-dot")
 STYLE_LABELS = {
-	"solid": _("Solid"),
-	"dash": _("Dash"),
-	"dot": _("Dot"),
-	"dash-dot": _("Dash-dot"),
-	"dash-dot-dot": _("Dash-dot-dot"),
+	"solid": pgettext("outline style", "Solid"),
+	"dash": pgettext("outline style", "Dash"),
+	"dot": pgettext("outline style", "Dot"),
+	"dash-dot": pgettext("outline style", "Dash-dot"),
+	"dash-dot-dot": pgettext("outline style", "Dash-dot-dot"),
 }
-ZOOM_STEPS = (10, 25, 50, 100)
+CONFLICT_KEYS = ("window", "transform", "all")
+CONFLICT_LABELS = {
+	"window": pgettext("magnifier conflict check", "Window check"),
+	"transform": pgettext("magnifier conflict check", "Transform check"),
+	"all": pgettext("magnifier conflict check", "All checks"),
+}
 TARGET_KEYS = ("",) + objectTypes.CONTEXTS
 TARGET_LABELS = {
-	"": _("Any"),
-	"focus": _("System focus"),
-	"navigator": _("Navigator object"),
-	"review": _("Review cursor"),
-	"browse": _("Browse mode"),
-	"math": _("Math"),
+	"": pgettext("highlight target", "Any"),
+	"focus": pgettext("highlight target", "System focus"),
+	"navigator": pgettext("highlight target", "Navigator object"),
+	"review": pgettext("highlight target", "Review cursor"),
+	"browse": pgettext("highlight target", "Browse mode"),
+	"math": pgettext("highlight target", "Math"),
 }
 
 
@@ -79,6 +84,7 @@ def _addColorRow(parent, helper, label, value):
 	row.Add(wx.StaticText(parent, label=label), flag=wx.ALIGN_CENTER_VERTICAL)
 	row.AddSpacer(guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL)
 	textCtrl = wx.TextCtrl(parent, value=value)
+	textCtrl.SetName(label)
 	row.Add(textCtrl, proportion=1, flag=wx.ALIGN_CENTER_VERTICAL)
 	swatch = wx.Panel(parent, size=(24, 24), style=wx.BORDER_SIMPLE)
 
@@ -124,13 +130,12 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			max=5000,
 			initial=settings.zoomLevel if settings else 200,
 		)
-		self.stepChoice = magnifierHelper.addLabeledControl(
+		self.stepSpin = magnifierHelper.addLabeledControl(
 			_("Zoom step (percent)"),
-			wx.Choice,
-			choices=[str(step) for step in ZOOM_STEPS],
-		)
-		self.stepChoice.SetSelection(
-			ZOOM_STEPS.index(settings.zoomStep) if settings and settings.zoomStep in ZOOM_STEPS else 2,
+			wx.SpinCtrl,
+			min=10,
+			max=100,
+			initial=settings.zoomStep if settings else 50,
 		)
 		self.filterChoice = magnifierHelper.addLabeledControl(
 			_("Color filter"),
@@ -195,6 +200,23 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			max=1000,
 			initial=settings.updateIntervalMs if settings else 30,
 		)
+		self.overviewSpin = advancedHelper.addLabeledControl(
+			_("Overview idle time (ms)"),
+			wx.SpinCtrl,
+			min=1000,
+			max=60000,
+			initial=settings.overviewIdleMs if settings else 5000,
+		)
+		self.conflictChoice = advancedHelper.addLabeledControl(
+			_("Conflict check"),
+			wx.Choice,
+			choices=[CONFLICT_LABELS[key] for key in CONFLICT_KEYS],
+		)
+		self.conflictChoice.SetSelection(
+			CONFLICT_KEYS.index(settings.conflictCheck)
+			if settings and settings.conflictCheck in CONFLICT_KEYS
+			else CONFLICT_KEYS.index("all"),
+		)
 		self.announceCheck = advancedHelper.addItem(
 			wx.CheckBox(advancedBoxControl, label=_("Announce tracking failures")),
 		)
@@ -216,6 +238,7 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		pointer.Wrap(self.GetClientSize().width or 500)
 
 		self.diagnostics = sHelper.addItem(wx.StaticText(self, label=""))
+		self.diagnostics.SetName(_("Diagnostics"))
 		self._refreshDiagnostics()
 
 	def _onEnableChanged(self, event):
@@ -257,7 +280,7 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		settings.zoomLevel = self.zoomSpin.GetValue()
 		shared.writeValue(
 			("nvdaVisualTools", "magnifier", "zoomStep"),
-			ZOOM_STEPS[self.stepChoice.GetSelection()],
+			self.stepSpin.GetValue(),
 		)
 		settings.colorFilter = FILTER_KEYS[self.filterChoice.GetSelection()]
 		shared.writeValue(
@@ -276,6 +299,14 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		shared.writeValue(
 			("nvdaVisualTools", "magnifier", "updateIntervalMs"),
 			self.intervalSpin.GetValue(),
+		)
+		shared.writeValue(
+			("nvdaVisualTools", "magnifier", "overviewIdleMs"),
+			self.overviewSpin.GetValue(),
+		)
+		shared.writeValue(
+			("nvdaVisualTools", "magnifier", "conflictCheck"),
+			CONFLICT_KEYS[self.conflictChoice.GetSelection()],
 		)
 		shared.writeValue(
 			("nvdaVisualTools", "magnifier", "announceTrackingFailure"),
@@ -361,6 +392,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 		rulesBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Rules"))
 		rulesBoxControl = rulesBox.GetStaticBox()
 		self.ruleList = wx.ListBox(rulesBoxControl, style=wx.LB_SINGLE)
+		self.ruleList.SetName(_("Outline rules"))
 		rulesBox.Add(self.ruleList, proportion=1, flag=wx.EXPAND | wx.ALL, border=3)
 		buttons = wx.BoxSizer(wx.HORIZONTAL)
 		for label, handler in (
@@ -403,9 +435,28 @@ class HighlighterSettingsPanel(SettingsPanel):
 		if not self._coordinator:
 			return
 		enabled = self.enabledCheck.GetValue()
-		wx.CallAfter(self._coordinator.setHighlighterEnabled, enabled, self._providerControl)
+		wx.CallAfter(self._applyEnabledState, enabled)
+
+	def _applyEnabledState(self, enabled):
+		if not self._coordinator:
+			return
+		self._coordinator.setHighlighterEnabled(enabled, self._providerControl)
+		# Reflect the real provider state even when start/terminate failed.
+		self.enabledCheck.SetValue(bool(self._providerControl.getProviderInstance()))
 
 	def _onAddRule(self, event):
+		if len(self._rules) >= objectTypes.MAX_RULES:
+			gui.messageBox(
+				# Translators: Shown when the rule editor reaches its safety limit.
+				_("The maximum number of outline rules is {count}.").format(
+					count=objectTypes.MAX_RULES,
+				),
+				# Translators: Title of the rule-limit message.
+				_("Outline rule limit"),
+				wx.OK | wx.ICON_WARNING,
+				self,
+			)
+			return
 		dialog = RuleDialog(self)
 		if dialog.ShowModal() == wx.ID_OK and dialog.rule:
 			self._rules.append(dialog.rule)

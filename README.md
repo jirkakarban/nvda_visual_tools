@@ -40,6 +40,7 @@ files.
 
 - `tests/` - pure-logic unit tests (`python -m unittest discover -s tests`).
 - `tools/build.ps1` - clean release bundle builder.
+- `tools/update-translations.ps1` - refresh `addon/locale/nvda.pot` and merge the Czech catalog.
 - `tools/logaudit/run.ps1` - log-privacy audit: runs the add-on at verbose logging over a window
   with marker text and fails if application content appears in the log or config.
 - `tools/m0/`, `tools/m1/`, `tools/m3/` - milestone scenario runners (dev tooling; not bundled).
@@ -57,22 +58,23 @@ files.
 
 ## Prerequisites (installed)
 
-- Python 3.13.17, Git 2.56.1, 7-Zip 26.06, VS Code 1.148, SCons 4.11.1.
-- gettext: NVDA bundles only `msgfmt.exe` (`miscDeps\tools`); install full gettext for
-  `xgettext`/`msgmerge` catalog maintenance.
-- NVDA 2026.3.1 for testing.
+- Python 3.13.17, Git 2.56.1, 7-Zip 26.06, VS Code 1.149.1.
+- GNU gettext 1.0 (`msgfmt`, `xgettext`, `msgmerge`); NVDA also bundles `msgfmt.exe` in
+  `miscDeps\tools`.
+- NVDA 2026.3.2 installed for testing; the manifest's last-tested value is 2026.3.2 after the
+  Windows 11 / NVDA 2026.1, 2026.2, 2026.3.2 integration pass.
 
 ## Build
 
-Use the clean build script (compiles the Czech catalog and excludes tests/tools/`.po`/`.pyc`):
+Use the clean build script (compiles the Czech catalog and excludes tests/tools/`.po`/`.pot`/`.pyc`):
 
 ```powershell
-powershell -File tools\build.ps1 -Version 1.0.0
+powershell -File tools\build.ps1
 ```
 
-The output is `nvdaVisualTools-1.0.0.nvda-addon` in the repo root. Everything outside `addon/` is
-automatically excluded — only `addon/` content, with `.po`/`.pyc`/`.gitkeep` stripped and the Czech
-catalog compiled to `.mo`, enters the bundle.
+The version defaults to `addon/manifest.ini`; `-Version` is optional but must match the manifest.
+The output is `nvdaVisualTools-<version>.nvda-addon` in the repo root. Everything outside `addon/`
+is automatically excluded except `COPYING.txt`, which is included when present.
 
 ## Localization
 
@@ -81,9 +83,12 @@ English is the source language; Czech (`cs`) is required for all user-visible te
 - UI strings: `addonHandler.initTranslation()` + `addon/locale/cs/LC_MESSAGES/nvda.po` → `.mo`.
 - Add-on manager summary/description: `addon/locale/cs/manifest.ini`.
 - Help: `addon/doc/cs/readme.html` (English fallback `addon/doc/en/readme.html`).
-- Update catalogs: `xgettext ... -o addon/locale/nvda.pot`, then
-  `msgmerge -U addon/locale/cs/LC_MESSAGES/nvda.po addon/locale/nvda.pot`.
+- Update catalogs: `powershell -File tools\update-translations.ps1`, then resolve any fuzzy entries.
 - Test with NVDA's interface language set to Czech (requires NVDA restart after changing language).
+
+## License
+
+GPL-2.0-or-later; see `COPYING.txt`. The license file is included in the built bundle.
 
 ## Security
 
@@ -105,7 +110,26 @@ Design guardrail in `docs/DESIGN.md` §17.5; risk scan and safe/avoid lists in
 
 ## Test
 
-Copy the contents of `addon/` to `%APPDATA%\nvda\addons\nvdaVisualTools` and restart NVDA.
+Automated checks (no NVDA needed):
+
+```powershell
+python -m unittest discover -s tests -v
+```
+
+The release tests cover manifest/license metadata, catalog headers, and the forbidden-construct
+scan. GitHub Actions runs the same checks and builds the bundle on Windows.
+
+The 2026-12-14 integration pass used Windows 11 25H2 build 26200 at 125% scaling (single
+1920×1080 display) with portable NVDA 2026.1, 2026.2, and 2026.3.2. It covered highlighter,
+magnifier, and combined startup/termination; built-in coexistence; Czech speech and panels;
+Screen Curtain hide/stop/restore; Notepad++ edit, Calculator UIA, Edge and Firefox browse mode,
+and Firefox MathCAT math navigation; portable default `userConfig`; live settings-panel
+construction in English and Czech; and Add-on Store removal with config cleanup and built-in
+restore. Still manual-only: 150/200% DPI, dual monitor/negative coordinates, secure desktop/UAC,
+Office/Java/OCR content, full keyboard panel walkthrough, Store submission, and translator review.
+
+For manual testing, install the built `.nvda-addon` (or copy the contents of `addon/` to
+`%APPDATA%\nvda\addons\nvdaVisualTools`) and restart NVDA.
 
 M0 spike runner (throwaway, historical): `powershell -File tools\m0\run.ps1 -Scenario imports -Fresh`.
 Its `M0PROBE` hooks were part of the M0 scaffold and no longer exist in the add-on; the executed

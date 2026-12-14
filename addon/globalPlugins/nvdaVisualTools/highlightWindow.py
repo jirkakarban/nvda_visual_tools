@@ -47,12 +47,14 @@ class HighlightWindow(CustomWindow):
 		self._items = []
 		self._bounds = None
 		self._keyWarned = False
-		winUser.SetLayeredWindowAttributes(
+		if not winUser.SetLayeredWindowAttributes(
 			self.handle,
 			COLOR_KEY_RGB,
 			0,
 			winUser.LWA_COLORKEY,
-		)
+		):
+			# Without the color key the overlay could become an opaque full-screen window.
+			raise RuntimeError("Visual Tools highlight window could not become transparent")
 		self._updateLocation()
 		self.show()
 		log.debug("Visual Tools: highlight overlay window handle=%s", self.handle)

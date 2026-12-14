@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test-and-build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install gettext
+        run: |
+          choco install gettext -y --no-progress
+          refreshenv
+
+      - name: Run unit and release checks
+        run: python -m unittest discover -s tests -v
+
+      - name: Build clean add-on bundle
+        shell: powershell
+        run: |
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+          powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
+
+      - name: Upload bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: nvdaVisualTools
+          path: nvdaVisualTools-*.nvda-addon

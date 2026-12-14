@@ -284,10 +284,12 @@ magnifier holds the transform. Windows Magnifier at 100% may not, which is issue
 
 Use a layered check:
 
-1. **Process check**: detect `Magnify.exe` (Windows Magnifier) via a public process/window query.
-2. **Window check**: best-effort `FindWindowW("MagUIClass", None)` (undocumented class name; do not
-   rely on it as the only check; verify on Windows 10/11).
-3. **Transform probe**: attempt a no-op/neutral transform and treat failure as a conflict.
+1. **Window check**: best-effort enumeration for the Windows Magnifier window classes
+   (`MagUIClass` / names containing `Magnifier`; undocumented class names, so not the only check).
+2. **Transform probe**: read the current full-screen transform with the documented OS getter and
+   treat a non-neutral level/offset as a conflict. A failed probe is inconclusive.
+   A separate `Magnify.exe` process check is intentionally omitted because it would require
+   `OpenProcess`, which §17.2 forbids.
 4. If any check indicates a conflict, refuse to start with a clear message. Do not retry in a loop.
 
 If all checks are inconclusive, start and let the first real transform fail; the normal recovery
@@ -296,8 +298,8 @@ path then stops the magnifier with the existing message.
 ### 5.5 Tracking robustness and recovery
 
 - Wrap each timer tick and each event handler in exception isolation; keep the last valid position.
-- Use these thresholds (matching upstream): 12 ms timer, 5 consecutive errors before recovery, at most
-  1 recovery attempt. Do not auto-restart indefinitely (seizure/flicker risk, #20860).
+- Use a configurable timer (default 30 ms, 10–1000 ms allowed), 5 consecutive errors before stopping,
+  and no automatic restart loop. Do not auto-restart indefinitely (seizure/flicker risk, #20860).
 - On unrecoverable failure: stop, set `active = False`, announce once, and leave `enabled` (user
   intent) unchanged so the user can retry from settings.
 - Announce tracking failure at most once per activation; make it optional.
@@ -305,7 +307,7 @@ path then stops the magnifier with the existing message.
 
 ### 5.6 Update strategy
 
-- Keep the 12 ms one-shot timer and the event-driven mouse path.
+- Keep the one-shot timer (configurable; default 30 ms) and the event-driven mouse path.
 - Optional smooth interpolation is **experimental and off by default**. `MagSetFullscreenTransform`
   jumps by design; interpolating every 12 ms can add lag and CPU load. Measure before enabling.
 - Define acceptance metrics (see §13) rather than promising "smooth like Windows Magnifier".

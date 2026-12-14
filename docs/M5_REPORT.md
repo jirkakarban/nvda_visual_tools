@@ -1,7 +1,32 @@
 # M5 — Release report (v1.0.0)
 
+> **Post-review update (2026-12-14):** `url`, `author`, `changelog`, and `COPYING.txt` were added;
+> suppression/GDI+/startup-exclusivity/malformed-rule/screen-curtain/accessibility fixes and new
+> automated tests were applied. This report remains the historical M5 evidence; the later
+> integration pass is recorded below.
+
 > Status: **release candidate**. Code and bundle are complete; the remaining items are manual
 > environment tests that cannot be automated on this single machine (see the matrix).
+
+## Post-review integration re-test (2026-12-14)
+
+Environment: Windows 11 Pro 25H2 (10.0.26200), 125% scaling, single 1920×1080 display, NVDA
+2026.1 / 2026.2 / 2026.3.2 portable copies plus installed 2026.3.2.
+
+| Area | Result |
+|---|---|
+| NVDA 2026.1 / 2026.2 / 2026.3.2 | pass: highlighter, magnifier, combined; built-in coexistence; clean exit |
+| Compatibility fixes found and applied | optional `post_mathNavigation` registration (2026.1/2); local `magnification.dll` transform bindings (2026.1) |
+| Screen Curtain (on all three versions) | pass: highlighter overlay hidden, magnifier stopped without touching shared API, overlay and magnifier restored after disable |
+| Portable NVDA default `userConfig` | pass: loads provider and renders outlines |
+| Czech locale | pass: localized speech and live construction of both settings panels and rule dialog |
+| Settings panels | pass on all three NVDA versions, English and Czech |
+| Real apps | pass: Notepad++ edit (caret suppression), Calculator UIA, Edge and Firefox browse mode, Firefox MathCAT math navigation (`math` outline rects) |
+| Add-on Store removal path | pass: `AddonStoreVM.removeAddon` marks pending removal; next start restores built-in values, removes add-on config section, and removes the add-on from available add-ons; NVDA leaves only its ignored `.delete` cleanup directory |
+| Uninstall config cleanup bug found and fixed | `config.conf` is NVDA's `ConfigManager` (no `pop`/`__delitem__`); now removes the section from underlying profile ConfigObj objects, spec, and cache |
+| Automated tests | 42 pass |
+| Final bundle | pass: `nvdaVisualTools-1.0.0.nvda-addon`, 55,822 bytes, 34 entries, `COPYING.txt` included, no `.po`/`.pot` |
+| Still manual-only | 150/200% DPI, dual monitor/negative coordinates, secure desktop/UAC, Office/Java/OCR, full keyboard panel walkthrough, Store submission, translator review |
 
 ## Environment
 

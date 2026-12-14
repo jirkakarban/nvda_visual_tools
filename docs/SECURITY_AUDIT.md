@@ -25,7 +25,7 @@ Additional checks:
 |---|---|
 | Network imports (`requests`, `urllib`, `socket`, `http`, `smtplib`, …) | none |
 | `open()` / `os.remove` / `os.system` / `shutil` / `tempfile` in shipped source | none |
-| DLL loads | `ctypes.windll.gdiplus` (system), `ctypes.windll.user32` (system) only |
+| DLL loads | `ctypes.windll.gdiplus`, `ctypes.windll.user32`, `ctypes.windll.Magnification` (all system DLLs) only |
 | Native binaries bundled | none |
 | Screen capture to file / clipboard access | none |
 | Input synthesis / Windows hooks | none |
@@ -113,6 +113,17 @@ then checks the log and config for the markers.
 | warning/error | static failure identifiers and exception tracebacks (call stack + exception type/message; Python tracebacks contain no locals and the code never includes object reprs) |
 
 No log statement passes an NVDA object, name, title, text, value, clipboard, path, or speech.
+
+## Post-review delta (2026-12-14)
+
+- Added `pre_handleWindowMessage` (public NVDA extension point) for display changes.
+- Added a read-only `MagGetFullscreenTransform` prototype from the system Magnification DLL; it
+  replaces the forbidden cross-process process check.
+- Added explicit `gdiPlusTerminate` ownership handling so the add-on releases GDI+ only when it
+  initialized the process-global token.
+- Screen-curtain state read failures now fail closed; the highlight overlay is hidden/suspended on
+  the screen curtain and secure desktop.
+- Raw exception text is no longer persisted in `lastError`; only static translated messages are.
 
 **Result.**
 

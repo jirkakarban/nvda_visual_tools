@@ -1,0 +1,392 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the nvdaVisualTools package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: nvdaVisualTools 1.0.0\n"
+"Report-Msgid-Bugs-To: https://github.com/jirkakarban/nvda_visual_tools/"
+"issues\n"
+"POT-Creation-Date: 2026-12-14 14:40+0100\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Visual Tools magnifier disabled"
+msgstr ""
+
+msgid "The magnifier could not start."
+msgstr ""
+
+msgid "Visual Tools magnifier enabled"
+msgstr ""
+
+msgid ""
+"Visual Tools highlighting could not start; built-in Visual Highlight "
+"restored."
+msgstr ""
+
+msgid "Built-in magnifier and highlight restored."
+msgstr ""
+
+msgctxt "color filter"
+msgid "Normal"
+msgstr ""
+
+msgctxt "color filter"
+msgid "Grayscale"
+msgstr ""
+
+msgctxt "color filter"
+msgid "Inverted"
+msgstr ""
+
+msgctxt "tracking mode"
+msgid "Center"
+msgstr ""
+
+msgctxt "tracking mode"
+msgid "Relative"
+msgstr ""
+
+msgctxt "outline style"
+msgid "Solid"
+msgstr ""
+
+msgctxt "outline style"
+msgid "Dash"
+msgstr ""
+
+msgctxt "outline style"
+msgid "Dot"
+msgstr ""
+
+msgctxt "outline style"
+msgid "Dash-dot"
+msgstr ""
+
+msgctxt "outline style"
+msgid "Dash-dot-dot"
+msgstr ""
+
+msgctxt "magnifier conflict check"
+msgid "Window check"
+msgstr ""
+
+msgctxt "magnifier conflict check"
+msgid "Transform check"
+msgstr ""
+
+msgctxt "magnifier conflict check"
+msgid "All checks"
+msgstr ""
+
+msgctxt "highlight target"
+msgid "Any"
+msgstr ""
+
+msgctxt "highlight target"
+msgid "System focus"
+msgstr ""
+
+msgctxt "highlight target"
+msgid "Navigator object"
+msgstr ""
+
+msgctxt "highlight target"
+msgid "Review cursor"
+msgstr ""
+
+msgctxt "highlight target"
+msgid "Browse mode"
+msgstr ""
+
+msgctxt "highlight target"
+msgid "Math"
+msgstr ""
+
+msgid "Choose…"
+msgstr ""
+
+msgid "Visual Tools"
+msgstr ""
+
+msgid "Magnifier settings for the Visual Tools add-on"
+msgstr ""
+
+msgid "Magnifier"
+msgstr ""
+
+msgid "&Enable Visual Tools magnifier"
+msgstr ""
+
+msgid "Zoom level (percent)"
+msgstr ""
+
+msgid "Zoom step (percent)"
+msgstr ""
+
+msgid "Color filter"
+msgstr ""
+
+msgid "Pan step (percent)"
+msgstr ""
+
+msgid "Tracking"
+msgstr ""
+
+msgid "Follow mouse"
+msgstr ""
+
+msgid "Follow system focus and caret"
+msgstr ""
+
+msgid "Follow review cursor"
+msgstr ""
+
+msgid "Follow navigator object"
+msgstr ""
+
+msgid "Prefer the caret over the focus rectangle"
+msgstr ""
+
+msgid "Tracking mode"
+msgstr ""
+
+msgid "Advanced"
+msgstr ""
+
+msgid "Update interval (ms)"
+msgstr ""
+
+msgid "Overview idle time (ms)"
+msgstr ""
+
+msgid "Conflict check"
+msgstr ""
+
+msgid "Announce tracking failures"
+msgstr ""
+
+msgid "Restore built-in magnifier and highlight"
+msgstr ""
+
+msgid ""
+"Outline highlighting is configured under Settings → Vision → Visual Tools "
+"Highlight."
+msgstr ""
+
+msgid "Diagnostics"
+msgstr ""
+
+msgid "Add-on is not initialized."
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"Active: {active}\n"
+"Last error: {error}"
+msgstr ""
+
+msgid "yes"
+msgstr ""
+
+msgid "no"
+msgstr ""
+
+msgid "none"
+msgstr ""
+
+msgid "Visual Tools Highlight"
+msgstr ""
+
+msgid "Outline highlighting for focus, navigator, browse mode, and math"
+msgstr ""
+
+msgid "&Enable outline highlighting"
+msgstr ""
+
+msgid "Default outline"
+msgstr ""
+
+msgid "Color (#RRGGBB)"
+msgstr ""
+
+msgid "Width (px)"
+msgstr ""
+
+msgid "Style"
+msgstr ""
+
+msgid "Margin (px)"
+msgstr ""
+
+msgid "Behavior"
+msgstr ""
+
+msgid "Hide extra caret outline in editable fields"
+msgstr ""
+
+msgid "Rules"
+msgstr ""
+
+msgid "Outline rules"
+msgstr ""
+
+msgid "&Add"
+msgstr ""
+
+msgid "&Edit"
+msgstr ""
+
+msgid "&Remove"
+msgstr ""
+
+msgid "Any"
+msgstr ""
+
+#, python-brace-format
+msgid "The maximum number of outline rules is {count}."
+msgstr ""
+
+msgid "Outline rule limit"
+msgstr ""
+
+msgid "The outline color must be in #RRGGBB format."
+msgstr ""
+
+msgid "Invalid color"
+msgstr ""
+
+msgid "Outline rule"
+msgstr ""
+
+msgid "Target"
+msgstr ""
+
+msgid "Role"
+msgstr ""
+
+msgid "Application"
+msgstr ""
+
+msgid "Window class"
+msgstr ""
+
+msgid "Priority"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "This magnifier command is not available."
+msgstr ""
+
+msgid "mouse"
+msgstr ""
+
+msgid "system focus"
+msgstr ""
+
+msgid "review cursor"
+msgstr ""
+
+msgid "navigator object"
+msgstr ""
+
+msgid "Only the full-screen magnifier view is available in Visual Tools."
+msgstr ""
+
+msgid "Toggles the Visual Tools magnifier"
+msgstr ""
+
+msgid "Increases the magnifier zoom level"
+msgstr ""
+
+msgid "Decreases the magnifier zoom level"
+msgstr ""
+
+msgid "Cycles the magnifier color filter"
+msgstr ""
+
+msgid "Pans the magnified view left"
+msgstr ""
+
+msgid "Pans the magnified view right"
+msgstr ""
+
+msgid "Pans the magnified view up"
+msgstr ""
+
+msgid "Pans the magnified view down"
+msgstr ""
+
+msgid "Pans the magnified view to the left edge"
+msgstr ""
+
+msgid "Pans the magnified view to the right edge"
+msgstr ""
+
+msgid "Pans the magnified view to the top edge"
+msgstr ""
+
+msgid "Pans the magnified view to the bottom edge"
+msgstr ""
+
+msgid "Temporarily shows an overview of the entire screen"
+msgstr ""
+
+msgid "Toggles magnifier mouse tracking"
+msgstr ""
+
+msgid "Toggles magnifier system focus tracking"
+msgstr ""
+
+msgid "Toggles magnifier review cursor tracking"
+msgstr ""
+
+msgid "Toggles magnifier navigator object tracking"
+msgstr ""
+
+msgid "Cycles the magnifier view (full-screen only in this version)"
+msgstr ""
+
+msgid "Cannot start the magnifier while the screen curtain is active."
+msgstr ""
+
+msgid ""
+"Cannot start the magnifier. Another magnifier application may already be "
+"running."
+msgstr ""
+
+msgid "The magnifier stopped because of repeated errors."
+msgstr ""
+
+#, python-brace-format
+msgid "{zoom} percent"
+msgstr ""
+
+#, python-brace-format
+msgid "Follow {target} {state}"
+msgstr ""
+
+msgid "on"
+msgstr ""
+
+msgid "off"
+msgstr ""
+
+msgid "The magnification API is not available on this system."
+msgstr ""
+
+msgid "Entire screen overview"
+msgstr ""
+
+msgid "Back to normal view"
+msgstr ""

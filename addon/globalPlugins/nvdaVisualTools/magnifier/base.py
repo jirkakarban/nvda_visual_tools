@@ -20,7 +20,7 @@ from .focusManager import FocusManager
 from .fullscreen import MagApi
 from .spotlight import OverviewManager
 
-_MAX_CONSECUTIVE_ERRORS = 3
+_MAX_CONSECUTIVE_ERRORS = 5
 
 
 class MagnifierController:
@@ -32,6 +32,8 @@ class MagnifierController:
 		self._active = False
 		self._paused = False
 		self._timer = None
+		self._curtainCheckTimer = None
+		self._curtainStopped = False
 		self._errors = 0
 		self._manualSource = None
 		self._lastTracked = None
@@ -48,6 +50,15 @@ class MagnifierController:
 
 	def detectsWindowsMagnifier(self):
 		return self._api.detectsWindowsMagnifier()
+
+	def refreshDisplay(self):
+		self._api.refreshDisplay()
+		if self._active and not self._paused:
+			self._applyTransform()
+
+	def _touchOverview(self):
+		if self._overview.active:
+			self._overview.resetIdle()
 
 	def _announce(self, message):
 		try:
@@ -77,8 +88,20 @@ class MagnifierController:
 				# Translators: Another magnifier (Windows Magnifier) is running.
 				_("Cannot start the magnifier. Another magnifier application may already be running."),
 			)
+		if self.settings.conflictCheck in ("transform", "all") and self._api.detectsMagnifierTransform():
+			raise MagnifierStartError(
+				# Translators: Another magnifier (Windows Magnifier) is running.
+				_("Cannot start the magnifier. Another magnifier application may already be running."),
+			)
+		if self._curtainStopped:
+			# Screen Curtain disabled and tore down the shared magnification session.
+			self._api.releasePreservedInitialization()
+		self._cancelCurtainCheck()
+		self._curtainStopped = False
 		self._api.initialize()
 		self._active = True
+		self._paused = False
+		self._overviewZoom = None
 		self._errors = 0
 		self._manualSource = None
 		self._lastTracked = None
@@ -101,13 +124,24 @@ class MagnifierController:
 			self.settings.colorFilter,
 		)
 
-	def stop(self, persist=True):
+	def stop(self, persist=True, releaseApi=True):
 		if not self._active:
 			return
 		self._stopTimer()
+		self._cancelCurtainCheck()
 		self._overview.stop()
 		self._active = False
-		self._api.reset()
+		self._paused = False
+		self._curtainStopped = False
+		if releaseApi:
+			if nvdaCompat.screenCurtainEnabled():
+				# Screen Curtain shares the full-screen magnification state. Never reset
+				# the transform/color effect or call MagUninitialize while it is active;
+				# release our preserved initialization after the curtain clears.
+				self._curtainStopped = True
+				self._scheduleCurtainCheck()
+			else:
+				self._api.reset()
 		self._tracker.reset()
 		if persist:
 			self.settings.enabled = False
@@ -122,6 +156,39 @@ class MagnifierController:
 				pass
 			self._timer = None
 
+	def _cancelCurtainCheck(self):
+		if self._curtainCheckTimer is not None:
+			try:
+				self._curtainCheckTimer.Stop()
+			except Exception:
+				pass
+			self._curtainCheckTimer = None
+
+	def _scheduleCurtainCheck(self):
+		self._cancelCurtainCheck()
+		try:
+			self._curtainCheckTimer = wx.CallLater(500, self._checkCurtain)
+		except Exception:
+			self._curtainCheckTimer = None
+
+	def _checkCurtain(self):
+		self._curtainCheckTimer = None
+		if not self._curtainStopped:
+			return
+		if nvdaCompat.screenCurtainEnabled():
+			self._scheduleCurtainCheck()
+			return
+		# Screen Curtain's disable path called MagUninitialize on the shared session.
+		# Release our outstanding initialization before starting a fresh session.
+		self._api.releasePreservedInitialization()
+		self._curtainStopped = False
+		if not self.settings.enabled:
+			return
+		try:
+			self.start()
+		except Exception:
+			log.debugWarning("Visual Tools: could not restore the magnifier after the curtain", exc_info=True)
+
 	def _schedule(self):
 		if not self._active or self._paused:
 			return
@@ -135,8 +202,17 @@ class MagnifierController:
 		if not self._active or self._paused:
 			return
 		if nvdaCompat.screenCurtainEnabled():
-			self._log.log("curtain", "screen curtain became active; stopping magnifier")
-			self.stop(persist=False)
+			if not self._curtainStopped:
+				self._log.log(
+					"curtain",
+					"screen curtain became active; stopping magnifier",
+					level="debug",
+				)
+				self._curtainStopped = True
+				# Leave the shared Magnification API untouched; Screen Curtain now owns it.
+				self.stop(persist=False, releaseApi=False)
+				self._curtainStopped = True
+				self._scheduleCurtainCheck()
 			return
 		try:
 			self._applyTransform()
@@ -222,6 +298,7 @@ class MagnifierController:
 			self._manualSource = None
 			self._applyTransform()
 		self.settings.save()
+		self._touchOverview()
 		# Translators: Announced when changing the magnification level, e.g. "250 percent".
 		self._announce(_("{zoom} percent").format(zoom=self.settings.zoomLevel))
 
@@ -230,10 +307,11 @@ class MagnifierController:
 		if self._active:
 			self._applyFilter()
 		self.settings.save()
+		self._touchOverview()
 		names = {
-			"normal": _("Normal"),
-			"grayscale": _("Grayscale"),
-			"inverted": _("Inverted"),
+			"normal": pgettext("color filter", "Normal"),
+			"grayscale": pgettext("color filter", "Grayscale"),
+			"inverted": pgettext("color filter", "Inverted"),
 		}
 		self._announce(names.get(self.settings.colorFilter, self.settings.colorFilter))
 
@@ -253,6 +331,7 @@ class MagnifierController:
 			dyPercent,
 		)
 		self._applyTransform()
+		self._touchOverview()
 
 	def panToEdge(self, edge):
 		if not self._active:
@@ -267,6 +346,7 @@ class MagnifierController:
 			displayHeight,
 		)
 		self._applyTransform()
+		self._touchOverview()
 
 	def toggleOverview(self):
 		if not self._active:
@@ -278,6 +358,7 @@ class MagnifierController:
 		setattr(self.settings, attribute, value)
 		self.settings.save()
 		self._tracker.reset()
+		self._touchOverview()
 		self._announce(
 			# Translators: Announced when toggling a tracking source, e.g. "Follow mouse on".
 			_("Follow {target} {state}").format(target=label, state=_("on") if value else _("off")),
@@ -289,8 +370,11 @@ class MagnifierController:
 		self._applyFilter()
 		self._manualSource = None
 		self._applyTransform()
+		self._touchOverview()
 
 	def pause(self):
+		if not self._active:
+			return
 		self._paused = True
 		self._stopTimer()
 

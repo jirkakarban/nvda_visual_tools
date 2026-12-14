@@ -3,9 +3,11 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: nvdaVisualTools 1.0.0\n"
-"Report-Msgid-Bugs-To: \n"
-"PO-Revision-Date: 2026-12-12 00:00+0100\n"
-"Last-Translator: Jirka <jirka@example.com>\n"
+"Report-Msgid-Bugs-To: https://github.com/jirkakarban/nvda_visual_tools/"
+"issues\n"
+"POT-Creation-Date: 2026-12-14 14:40+0100\n"
+"PO-Revision-Date: 2026-12-14 00:00+0100\n"
+"Last-Translator: Jiri Karban <jirka.karban@gmail.com>\n"
 "Language-Team: Czech\n"
 "Language: cs\n"
 "MIME-Version: 1.0\n"
@@ -13,67 +15,295 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
 
-# Script category shown in NVDA's Input Gestures dialog.
-msgid "Visual Tools"
-msgstr "Vizuální nástroje"
-
-# Name of the outline highlighting provider.
-msgid "Visual Tools Highlight"
-msgstr "Zvýraznění vizuálních nástrojů"
-
-# Announcements.
-msgid "Visual Tools magnifier enabled"
-msgstr "Lupa Vizuálních nástrojů zapnuta"
-
 msgid "Visual Tools magnifier disabled"
 msgstr "Lupa Vizuálních nástrojů vypnuta"
 
 msgid "The magnifier could not start."
 msgstr "Lupu se nepodařilo spustit."
 
-msgid "The magnification API is not available on this system."
-msgstr "Rozhraní pro zvětšování není v tomto systému dostupné."
+# Announcements.
+msgid "Visual Tools magnifier enabled"
+msgstr "Lupa Vizuálních nástrojů zapnuta"
 
-msgid "Cannot start the magnifier. Another magnifier application may already be running."
-msgstr "Lupu nelze spustit. Možná je již spuštěna jiná zvětšovací aplikace."
+msgid ""
+"Visual Tools highlighting could not start; built-in Visual Highlight "
+"restored."
+msgstr ""
+"Zvýrazňování vizuálních nástrojů se nepodařilo spustit; vestavěné zvýraznění "
+"na obrazovce bylo obnoveno."
 
-msgid "Cannot start the magnifier while the screen curtain is active."
-msgstr "Lupu nelze spustit, dokud je aktivní clona obrazovky."
+msgid "Built-in magnifier and highlight restored."
+msgstr "Vestavěná lupa a zvýraznění na obrazovce byly obnoveny."
 
-msgid "The magnifier stopped because of repeated errors."
-msgstr "Lupa byla zastavena kvůli opakovaným chybám."
-
-msgid "Visual Tools highlighting could not start; built-in Visual Highlight restored."
-msgstr "Zvýrazňování vizuálních nástrojů se nepodařilo spustit; vestavěné zvýraznění na obrazovce bylo obnoveno."
-
-# Announces the magnification level, e.g. "250 percent". Keep {zoom}.
-msgid "{zoom} percent"
-msgstr "{zoom} procent"
-
+msgctxt "color filter"
 msgid "Normal"
 msgstr "Normální"
 
+msgctxt "color filter"
 msgid "Grayscale"
 msgstr "Odstíny šedi"
 
+msgctxt "color filter"
 msgid "Inverted"
 msgstr "Obrácené"
 
-msgid "Entire screen overview"
-msgstr "Přehled celé obrazovky"
+msgctxt "tracking mode"
+msgid "Center"
+msgstr "Na střed"
 
-msgid "Back to normal view"
-msgstr "Zpět na normální zobrazení"
+msgctxt "tracking mode"
+msgid "Relative"
+msgstr "Relativní"
 
-# Announces a tracking toggle, e.g. "Follow mouse on". Keep {target} and {state}.
-msgid "Follow {target} {state}"
-msgstr "Sledovat {target}: {state}"
+msgctxt "outline style"
+msgid "Solid"
+msgstr "Plná"
 
-msgid "on"
-msgstr "zapnuto"
+msgctxt "outline style"
+msgid "Dash"
+msgstr "Čárkovaná"
 
-msgid "off"
-msgstr "vypnuto"
+msgctxt "outline style"
+msgid "Dot"
+msgstr "Tečkovaná"
+
+msgctxt "outline style"
+msgid "Dash-dot"
+msgstr "Čerchovaná"
+
+msgctxt "outline style"
+msgid "Dash-dot-dot"
+msgstr "Čerchovaná se dvěma tečkami"
+
+msgctxt "magnifier conflict check"
+msgid "Window check"
+msgstr "Kontrola okna"
+
+msgctxt "magnifier conflict check"
+msgid "Transform check"
+msgstr "Kontrola transformace"
+
+msgctxt "magnifier conflict check"
+msgid "All checks"
+msgstr "Všechny kontroly"
+
+msgctxt "highlight target"
+msgid "Any"
+msgstr "Jakýkoli"
+
+# Translators: Highlight target: the system focus.
+msgctxt "highlight target"
+msgid "System focus"
+msgstr "Systémový fokus"
+
+# Translators: Highlight target: the navigator object.
+msgctxt "highlight target"
+msgid "Navigator object"
+msgstr "Prohlížený objekt"
+
+# Translators: Highlight target: the review cursor.
+msgctxt "highlight target"
+msgid "Review cursor"
+msgstr "Čtecí kurzor"
+
+# Translators: Highlight target: the browse mode cursor.
+msgctxt "highlight target"
+msgid "Browse mode"
+msgstr "Režim prohlížení"
+
+# Translators: Highlight target: math navigation.
+msgctxt "highlight target"
+msgid "Math"
+msgstr "Matematika"
+
+# Translators: Button that opens the standard Windows color picker.
+msgid "Choose…"
+msgstr "Vybrat…"
+
+# Script category shown in NVDA's Input Gestures dialog.
+msgid "Visual Tools"
+msgstr "Vizuální nástroje"
+
+# Settings panels.
+msgid "Magnifier settings for the Visual Tools add-on"
+msgstr "Nastavení lupy doplňku Vizuální nástroje"
+
+msgid "Magnifier"
+msgstr "Lupa"
+
+msgid "&Enable Visual Tools magnifier"
+msgstr "&Povolit lupu Vizuálních nástrojů"
+
+msgid "Zoom level (percent)"
+msgstr "Přiblížení (%)"
+
+msgid "Zoom step (percent)"
+msgstr "Krok přiblížení (%)"
+
+msgid "Color filter"
+msgstr "Barevný filtr"
+
+msgid "Pan step (percent)"
+msgstr "Krok posunu (%)"
+
+msgid "Tracking"
+msgstr "Sledování"
+
+msgid "Follow mouse"
+msgstr "Sledovat kurzor myši"
+
+msgid "Follow system focus and caret"
+msgstr "Sledovat systémový fokus a kurzor"
+
+msgid "Follow review cursor"
+msgstr "Sledovat čtecí kurzor"
+
+msgid "Follow navigator object"
+msgstr "Sledovat prohlížený objekt"
+
+msgid "Prefer the caret over the focus rectangle"
+msgstr "Upřednostnit kurzor před obdélníkem fokusu"
+
+msgid "Tracking mode"
+msgstr "Režim sledování"
+
+msgid "Advanced"
+msgstr "Pokročilé"
+
+msgid "Update interval (ms)"
+msgstr "Interval aktualizace (ms)"
+
+msgid "Overview idle time (ms)"
+msgstr "Doba nečinnosti přehledu (ms)"
+
+msgid "Conflict check"
+msgstr "Kontrola konfliktu"
+
+msgid "Announce tracking failures"
+msgstr "Ohlašovat chyby sledování"
+
+msgid "Restore built-in magnifier and highlight"
+msgstr "Obnovit vestavěnou lupu a zvýraznění na obrazovce"
+
+msgid ""
+"Outline highlighting is configured under Settings → Vision → Visual Tools "
+"Highlight."
+msgstr ""
+"Zvýrazňování obrysů se nastavuje v Nastavení → Vizuální → Zvýraznění "
+"vizuálních nástrojů."
+
+msgid "Diagnostics"
+msgstr "Diagnostika"
+
+msgid "Add-on is not initialized."
+msgstr "Doplněk není inicializován."
+
+#, python-brace-format
+msgid ""
+"Active: {active}\n"
+"Last error: {error}"
+msgstr ""
+"Aktivní: {active}\n"
+"Poslední chyba: {error}"
+
+msgid "yes"
+msgstr "ano"
+
+msgid "no"
+msgstr "ne"
+
+msgid "none"
+msgstr "žádná"
+
+# Name of the outline highlighting provider.
+msgid "Visual Tools Highlight"
+msgstr "Zvýraznění vizuálních nástrojů"
+
+msgid "Outline highlighting for focus, navigator, browse mode, and math"
+msgstr ""
+"Zvýrazňování obrysů pro fokus, prohlížený objekt, režim prohlížení a "
+"matematiku"
+
+msgid "&Enable outline highlighting"
+msgstr "&Povolit zvýrazňování obrysů"
+
+msgid "Default outline"
+msgstr "Výchozí obrys"
+
+msgid "Color (#RRGGBB)"
+msgstr "Barva (#RRGGBB)"
+
+msgid "Width (px)"
+msgstr "Šířka (px)"
+
+msgid "Style"
+msgstr "Styl"
+
+msgid "Margin (px)"
+msgstr "Okraj (px)"
+
+msgid "Behavior"
+msgstr "Chování"
+
+# Hides the extra browse/review caret outline inside editable fields.
+msgid "Hide extra caret outline in editable fields"
+msgstr "Skrýt další obrys kurzoru v editačních polích"
+
+msgid "Rules"
+msgstr "Pravidla"
+
+msgid "Outline rules"
+msgstr "Pravidla obrysů"
+
+msgid "&Add"
+msgstr "&Přidat"
+
+msgid "&Edit"
+msgstr "&Upravit"
+
+msgid "&Remove"
+msgstr "&Odebrat"
+
+msgid "Any"
+msgstr "Jakýkoli"
+
+#, python-brace-format
+msgid "The maximum number of outline rules is {count}."
+msgstr "Maximální počet pravidel obrysů je {count}."
+
+msgid "Outline rule limit"
+msgstr "Limit pravidel obrysů"
+
+msgid "The outline color must be in #RRGGBB format."
+msgstr "Barva obrysu musí být ve formátu #RRGGBB."
+
+msgid "Invalid color"
+msgstr "Neplatná barva"
+
+msgid "Outline rule"
+msgstr "Pravidlo obrysu"
+
+# Translators: Label for the highlight target of an outline rule.
+msgid "Target"
+msgstr "Cíl"
+
+msgid "Role"
+msgstr "Role"
+
+msgid "Application"
+msgstr "Aplikace"
+
+msgid "Window class"
+msgstr "Třída okna"
+
+msgid "Priority"
+msgstr "Priorita"
+
+msgid "Enabled"
+msgstr "Povoleno"
+
+msgid "This magnifier command is not available."
+msgstr "Tento příkaz lupy není dostupný."
 
 msgid "mouse"
 msgstr "myš"
@@ -88,14 +318,13 @@ msgid "navigator object"
 msgstr "prohlížený objekt"
 
 msgid "Only the full-screen magnifier view is available in Visual Tools."
-msgstr "Ve Vizuálních nástrojích je dostupné pouze zobrazení na celou obrazovku."
-
-msgid "This magnifier command is not available."
-msgstr "Tento příkaz lupy není dostupný."
+msgstr ""
+"Ve Vizuálních nástrojích je dostupné pouze zobrazení na celou obrazovku."
 
 # Script descriptions (Input Gestures dialog).
 msgid "Toggles the Visual Tools magnifier"
 msgstr "Přepíná lupu Vizuálních nástrojů"
+
 msgid "Increases the magnifier zoom level"
 msgstr "Zvětší přiblížení lupy"
 
@@ -147,196 +376,38 @@ msgstr "Přepíná sledování prohlíženého objektu lupou"
 msgid "Cycles the magnifier view (full-screen only in this version)"
 msgstr "Přepíná zobrazení lupy (v této verzi pouze na celou obrazovku)"
 
-# Settings panels.
-msgid "Magnifier settings for the Visual Tools add-on"
-msgstr "Nastavení lupy doplňku Vizuální nástroje"
+msgid "Cannot start the magnifier while the screen curtain is active."
+msgstr "Lupu nelze spustit, dokud je aktivní clona obrazovky."
 
-msgid "Magnifier"
-msgstr "Lupa"
+msgid ""
+"Cannot start the magnifier. Another magnifier application may already be "
+"running."
+msgstr "Lupu nelze spustit. Možná je již spuštěna jiná zvětšovací aplikace."
 
-msgid "&Enable Visual Tools magnifier"
-msgstr "&Povolit lupu Vizuálních nástrojů"
+msgid "The magnifier stopped because of repeated errors."
+msgstr "Lupa byla zastavena kvůli opakovaným chybám."
 
-msgid "Zoom level (percent)"
-msgstr "Přiblížení (%)"
+# Announces the magnification level, e.g. "250 percent". Keep {zoom}.
+#, python-brace-format
+msgid "{zoom} percent"
+msgstr "{zoom} procent"
 
-msgid "Zoom step (percent)"
-msgstr "Krok přiblížení (%)"
+# Announces a tracking toggle, e.g. "Follow mouse on". Keep {target} and {state}.
+#, python-brace-format
+msgid "Follow {target} {state}"
+msgstr "Sledovat {target}: {state}"
 
-msgid "Color filter"
-msgstr "Barevný filtr"
+msgid "on"
+msgstr "zapnuto"
 
-msgid "Pan step (percent)"
-msgstr "Krok posunu (%)"
+msgid "off"
+msgstr "vypnuto"
 
-msgid "Tracking"
-msgstr "Sledování"
+msgid "The magnification API is not available on this system."
+msgstr "Rozhraní pro zvětšování není v tomto systému dostupné."
 
-msgid "Follow mouse"
-msgstr "Sledovat kurzor myši"
+msgid "Entire screen overview"
+msgstr "Přehled celé obrazovky"
 
-msgid "Follow system focus and caret"
-msgstr "Sledovat systémový fokus a kurzor"
-
-msgid "Follow review cursor"
-msgstr "Sledovat čtecí kurzor"
-
-msgid "Follow navigator object"
-msgstr "Sledovat prohlížený objekt"
-
-msgid "Prefer the caret over the focus rectangle"
-msgstr "Upřednostnit kurzor před obdélníkem fokusu"
-
-msgid "Tracking mode"
-msgstr "Režim sledování"
-
-msgid "Advanced"
-msgstr "Pokročilé"
-
-msgid "Update interval (ms)"
-msgstr "Interval aktualizace (ms)"
-
-msgid "Announce tracking failures"
-msgstr "Ohlašovat chyby sledování"
-
-msgid "Restore built-in magnifier and highlight"
-msgstr "Obnovit vestavěnou lupu a zvýraznění na obrazovce"
-
-msgid "Outline highlighting is configured under Settings → Vision → Visual Tools Highlight."
-msgstr "Zvýrazňování obrysů se nastavuje v Nastavení → Vizuální → Zvýraznění vizuálních nástrojů."
-
-msgid "Active: {active}\nLast error: {error}"
-msgstr "Aktivní: {active}\nPoslední chyba: {error}"
-
-msgid "yes"
-msgstr "ano"
-
-msgid "no"
-msgstr "ne"
-
-msgid "none"
-msgstr "žádná"
-
-msgid "Outline highlighting for focus, navigator, browse mode, and math"
-msgstr "Zvýrazňování obrysů pro fokus, prohlížený objekt, režim prohlížení a matematiku"
-
-msgid "&Enable outline highlighting"
-msgstr "&Povolit zvýrazňování obrysů"
-
-msgid "Default outline"
-msgstr "Výchozí obrys"
-
-msgid "Color (#RRGGBB)"
-msgstr "Barva (#RRGGBB)"
-
-msgid "Width (px)"
-msgstr "Šířka (px)"
-
-msgid "Style"
-msgstr "Styl"
-
-msgid "Margin (px)"
-msgstr "Okraj (px)"
-
-msgid "Behavior"
-msgstr "Chování"
-
-# Hides the extra browse/review caret outline inside editable fields.
-msgid "Hide extra caret outline in editable fields"
-msgstr "Skrýt další obrys kurzoru v editačních polích"
-
-msgid "Rules"
-msgstr "Pravidla"
-
-msgid "&Add"
-msgstr "&Přidat"
-
-msgid "&Edit"
-msgstr "&Upravit"
-
-msgid "&Remove"
-msgstr "&Odebrat"
-
-msgid "Any"
-msgstr "Jakýkoli"
-
-msgid "Outline rule"
-msgstr "Pravidlo obrysu"
-
-msgid "Role"
-msgstr "Role"
-
-msgid "Application"
-msgstr "Aplikace"
-
-msgid "Window class"
-msgstr "Třída okna"
-
-msgid "Priority"
-msgstr "Priorita"
-
-msgid "Enabled"
-msgstr "Povoleno"
-
-msgid "The outline color must be in #RRGGBB format."
-msgstr "Barva obrysu musí být ve formátu #RRGGBB."
-
-msgid "Invalid color"
-msgstr "Neplatná barva"
-
-msgid "Center"
-msgstr "Na střed"
-
-msgid "Relative"
-msgstr "Relativní"
-
-msgid "Solid"
-msgstr "Plná"
-
-msgid "Dash"
-msgstr "Čárkovaná"
-
-msgid "Dot"
-msgstr "Tečkovaná"
-
-msgid "Dash-dot"
-msgstr "Čerchovaná"
-
-msgid "Dash-dot-dot"
-msgstr "Čerchovaná se dvěma tečkami"
-
-msgid "Built-in magnifier and highlight restored."
-msgstr "Vestavěná lupa a zvýraznění na obrazovce byly obnoveny."
-
-msgid "Add-on is not initialized."
-msgstr "Doplněk není inicializován."
-
-
-
-# Translators: Button that opens the standard Windows color picker.
-msgid "Choose…"
-msgstr "Vybrat…"
-
-# Translators: Label for the highlight target of an outline rule.
-msgid "Target"
-msgstr "Cíl"
-
-# Translators: Highlight target: the system focus.
-msgid "System focus"
-msgstr "Systémový fokus"
-
-# Translators: Highlight target: the navigator object.
-msgid "Navigator object"
-msgstr "Prohlížený objekt"
-
-# Translators: Highlight target: the review cursor.
-msgid "Review cursor"
-msgstr "Čtecí kurzor"
-
-# Translators: Highlight target: the browse mode cursor.
-msgid "Browse mode"
-msgstr "Režim prohlížení"
-
-# Translators: Highlight target: math navigation.
-msgid "Math"
-msgstr "Matematika"
+msgid "Back to normal view"
+msgstr "Zpět na normální zobrazení"

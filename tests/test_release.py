@@ -1,0 +1,151 @@
+"""Static release checks: manifest, catalog headers, license, and forbidden constructs."""
+
+import ast
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+MANIFEST = ROOT / "addon/manifest.ini"
+PO = ROOT / "addon/locale/cs/LC_MESSAGES/nvda.po"
+
+FORBIDDEN = (
+	r"\beval\s*\(",
+	r"\bexec\s*\(",
+	r"\bpickle\b",
+	r"\bmarshal\b",
+	r"\bsubprocess\b",
+	r"\bos\.system\b",
+	r"\bsocket\b",
+	r"\burllib\b",
+	r"\bsmtplib\b",
+	r"\bSendInput\b",
+	r"\bkeybd_event\b",
+	r"\bmouse_event\b",
+	r"\bSetWindowsHookEx\b",
+	r"\bOpenProcess\b",
+	r"\bReadProcessMemory\b",
+	r"\bWriteProcessMemory\b",
+	r"\bCreateRemoteThread\b",
+	r"\bwinreg\b",
+)
+
+
+def manifest_values():
+	values = {}
+	for line in MANIFEST.read_text(encoding="utf-8").splitlines():
+		if "=" not in line or line.lstrip().startswith("#"):
+			continue
+		key, value = line.split("=", 1)
+		values[key.strip()] = value.strip().strip('"')
+	return values
+
+
+class ManifestTests(unittest.TestCase):
+	def test_required_fields(self):
+		values = manifest_values()
+		for key in (
+			"name",
+			"summary",
+			"version",
+			"description",
+			"author",
+			"url",
+			"docFileName",
+			"minimumNVDAVersion",
+			"lastTestedNVDAVersion",
+			"changelog",
+		):
+			self.assertIn(key, values, key)
+		self.assertRegex(values["version"], r"^\d+\.\d+\.\d+$")
+		self.assertTrue(values["url"].startswith("https://"))
+		self.assertIn("<", values["author"])
+		self.assertIn(">", values["author"])
+
+	def test_documentation_files_exist(self):
+		doc_file = manifest_values()["docFileName"]
+		for language in ("en", "cs"):
+			self.assertTrue((ROOT / "addon/doc" / language / doc_file).is_file())
+
+	def test_license_file_exists(self):
+		self.assertTrue((ROOT / "COPYING.txt").is_file())
+
+	def test_gettext_template_exists(self):
+		self.assertTrue((ROOT / "addon/locale/nvda.pot").is_file())
+
+	def test_provider_releases_gdiplus(self):
+		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
+		text = provider.read_text(encoding="utf-8")
+		self.assertIn("gdiPlusInitialize", text)
+		self.assertIn("gdiPlusTerminate", text)
+
+	def test_highlighter_set_item_calls_have_required_arguments(self):
+		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
+		tree = ast.parse(provider.read_text(encoding="utf-8"))
+		for node in ast.walk(tree):
+			if not isinstance(node, ast.Call):
+				continue
+			func = node.func
+			if isinstance(func, ast.Attribute) and func.attr == "_setItem":
+				self.assertGreaterEqual(len(node.args), 3, ast.dump(node))
+
+	def test_optional_math_extension_point_is_guarded(self):
+		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
+		text = provider.read_text(encoding="utf-8")
+		self.assertIn('getattr(extensionPoints, "post_mathNavigation"', text)
+
+	def test_magnifier_transform_fallback_for_nvda_2026_1(self):
+		compat = (ROOT / "addon/globalPlugins/nvdaVisualTools/nvdaCompat.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertIn('ctypes.WinDLL("Magnification"', compat)
+		self.assertIn("def magSetFullscreenTransform", compat)
+		self.assertIn("def magSetInputTransform", compat)
+
+	def test_screen_curtain_preserves_shared_magnification_api(self):
+		base = (ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/base.py").read_text(
+			encoding="utf-8",
+		)
+		fullscreen = (
+			ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/fullscreen.py"
+		).read_text(encoding="utf-8")
+		self.assertIn("stop(persist=False, releaseApi=False)", base)
+		self.assertIn("releasePreservedInitialization", base)
+		self.assertIn("def releasePreservedInitialization", fullscreen)
+
+	def test_suppression_flags_are_per_feature(self):
+		coordinator = ROOT / "addon/globalPlugins/nvdaVisualTools/coordinator.py"
+		text = coordinator.read_text(encoding="utf-8")
+		self.assertIn('"suppressMagnifier"', text)
+		self.assertIn('"suppressHighlighter"', text)
+		install = (ROOT / "addon/installTasks.py").read_text(encoding="utf-8")
+		self.assertIn("suppressMagnifier", install)
+		self.assertIn("suppressHighlighter", install)
+
+
+class CatalogTests(unittest.TestCase):
+	def test_catalog_header_has_real_contacts(self):
+		text = PO.read_text(encoding="utf-8")
+		self.assertIn('"Language: cs\\n"', text)
+		self.assertIn("Plural-Forms: nplurals=3", text)
+		self.assertIn("Report-Msgid-Bugs-To: https://", text)
+		self.assertNotIn("example.com", text)
+		self.assertNotIn("Last-Translator: Jirka <", text)
+
+
+class SecurityScanTests(unittest.TestCase):
+	def test_forbidden_constructs(self):
+		hits = []
+		for path in (ROOT / "addon").rglob("*.py"):
+			if "__pycache__" in path.parts:
+				continue
+			text = path.read_text(encoding="utf-8")
+			for pattern in FORBIDDEN:
+				for match in re.finditer(pattern, text):
+					line = text.count("\n", 0, match.start()) + 1
+					hits.append(f"{path.relative_to(ROOT)}:{line}: {match.group(0)}")
+		self.assertEqual(hits, [])
+
+
+if __name__ == "__main__":
+	unittest.main()

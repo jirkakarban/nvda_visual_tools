@@ -13,8 +13,8 @@ It is a living document: update it at every NVDA release and before every add-on
 
 | Item | Value |
 |---|---|
-| NVDA version | 2026.3.1 |
-| Source reference | `nvaccess/nvda` `release-2026.3.1` tag (highlighter review v0.5) |
+| NVDA version | 2026.1, 2026.2, 2026.3.2 runtime-tested (portable) and 2026.3.2 installed; 2026.3.1 historical M0 baseline |
+| Source reference | `nvaccess/nvda` `release-2026.3.2` tag for post-review checks (M0/highlighter v0.5 used `release-2026.3.1`) |
 | License | GPL-2.0-or-later |
 
 ## Derived files
@@ -40,14 +40,17 @@ See `M0_REPORT.md` for evidence.
 |---|---|---|---|
 | `globalCommands.commands` | public | Built-in magnifier toggle / gesture delegation when add-on feature is off | Announce unavailable |
 | `config.conf["magnifier"]` | public | Session-scoped suppression of the built-in magnifier | n/a |
-| `winBindings.magnification` | public (ctypes over OS API) | Windows Magnification API | Add-on magnifier unavailable |
+| `winBindings.magnification` | public (ctypes over OS API) | Windows Magnification API | Local `magnification.dll` fallback for transform APIs missing in NVDA 2026.1; otherwise add-on magnifier unavailable |
 | `winGDI` | public (active refactor) | GDI+ pens and dash styles | Highlighter unavailable |
 | `windowUtils.CustomWindow` | public | Layered highlight window | Highlighter unavailable |
 | `vision.util.getContextRect` | public | Focus/navigator/browse/caret rectangles | Highlighter unavailable |
 | `vision.handler` | public | Built-in highlighter terminate/initialize; active-instance check | Announce unavailable |
 | `systemUtils.hasUiAccess` | public | Input-transform capability check | Skip `MagSetInputTransform` |
 | `winAPI.secureDesktop` | public | Pause during secure desktop | Best-effort timer guard |
-| `screenCurtain.screenCurtain` (public instance, `.enabled`) | public | Coordinate color effect with Screen Curtain | Treat curtain as active (refuse start) |
+| `winAPI.messageWindow.pre_handleWindowMessage` / `WindowMessage` | public | Refresh magnifier geometry on display changes | No automatic refresh |
+| `Magnification.dll!MagGetFullscreenTransform` | documented OS API (local ctypes prototype) | Read-only conflict probe | Inconclusive; rely on window check |
+| `screenCurtain.screenCurtain` (public instance, `.enabled`) | public | Coordinate color effect with Screen Curtain; fail closed on read error | Treat curtain as active (refuse start) |
+| `extensionPoints.post_mathNavigation` (provider callback) | public (NVDA 2026.3+) | Math navigation outline retargeting | Registered only when present; highlighter still starts on 2026.1/2 |
 | `addonHandler.initTranslation` / translated manifest / `doc/<lang>` help | public | Localization: English + Czech (§9.2) | English fallback (built in) |
 | `controlTypes.Role.displayString` | public | Translated role labels in the rule editor (NVDA core translations, incl. Czech) | Raw enum name |
 | `_magnifier` | **not used (Option A)** | — | — |

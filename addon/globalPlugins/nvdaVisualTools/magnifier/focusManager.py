@@ -33,7 +33,6 @@ class FocusManager:
 		self._lastSource = None
 		self._caretBlockedUntil = 0.0
 		self._reviewBlockedUntil = 0.0
-		self._focusBlockedUntil = 0.0
 
 	def reset(self):
 		self._lastMouse = None

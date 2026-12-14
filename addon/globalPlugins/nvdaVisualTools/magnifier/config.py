@@ -154,7 +154,10 @@ class MagnifierSettings:
 	@property
 	def conflictCheck(self):
 		value = str(self._get("conflictCheck") or "").lower()
-		return value if value in ("process", "window", "transform", "all") else DEFAULTS["conflictCheck"]
+		if value == "process":
+			# Legacy value: the process probe needed a forbidden cross-process open call.
+			value = "window"
+		return value if value in ("window", "transform", "all") else DEFAULTS["conflictCheck"]
 
 	@property
 	def lastError(self):

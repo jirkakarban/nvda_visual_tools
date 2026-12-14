@@ -2,7 +2,7 @@
 
 import ctypes
 from ctypes import byref
-from ctypes.wintypes import RECT
+from ctypes.wintypes import BOOL, RECT
 
 import addonHandler
 
@@ -22,7 +22,7 @@ def _detectWindowsMagnifierWindows():
 		buffer = ctypes.create_unicode_buffer(256)
 		matches = []
 
-		WNDENUMPROC = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)
+		WNDENUMPROC = ctypes.WINFUNCTYPE(BOOL, ctypes.c_void_p, ctypes.c_void_p)
 
 		def callback(hwnd, _lparam):
 			user32.GetClassNameW(hwnd, buffer, 256)
@@ -57,6 +57,25 @@ class MagApi:
 
 	def detectsWindowsMagnifier(self):
 		return bool(_detectWindowsMagnifierWindows())
+
+	def detectsMagnifierTransform(self):
+		"""Best-effort transform probe for an existing full-screen magnifier.
+
+		Windows Magnifier at 100% may keep a neutral transform, so the window check remains
+		primary; this catches the common non-neutral case without opening another process.
+		"""
+		transform = nvdaCompat.magnifierTransform()
+		if transform is None:
+			return False
+		level, xOffset, yOffset = transform
+		return level > 1.001 or xOffset != 0 or yOffset != 0
+
+	def refreshDisplay(self):
+		"""Re-read the primary display size after a WM_DISPLAYCHANGE notification."""
+		if not self._initialized:
+			return
+		self._displayWidth, self._displayHeight = self._readDisplaySize()
+		self._lastTransform = None
 
 	def _readDisplaySize(self):
 		try:
@@ -100,7 +119,7 @@ class MagApi:
 		# Clear stale Windows API state, as the built-in does (neutral transform + normal filter).
 		try:
 			nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect("normal"))
-			nvdaCompat.magnification.MagSetFullscreenTransform(1.0, 0, 0)
+			nvdaCompat.magSetFullscreenTransform(1.0, 0, 0)
 		except OSError:
 			pass
 
@@ -132,12 +151,12 @@ class MagApi:
 			"Visual Tools: transform ratio=%s source=(%s,%s) size=%sx%s",
 			*parameters,
 		)
-		nvdaCompat.magnification.MagSetFullscreenTransform(ratio, int(left), int(top))
+		nvdaCompat.magSetFullscreenTransform(ratio, int(left), int(top))
 		if self._inputTransformSupported:
 			source = RECT(int(left), int(top), int(left + width), int(top + height))
 			destination = RECT(0, 0, self._displayWidth, self._displayHeight)
 			try:
-				nvdaCompat.magnification.MagSetInputTransform(True, byref(source), byref(destination))
+				nvdaCompat.magSetInputTransform(True, byref(source), byref(destination))
 			except OSError as error:
 				if getattr(error, "winerror", None) == 5:
 					self._inputTransformSupported = False
@@ -154,11 +173,11 @@ class MagApi:
 		try:
 			if self._inputTransformSupported:
 				neutral = RECT(0, 0, self._displayWidth, self._displayHeight)
-				nvdaCompat.magnification.MagSetInputTransform(False, byref(neutral), byref(neutral))
+				nvdaCompat.magSetInputTransform(False, byref(neutral), byref(neutral))
 		except OSError:
 			pass
 		try:
-			nvdaCompat.magnification.MagSetFullscreenTransform(1.0, 0, 0)
+			nvdaCompat.magSetFullscreenTransform(1.0, 0, 0)
 			nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect("normal"))
 		except OSError:
 			pass
@@ -167,3 +186,21 @@ class MagApi:
 		except OSError:
 			pass
 		self._initialized = False
+		self._lastTransform = None
+
+	def releasePreservedInitialization(self):
+		"""Balance a MagInitialize call that was left alive while Screen Curtain was active.
+
+		Screen Curtain also uses the full-screen magnification API and calls MagUninitialize
+		when it is disabled. Magnification API initialize/uninitialize calls must be balanced;
+		leaving our initialization unbalanced prevents the next MagInitialize from working.
+		Call this only after Screen Curtain has been disabled.
+		"""
+		if not self._initialized:
+			return
+		self._initialized = False
+		self._lastTransform = None
+		try:
+			nvdaCompat.magnification.MagUninitialize()
+		except Exception:
+			pass

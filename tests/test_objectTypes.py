@@ -105,6 +105,28 @@ class RuleTests(unittest.TestCase):
 		parsed, _ = rules.parseRules(raw, {"BUTTON"})
 		self.assertEqual(len(parsed), rules.MAX_RULES)
 
+	def test_scalar_rule_is_skipped_not_raised(self):
+		parsed, errors = rules.parseRules({"x": "not a section"}, {"BUTTON"})
+		self.assertEqual(parsed, [])
+		self.assertTrue(errors)
+
+	def test_hostile_object_properties_fall_back(self):
+		class BadObject:
+			role = "BUTTON"
+			appModule = None
+
+			@property
+			def windowClassName(self):
+				raise RuntimeError("hostile")
+
+		parsed, errors = rules.parseRules(
+			{"x": {"role": "BUTTON", "windowClassName": "X", "color": "#00FF00"}},
+			{"BUTTON"},
+		)
+		self.assertEqual(errors, [])
+		style = rules.resolveStyle(BadObject(), parsed, rules.Style(color="#FF0000"))
+		self.assertEqual(style.color, "#FF0000")
+
 
 if __name__ == "__main__":
 	unittest.main()

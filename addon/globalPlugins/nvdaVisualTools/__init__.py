@@ -45,9 +45,11 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self.coordinator = Coordinator()
 		shared.setCoordinator(self.coordinator)
 		self._panelRegistered = False
+		self._initFailed = False
 		try:
 			self.coordinator.onPluginInit()
 		except Exception:
+			self._initFailed = True
 			log.error("Visual Tools: coordinator init failed", exc_info=True)
 		# The Magnification API/GUI is safe only after the core event loop starts.
 		wx.CallAfter(self._postStartup)
@@ -61,6 +63,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			log.debugWarning("Visual Tools: could not register the settings category", exc_info=True)
 
 	def _postStartup(self):
+		if self._initFailed:
+			log.warning("Visual Tools: skipping post-startup because coordinator init failed")
+			return
 		try:
 			self.coordinator.postStartup()
 		except Exception:

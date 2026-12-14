@@ -18,14 +18,24 @@ def onUninstall():
 		if not section:
 			return
 		coordinator = section.get("coordinator")
-		if not coordinator:
+		if not coordinator or not hasattr(coordinator, "get"):
+			_removeAddonConfig()
 			return
-		suppress = _toBool(coordinator.get("suppressBuiltIn"), False)
-		if suppress:
+		legacySuppress = _toBool(coordinator.get("suppressBuiltIn"), False)
+		suppressMagnifier = _toBool(
+			coordinator.get("suppressMagnifier"),
+			legacySuppress,
+		)
+		suppressHighlighter = _toBool(
+			coordinator.get("suppressHighlighter"),
+			legacySuppress,
+		)
+		if suppressMagnifier:
 			config.conf["magnifier"]["enabled"] = _toBool(
 				coordinator.get("builtInMagnifierSnapshot"),
 				False,
 			)
+		if suppressHighlighter:
 			try:
 				config.conf["vision"]["NVDAHighlighter"]["enabled"] = _toBool(
 					coordinator.get("builtInHighlighterSnapshot"),
@@ -33,10 +43,48 @@ def onUninstall():
 				)
 			except Exception:
 				pass
-		config.conf.save()
+		_removeAddonConfig()
 		log.info("Visual Tools: restored built-in features on uninstall")
 	except Exception:
 		log.error("Visual Tools: uninstall restore failed", exc_info=True)
+
+
+def _removeAddonConfig():
+	"""Remove the add-on's own config so a reinstall never inherits stale suppression state.
+
+	``config.conf`` is NVDA's ConfigManager, which exposes get/set/contains but not
+	``pop`` or ``__delitem__``. Remove the section from each underlying ConfigObj
+	profile (and from the generated spec/cache) instead.
+	"""
+	conf = config.conf
+	try:
+		profiles = getattr(conf, "profiles", None)
+		if profiles is not None:
+			for index, profile in enumerate(profiles):
+				if "nvdaVisualTools" not in profile:
+					continue
+				del profile["nvdaVisualTools"]
+				if index:
+					name = getattr(profile, "name", None)
+					if name:
+						dirtyProfiles = getattr(conf, "_dirtyProfiles", None)
+						if dirtyProfiles is not None:
+							dirtyProfiles.add(name)
+			spec = getattr(conf, "spec", None)
+			if spec is not None and "nvdaVisualTools" in spec:
+				del spec["nvdaVisualTools"]
+			rootSection = getattr(conf, "rootSection", None)
+			cache = getattr(rootSection, "_cache", None)
+			if cache is not None:
+				cache.pop("nvdaVisualTools", None)
+		else:
+			conf.pop("nvdaVisualTools", None)
+	except Exception:
+		pass
+	try:
+		conf.save()
+	except Exception:
+		pass
 
 
 def _toBool(value, default=False):

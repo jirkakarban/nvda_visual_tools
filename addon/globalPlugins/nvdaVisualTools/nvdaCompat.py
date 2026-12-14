@@ -1,6 +1,6 @@
 """Isolated imports of the public NVDA/OS surface used by the add-on.
 
-Every symbol here is public (no leading underscore) on NVDA 2026.3.1. Import failures are recorded
+Every symbol here is public (no leading underscore) on NVDA 2026.1-2026.3.2. Import failures are recorded
 and handled gracefully so a missing API never crashes NVDA at startup (DESIGN.md 16.2, 17).
 """
 
@@ -15,6 +15,8 @@ visionUtil = None
 systemUtils = None
 secureDesktop = None
 screenCurtainModule = None
+preHandleWindowMessage = None
+WindowMessage = None
 
 try:
 	from winBindings import magnification  # noqa: PLC0415
@@ -51,9 +53,101 @@ try:
 except Exception:
 	log.debugWarning("Visual Tools: screenCurtain unavailable", exc_info=True)
 
+try:
+	from winAPI.messageWindow import (  # noqa: PLC0415
+		WindowMessage,
+		pre_handleWindowMessage as preHandleWindowMessage,
+	)
+except Exception:
+	log.debugWarning("Visual Tools: winAPI.messageWindow unavailable", exc_info=True)
+
+
+#: NVDA 2026.1's winBindings.magnification only wraps the color-effect functions.
+#: Windows has exposed the full-screen transform APIs since Vista, so bind the missing
+#: functions directly from magnification.dll on older NVDA builds.
+_magnificationDll = None
+try:
+	_magnificationDll = ctypes.WinDLL("Magnification", use_last_error=True)
+except Exception:
+	_magnificationDll = None
+
+_dllMagGetFullscreenTransform = None
+_dllMagSetFullscreenTransform = None
+_dllMagSetInputTransform = None
+if _magnificationDll is not None:
+	try:
+		_dllMagGetFullscreenTransform = _magnificationDll.MagGetFullscreenTransform
+		_dllMagGetFullscreenTransform.argtypes = [
+			ctypes.POINTER(ctypes.c_float),
+			ctypes.POINTER(ctypes.c_int),
+			ctypes.POINTER(ctypes.c_int),
+		]
+		_dllMagGetFullscreenTransform.restype = ctypes.c_int
+	except Exception:
+		_dllMagGetFullscreenTransform = None
+	try:
+		_dllMagSetFullscreenTransform = _magnificationDll.MagSetFullscreenTransform
+		_dllMagSetFullscreenTransform.argtypes = [ctypes.c_float, ctypes.c_int, ctypes.c_int]
+		_dllMagSetFullscreenTransform.restype = ctypes.c_int
+	except Exception:
+		_dllMagSetFullscreenTransform = None
+	try:
+		from ctypes.wintypes import RECT  # noqa: PLC0415
+
+		_dllMagSetInputTransform = _magnificationDll.MagSetInputTransform
+		_dllMagSetInputTransform.argtypes = [
+			ctypes.c_int,
+			ctypes.POINTER(RECT),
+			ctypes.POINTER(RECT),
+		]
+		_dllMagSetInputTransform.restype = ctypes.c_int
+	except Exception:
+		_dllMagSetInputTransform = None
+
+
+def _requireMagnificationFunction(moduleFunction, dllFunction, name):
+	if moduleFunction is not None:
+		return moduleFunction
+	if dllFunction is None:
+		raise OSError(f"{name} is unavailable")
+	return dllFunction
+
 
 def magnificationAvailable():
-	return magnification is not None
+	if magnification is None:
+		return False
+	for name in (
+		"MagInitialize",
+		"MagUninitialize",
+		"MagSetFullscreenColorEffect",
+		"MagGetFullscreenColorEffect",
+		"MAGCOLOREFFECT",
+	):
+		if not hasattr(magnification, name):
+			return False
+	if getattr(magnification, "MagSetFullscreenTransform", None) is None and _dllMagSetFullscreenTransform is None:
+		return False
+	return True
+
+
+def magSetFullscreenTransform(magLevel, xOffset, yOffset):
+	moduleFunction = getattr(magnification, "MagSetFullscreenTransform", None) if magnification is not None else None
+	if moduleFunction is not None:
+		return moduleFunction(magLevel, xOffset, yOffset)
+	function = _requireMagnificationFunction(None, _dllMagSetFullscreenTransform, "MagSetFullscreenTransform")
+	if not function(float(magLevel), int(xOffset), int(yOffset)):
+		raise ctypes.WinError(ctypes.get_last_error())
+	return True
+
+
+def magSetInputTransform(enabled, source, destination):
+	moduleFunction = getattr(magnification, "MagSetInputTransform", None) if magnification is not None else None
+	if moduleFunction is not None:
+		return moduleFunction(enabled, source, destination)
+	function = _requireMagnificationFunction(None, _dllMagSetInputTransform, "MagSetInputTransform")
+	if not function(int(bool(enabled)), source, destination):
+		raise ctypes.WinError(ctypes.get_last_error())
+	return True
 
 
 def hasUiAccess():
@@ -64,11 +158,39 @@ def hasUiAccess():
 
 
 def screenCurtainEnabled():
+	# If the module exists but its state cannot be read, fail closed: do not start
+	# or keep a magnifier over a privacy curtain.
+	if screenCurtainModule is None:
+		return False
 	try:
 		curtain = screenCurtainModule.screenCurtain
-		return bool(curtain and curtain.enabled)
+		if curtain is None:
+			return False
+		return bool(curtain.enabled)
 	except Exception:
-		return False
+		log.debugWarning("Visual Tools: could not read the screen curtain state", exc_info=True)
+		return True
+
+
+#: Optional read-only transform probe. A non-neutral result is a best-effort conflict
+#: signal. A failure is inconclusive.
+def magnifierTransform():
+	"""Return (level, xOffset, yOffset) for an active full-screen magnifier, or None."""
+	if _dllMagGetFullscreenTransform is None:
+		return None
+	try:
+		level = ctypes.c_float()
+		xOffset = ctypes.c_int()
+		yOffset = ctypes.c_int()
+		if not _dllMagGetFullscreenTransform(
+			ctypes.byref(level),
+			ctypes.byref(xOffset),
+			ctypes.byref(yOffset),
+		):
+			return None
+		return level.value, xOffset.value, yOffset.value
+	except Exception:
+		return None
 
 
 #: GDI+ SmoothingModeNone. Not exported by winBindings.gdiplus on 2026.3.1; declare the documented

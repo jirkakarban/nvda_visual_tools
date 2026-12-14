@@ -36,13 +36,13 @@ From DESIGN guardrails (§4) and §17 — non-negotiable:
 
 | Item | Value |
 |---|---|
-| Repo | `F:\projects\nvda_visual_tools` (git; `git.exe` at `C:\Program Files\Git\cmd\git.exe`, not on PATH) |
-| Commit identity | `-c user.email=dev@example.com -c user.name=Developer` |
-| Test target | NVDA 2026.3.1 installed, `C:\Program Files\NVDA` |
+| Repo | repository root (git; `git` is on PATH) |
+| Commit identity | configured in Git (`git config user.name` / `user.email`) |
+| Test target | NVDA 2026.3.2 installed, `C:\Program Files\NVDA`; portable 2026.1/2026.2/2026.3.2 integration-tested 2026-12-14; manifest lastTestedNVDAVersion = 2026.3.2 |
 | Dev install loop | copy repo add-on dirs → `%APPDATA%\nvda\addons\nvdaVisualTools`, restart NVDA |
 | Log evidence | `%APPDATA%\nvda\nvda.log` (enable debug logging for probes) |
-| NVDA source reference | `release-2026.3.1` tag; cached copies in `C:\Users\jirka\AppData\Local\Temp\opencode\nvda2026src\` |
-| Catalog compile | `C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe` (only bundled gettext tool; install full gettext for `xgettext`/`msgmerge` before M5) |
+| NVDA source reference | `release-2026.3.2` tag for post-review compatibility checks; historical M0/M5 reviews used `release-2026.3.1` |
+| Catalog compile | `msgfmt` from NVDA (`miscDeps\tools`) or GNU gettext on PATH; `tools\update-translations.ps1` refreshes the POT/PO |
 | Unit tests | `tests/` at repo root (never bundled), plain Python 3.13 + stubs for NVDA modules; pure-logic modules only |
 | Bundle contents | `manifest.ini`, `globalPlugins/`, `visionEnhancementProviders/`, `installTasks.py`, `locale/` (compiled `.mo` + cs manifest), `doc/` — nothing else |
 

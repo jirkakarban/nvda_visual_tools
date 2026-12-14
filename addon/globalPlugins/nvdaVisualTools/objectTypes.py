@@ -67,12 +67,17 @@ def _toBool(value, default=False):
 
 def _text(value):
 	if not isinstance(value, str):
-		value = str(value or "")
+		try:
+			value = str(value or "")
+		except Exception:
+			value = ""
 	return value.strip()[:MAX_TEXT_FIELD]
 
 
 def parseStyle(raw):
 	raw = raw or {}
+	if not hasattr(raw, "get"):
+		return Style().clamped()
 	return Style(
 		color=_text(raw.get("color")) or "#FF0000",
 		width=_toInt(raw.get("width"), 3, 1, 20),
@@ -83,6 +88,8 @@ def parseStyle(raw):
 
 def parseRule(raw, validRoleNames):
 	raw = raw or {}
+	if not hasattr(raw, "get"):
+		return None, "not a rule section"
 	role = _text(raw.get("role")).upper()
 	if role and validRoleNames and role not in validRoleNames:
 		return None, "unknown role %r" % role
@@ -116,7 +123,11 @@ def parseRules(rawRules, validRoleNames=frozenset(), maxRules=MAX_RULES):
 	else:
 		return rules, ["rules is not a section"]
 	for name, raw in entries[:maxRules]:
-		rule, error = parseRule(raw, validRoleNames)
+		try:
+			rule, error = parseRule(raw, validRoleNames)
+		except Exception as parseError:
+			errors.append("%s: %s" % (name, parseError))
+			continue
 		if error:
 			errors.append("%s: %s" % (name, error))
 			continue
@@ -127,17 +138,26 @@ def parseRules(rawRules, validRoleNames=frozenset(), maxRules=MAX_RULES):
 
 
 def _roleName(obj):
-	role = getattr(obj, "role", "")
-	return getattr(role, "name", str(role or "")).upper()
+	try:
+		role = getattr(obj, "role", "")
+		return getattr(role, "name", str(role or "")).upper()
+	except Exception:
+		return ""
 
 
 def _appName(obj):
-	appModule = getattr(obj, "appModule", None)
-	return str(getattr(appModule, "appName", "") or "").casefold()
+	try:
+		appModule = getattr(obj, "appModule", None)
+		return str(getattr(appModule, "appName", "") or "").casefold()
+	except Exception:
+		return ""
 
 
 def _windowClassName(obj):
-	return str(getattr(obj, "windowClassName", "") or "")
+	try:
+		return str(getattr(obj, "windowClassName", "") or "")
+	except Exception:
+		return ""
 
 
 def ruleMatches(rule, obj, context=""):
@@ -154,6 +174,9 @@ def ruleMatches(rule, obj, context=""):
 
 def resolveStyle(obj, rules, default, context=""):
 	for rule in rules:
-		if ruleMatches(rule, obj, context):
-			return rule.style
+		try:
+			if ruleMatches(rule, obj, context):
+				return rule.style
+		except Exception:
+			continue
 	return default
