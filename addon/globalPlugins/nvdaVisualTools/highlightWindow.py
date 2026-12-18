@@ -108,7 +108,14 @@ class HighlightWindow(CustomWindow):
 		user32.InvalidateRect(self.handle, None, True)
 
 	def update(self, items):
-		"""Replace the outline list and repaint. Safe to call from the provider thread/main thread."""
+		"""Replace the outline list and repaint.
+
+		Called on NVDA's main thread while the overlay window lives on the highlighter thread.
+		The item-list assignment is atomic under the GIL. RedrawWindow with RDW_UPDATENOW
+		synchronously asks the window thread to repaint, so the call waits for its message loop
+		to process WM_PAINT; the window thread does no blocking work besides GDI+ painting, which
+		keeps this bounded in practice.
+		"""
 		self._items = list(items)
 		try:
 			# RDW_UPDATENOW repaints synchronously; a deferred WM_PAINT can leave the layered surface
@@ -153,8 +160,13 @@ class HighlightWindow(CustomWindow):
 					nvdaCompat.gdipClear(graphics, COLOR_KEY_ARGB)
 					nvdaCompat.gdipSetSmoothingModeNone(graphics)
 					scale = self._dpiScale()
-					for rect, style in list(self._items):
-						drawn = self._mapRect(rect, style, scale)
+					for item in list(self._items):
+						if len(item) == 3:
+							rect, style, clip = item
+						else:
+							rect, style = item
+							clip = None
+						drawn = self._mapRect(rect, style, scale, clip)
 						if drawn is None:
 							continue
 						left, top, width, height, penWidth, dash = drawn
@@ -163,7 +175,7 @@ class HighlightWindow(CustomWindow):
 		except Exception:
 			log.debugWarning("Visual Tools: highlight paint failed", exc_info=True)
 
-	def _mapRect(self, rect, style, scale):
+	def _mapRect(self, rect, style, scale, clip=None):
 		try:
 			if self._bounds is not None:
 				rect = rect.intersection(self._bounds)
@@ -172,6 +184,13 @@ class HighlightWindow(CustomWindow):
 			rect = rect.toLogical(self.handle).toClient(self.handle)
 			margin = int(round(style.margin * scale))
 			rect = rect.expandOrShrink(margin)
+			if clip is not None:
+				# Clip after applying the margin so a partially scrolled-out object cannot draw
+				# its padding or pen outside the visible viewport.
+				mappedClip = clip.toLogical(self.handle).toClient(self.handle)
+				rect = rect.intersection(mappedClip)
+				if rect.left >= rect.right or rect.top >= rect.bottom:
+					return None
 			left, top, width, height = rect.toLTWH()
 			penWidth = max(1, int(round(style.width * scale)))
 			return left, top, width, height, penWidth, DASH_STYLES.get(style.style, winGDI.DashStyleSolid)

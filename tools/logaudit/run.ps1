@@ -99,7 +99,6 @@ enabled = False
 		builtInHighlighterSnapshot = False
 		snapshotTimestamp = ""
 		suppressBuiltIn = False
-		restoreOnStartup = False
 "@
 Set-Content -Path (Join-Path $cfg "nvda.ini") -Value $ini -Encoding UTF8
 Set-Content -Path $secretFile -Value "$markerBody confidential salary 424242" -Encoding UTF8

@@ -127,7 +127,6 @@ $rules
 		builtInHighlighterSnapshot = False
 		snapshotTimestamp = ""
 		suppressBuiltIn = False
-		restoreOnStartup = False
 "@
   Set-Content -Path (Join-Path $Path "nvda.ini") -Value $ini -Encoding UTF8
 }

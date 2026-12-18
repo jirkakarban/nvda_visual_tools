@@ -16,6 +16,7 @@ def _load_install_tasks(config):
 	logHandler.log = types.SimpleNamespace(
 		info=lambda *args, **kwargs: None,
 		error=lambda *args, **kwargs: None,
+		debugWarning=lambda *args, **kwargs: None,
 	)
 	saved = {}
 	for name, module in (
@@ -157,6 +158,74 @@ class UninstallTests(unittest.TestCase):
 		self.assertNotIn("nvdaVisualTools", config.conf.spec)
 		self.assertNotIn("nvdaVisualTools", config.conf.rootSection._cache)
 		self.assertGreaterEqual(config.conf.saved, 1)
+
+	def test_active_profile_is_marked_dirty_when_removed(self):
+		class NamedProfile(dict):
+			def __init__(self, data, name):
+				super().__init__(data)
+				self.name = name
+
+		config = types.ModuleType("config")
+		manager = _ConfigManagerLike(
+			{
+				"magnifier": {"enabled": True},
+				"vision": {"NVDAHighlighter": {"enabled": True}},
+				"nvdaVisualTools": {
+					"coordinator": {
+						"suppressMagnifier": True,
+						"suppressHighlighter": False,
+						"builtInMagnifierSnapshot": True,
+						"builtInHighlighterSnapshot": False,
+					},
+				},
+			},
+		)
+		activeProfile = NamedProfile(
+			{
+				"nvdaVisualTools": {
+					"coordinator": {
+						"suppressMagnifier": True,
+						"suppressHighlighter": False,
+						"builtInMagnifierSnapshot": True,
+						"builtInHighlighterSnapshot": False,
+					},
+				},
+			},
+			"work",
+		)
+		manager.profiles = [manager.profiles[0], activeProfile]
+		config.conf = manager
+		tasks = _load_install_tasks(config)
+		tasks.onUninstall()
+		self.assertNotIn("nvdaVisualTools", manager.profiles[0])
+		self.assertNotIn("nvdaVisualTools", activeProfile)
+		self.assertIn("work", manager._dirtyProfiles)
+		self.assertNotIn("nvdaVisualTools", manager.spec)
+		self.assertNotIn("nvdaVisualTools", manager.rootSection._cache)
+		self.assertGreaterEqual(manager.saved, 1)
+
+	def test_missing_private_cache_still_removes_profiles_safely(self):
+		config = types.ModuleType("config")
+		manager = _ConfigManagerLike(
+			{
+				"magnifier": {"enabled": True},
+				"vision": {"NVDAHighlighter": {"enabled": True}},
+				"nvdaVisualTools": {
+					"coordinator": {
+						"suppressMagnifier": True,
+						"builtInMagnifierSnapshot": True,
+					},
+				},
+			},
+		)
+		# Simulate an NVDA version where the config manager internals are unavailable.
+		manager._dirtyProfiles = None
+		manager.rootSection = types.SimpleNamespace()  # no _cache attribute
+		config.conf = manager
+		tasks = _load_install_tasks(config)
+		tasks.onUninstall()
+		self.assertIs(manager["magnifier"]["enabled"], True)
+		self.assertNotIn("nvdaVisualTools", manager.profiles[0])
 
 
 if __name__ == "__main__":

@@ -228,17 +228,18 @@ class MagnifierController:
 		try:
 			self._applyTransform()
 			self._errors = 0
-		except Exception as error:
+		except Exception:
 			self._errors += 1
 			log.debugWarning("Visual Tools magnifier update failed", exc_info=True)
 			if self._errors >= _MAX_CONSECUTIVE_ERRORS:
 				self.stop(persist=False)
-				self._announce(
-					# Translators: The magnifier stopped after repeated errors.
-					_("The magnifier stopped because of repeated errors."),
-				)
-				if self.settings.announceTrackingFailure:
-					self.settings.lastError = str(error)
+				# Translators: The magnifier stopped after repeated errors.
+				message = _("The magnifier stopped because of repeated errors.")
+				# Persist only a static translated message, never raw exception text that
+				# could contain application content or paths.
+				self.settings.lastError = message
+				self.settings.save()
+				self._announce(message)
 				return
 		self._schedule()
 

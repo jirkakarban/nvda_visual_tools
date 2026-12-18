@@ -209,7 +209,7 @@ class Coordinator:
 					globalCommands.commands.script_toggleMagnifier(None)
 				except Exception:
 					log.debugWarning("Visual Tools: could not restore the built-in magnifier", exc_info=True)
-		self._writeSnapshot(active=self._suppressHighlighter)
+		self._writeSnapshot()
 
 	@staticmethod
 	def _builtInMagnifierEnabled():
@@ -315,7 +315,7 @@ class Coordinator:
 					vision.handler.initializeProvider(info)
 			except Exception:
 				log.debugWarning("Visual Tools: could not restore the built-in highlighter", exc_info=True)
-		self._writeSnapshot(active=self._suppressMagnifier)
+		self._writeSnapshot()
 
 	# --- runtime highlighter control (settings panel) ---------------------------------------
 
@@ -423,7 +423,7 @@ class Coordinator:
 
 	# --- persisted snapshot / repair -------------------------------------------------------
 
-	def _writeSnapshot(self, active=None):
+	def _writeSnapshot(self):
 		try:
 			shared.writeValue(
 				COORDINATOR_PATH + ("builtInMagnifierSnapshot",),
@@ -603,6 +603,6 @@ class Coordinator:
 				self._terminateAddonHighlighter()
 				config.conf["vision"]["NVDAHighlighter"]["enabled"] = self._snapshotHighlighter or False
 				self._suppressHighlighter = False
-			self._writeSnapshot(active=self._suppressMagnifier or self._suppressHighlighter)
+			self._writeSnapshot()
 		except Exception:
 			log.debugWarning("Visual Tools: profile switch handling failed", exc_info=True)

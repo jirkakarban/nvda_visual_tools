@@ -82,7 +82,9 @@ filter=normal`), no traceback attributable to the add-on. **Pass.**
 ## Final audit #2 (M5)
 
 - Forbidden-construct scan on the final tree (add-on source, provider, `installTasks.py`): **no
-  matches**. `installTasks.py` touches only `config.conf` (public config API).
+  matches**. `installTasks.py` otherwise touches only `config.conf`; its uninstall cleanup uses
+  feature-detected ConfigManager internals to delete the add-on's own section because there is no
+  public section-deletion API (see §7.8 and the post-review delta below).
 - Release bundle (`v1.0.0`) contains only `manifest.ini`, `globalPlugins`, `visionEnhancementProviders`,
   `installTasks.py`, `locale` (compiled `.mo` + cs manifest), and `doc`; no tests, tools, `.po`,
   `.pyc`, or `__pycache__`.
@@ -123,7 +125,19 @@ No log statement passes an NVDA object, name, title, text, value, clipboard, pat
   initialized the process-global token.
 - Screen-curtain state read failures now fail closed; the highlight overlay is hidden/suspended on
   the screen curtain and secure desktop.
-- Raw exception text is no longer persisted in `lastError`; only static translated messages are.
+- Raw exception text is no longer persisted in `lastError`; only static translated messages are
+  (including the repeated-tracking-error stop path in `MagnifierController._onTimer`).
+- `installTasks._removeAddonConfig` uses feature-detected ConfigManager internals
+  (`profiles`, `_dirtyProfiles`, `rootSection._cache`) solely to remove the add-on's own config
+  section on uninstall; there is no public section-delete API. Missing internals are skipped safely
+  and logged at debug level. This is the single documented private-config exception and must be
+  re-checked on each NVDA annual release (M5 matrix).
+- `shared.writeValue` is now fail-soft like `readValue`; the highlighter settings panel routes all
+  writes through it and skips overwriting `rules` if loading failed. `MagnifierController` no
+  longer persists raw exception strings.
+- Viewport clipping now passes the clip rectangle to the overlay so the outline margin is applied
+  before clip intersection; the 100 ms poll skips ancestor/window clip walks on stationary ticks
+  and re-clips every 0.5 s (moving rectangles are re-clipped immediately).
 
 **Result.**
 

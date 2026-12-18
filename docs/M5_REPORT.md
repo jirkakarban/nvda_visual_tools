@@ -23,7 +23,7 @@ Environment: Windows 11 Pro 25H2 (10.0.26200), 125% scaling, single 1920×1080 d
 | Settings panels | pass on all three NVDA versions, English and Czech |
 | Real apps | pass: Notepad++ edit (caret suppression), Calculator UIA, Edge and Firefox browse mode, Firefox MathCAT math navigation (`math` outline rects) |
 | Add-on Store removal path | pass: `AddonStoreVM.removeAddon` marks pending removal; next start restores built-in values, removes add-on config section, and removes the add-on from available add-ons; NVDA leaves only its ignored `.delete` cleanup directory |
-| Uninstall config cleanup bug found and fixed | `config.conf` is NVDA's `ConfigManager` (no `pop`/`__delitem__`); now removes the section from underlying profile ConfigObj objects, spec, and cache |
+| Uninstall config cleanup bug found and fixed | `config.conf` is NVDA's `ConfigManager` (no `pop`/`__delitem__`); now removes the section from underlying profile ConfigObj objects, spec, and cache. **Known private-config exception:** deletion uses feature-detected ConfigManager internals (`profiles`, `_dirtyProfiles`, `rootSection._cache`) because no public section-delete API exists; guarded fallback avoids corruption/crash if internals change. Re-verify on each NVDA `.1` release (startup repair still recovers stale suppression if cleanup is incomplete). |
 | Follow-up scroll/dropdown bugs (found in manual use) | fixed: review outlines are position-polled outside edit fields (no stale outline left behind on mouse-wheel scroll); focus falling back after a mouse-selected drop-down item resolves the actual OS focus control instead of keeping the hidden popup item's rectangle. Reproduced and re-verified in the WinForms fixture on portable 2026.3.2. |
 | Color swatch accessibility (found in manual use) | fixed: the preview swatch next to both color fields in the highlighter panel and the rule dialog has the accessible name “Selected color” (“Vybraná barva” in Czech) instead of an unlabeled “Panel”; verified in live panel construction on 2026.1/2026.2/2026.3.2 in English and Czech. |
 | Help / user documentation | pass: `addon/manifest.ini` declares `docFileName = readme.html`; NVDA layout `addon/doc/en/readme.html` and `addon/doc/cs/readme.html` (exact language, base language, then English fallback). Both guides are self-contained configuration manuals covering commands, every setting with defaults/ranges, rule fields/evaluation/examples, built-in takeover/restore, troubleshooting, limitations, privacy, uninstall, localization and license; structural/UI-label/navigation checks added to release tests. Live NVDA check on 2026.1/2026.2/2026.3.2 in English and Czech: `Addon.getDocFilePath()` resolved the matching localized help file (6/6). |
@@ -80,6 +80,7 @@ Environment: Windows 11 Pro 25H2 (10.0.26200), 125% scaling, single 1920×1080 d
 | Corrupted config | pass |
 | Reload Plugins / profile switch | profile hooks implemented; basic profile swap evidenced in M0; full GUI matrix **not tested** |
 | Add-on enable/disable/uninstall | enable/disable + session restore pass; real add-on-manager uninstall **not tested** |
+| Uninstall config internals compatibility | `_removeAddonConfig` uses feature-detected ConfigManager internals (`profiles`, `_dirtyProfiles`, `rootSection._cache`); re-check with real uninstall on every NVDA `.1` release |
 | Apps: Notepad, Explorer, Chrome, Office, Java, UIA | Notepad + Chrome pass; others **not tested** |
 | Browse mode / focus mode / OCR / math | **not tested** |
 | English / Czech UI | catalog complete (102/102 source strings); English/Czech speech pass; full panel walkthrough in Czech **not tested** |
@@ -89,7 +90,8 @@ Environment: Windows 11 Pro 25H2 (10.0.26200), 125% scaling, single 1920×1080 d
 
 1. Manual 150/200% DPI and multi-monitor checks (outline mapping/pen scaling).
 2. Secure desktop pause/resume with UAC.
-3. Real uninstall through the Add-on Store/manager (exercises `installTasks.onUninstall`).
+3. Real uninstall through the Add-on Store/manager (exercises `installTasks.onUninstall`, including
+   the documented feature-detected ConfigManager-internals cleanup path).
 4. Portable NVDA input-transform degradation.
 5. Office/Java/UIA apps and browse-mode/math contexts.
 6. Full keyboard walkthrough of both settings panels in English and Czech.

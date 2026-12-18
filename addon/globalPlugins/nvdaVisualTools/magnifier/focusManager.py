@@ -30,8 +30,7 @@ class FocusManager:
 		self._lastValidReview = None
 		self._lastValidNavigator = None
 		self._lastReported = None
-		self._warned = set()
-		self._lastWarnTime = 0.0
+		self._warned = {}
 		self._lastSource = None
 		self._caretBlockedUntil = 0.0
 		self._reviewBlockedUntil = 0.0
@@ -62,10 +61,10 @@ class FocusManager:
 
 	def _warnOnce(self, key, message, exc_info=False):
 		now = time.monotonic()
-		if key in self._warned and now - self._lastWarnTime < 30.0:
+		last = self._warned.get(key)
+		if last is not None and now - last < 30.0:
 			return
-		self._warned.add(key)
-		self._lastWarnTime = now
+		self._warned[key] = now
 		# Expected on objects without caret/review support; keep it out of warning logs.
 		log.debug("Visual Tools tracking: " + message, exc_info=exc_info)
 
@@ -129,8 +128,8 @@ class FocusManager:
 					result = Point(point.x, point.y)
 					if result != Point(0, 0):
 						self._lastValidReview = result
-					self._available["review"] = True
-					return result
+						self._available["review"] = True
+						return result
 		except Exception:
 			self._reviewBlockedUntil = now + 2.0
 			self._warnOnce("review", "review position failed", exc_info=True)
@@ -169,18 +168,32 @@ class FocusManager:
 
 	def getCurrentPoint(self):
 		now = time.monotonic()
-		mouse = self._mousePoint()
-		focus = self._focusPoint()
-		review = self._reviewPoint()
-		navigator = self._navigatorPoint()
+		followMouse = self._settings.followMouse
+		followFocus = self._settings.followFocus
+		followReview = self._settings.followReview
+		followNavigator = self._settings.followNavigator
+		# Query only enabled sources: disabled tracking must not pay for expensive caret,
+		# review, focus, navigator, or mouse lookups on every timer tick.
+		mouse = self._mousePoint() if followMouse else None
+		focus = self._focusPoint() if followFocus else None
+		review = self._reviewPoint() if followReview else None
+		navigator = self._navigatorPoint() if followNavigator else None
+		if not followMouse:
+			self._lastMouse = None
+		if not followFocus:
+			self._lastFocus = None
+		if not followReview:
+			self._lastReview = None
+		if not followNavigator:
+			self._lastNavigator = None
 		enabledSources = []
-		if self._settings.followMouse:
+		if followMouse:
 			enabledSources.append("mouse")
-		if self._settings.followFocus:
+		if followFocus:
 			enabledSources.append("focus")
-		if self._settings.followReview:
+		if followReview:
 			enabledSources.append("review")
-		if self._settings.followNavigator:
+		if followNavigator:
 			enabledSources.append("navigator")
 		# With no tracking source enabled the user chose not to track; do not report a failure.
 		trackingAvailable = not enabledSources or any(

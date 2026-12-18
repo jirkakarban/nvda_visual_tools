@@ -116,6 +116,7 @@ class VisualToolsSettingsPanel(SettingsPanel):
 	def makeSettings(self, sizer):
 		self._coordinator = shared.getCoordinator()
 		settings = self._coordinator.settings if self._coordinator else None
+		self._enabledInitially = bool(settings and settings.enabled)
 		sHelper = guiHelper.BoxSizerHelper(self, sizer=sizer)
 
 		magnifierBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Magnifier"))
@@ -124,7 +125,7 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		self.enabledCheck = magnifierHelper.addItem(
 			wx.CheckBox(magnifierBoxControl, label=_("&Enable Visual Tools magnifier")),
 		)
-		self.enabledCheck.SetValue(bool(settings and settings.enabled))
+		self.enabledCheck.SetValue(self._enabledInitially)
 		self.enabledCheck.Bind(wx.EVT_CHECKBOX, self._onEnableChanged)
 		self.zoomSpin = magnifierHelper.addLabeledControl(
 			_("Zoom level (percent)"),
@@ -247,15 +248,22 @@ class VisualToolsSettingsPanel(SettingsPanel):
 	def _onEnableChanged(self, event):
 		if not self._coordinator:
 			return
-		enabled = self.enabledCheck.GetValue()
-		wx.CallAfter(self._coordinator.setMagnifierEnabled, enabled)
-		# Refresh after the queued enable/disable has run, so the diagnostics show the new state.
-		wx.CallAfter(self._refreshDiagnostics)
+		self._coordinator.setMagnifierEnabled(self.enabledCheck.GetValue())
+		self._refreshDiagnostics()
+
+	def onDiscard(self):
+		# The checkbox takes effect immediately; Cancel restores the state at dialog open.
+		initial = getattr(self, "_enabledInitially", None)
+		if not self._coordinator or initial is None:
+			return
+		if bool(self._coordinator.settings.enabled) != initial:
+			self._coordinator.setMagnifierEnabled(initial)
 
 	def _onRestore(self, event):
 		if not self._coordinator:
 			return
 		self._coordinator.restoreBuiltInFeatures()
+		self._enabledInitially = False
 		self.enabledCheck.SetValue(False)
 		self._refreshDiagnostics()
 
@@ -280,6 +288,11 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		if not self._coordinator:
 			return
 		settings = self._coordinator.settings
+		# Apply a pending checkbox change before saving the remaining options. The checkbox
+		# normally applies immediately; this also covers events that did not run a handler.
+		requestedEnabled = self.enabledCheck.GetValue()
+		if requestedEnabled != bool(settings.enabled):
+			self._coordinator.setMagnifierEnabled(requestedEnabled)
 		settings.zoomLevel = self.zoomSpin.GetValue()
 		shared.writeValue(
 			("nvdaVisualTools", "magnifier", "zoomStep"),
@@ -315,7 +328,10 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			("nvdaVisualTools", "magnifier", "announceTrackingFailure"),
 			self.announceCheck.GetValue(),
 		)
-		config.conf.save()
+		try:
+			config.conf.save()
+		except Exception:
+			log.debugWarning("Visual Tools: could not save magnifier settings", exc_info=True)
 		self._coordinator.magnifier.applySettings()
 		self._refreshDiagnostics()
 
@@ -328,6 +344,9 @@ class HighlighterSettingsPanel(SettingsPanel):
 		self._providerControl = providerControl
 		self._coordinator = shared.getCoordinator()
 		self._rules = []
+		self._ruleButtons = []
+		self._rulesLoadFailed = False
+		self._enabledInitially = bool(providerControl.getProviderInstance())
 		super().__init__(parent)
 
 	def makeSettings(self, sizer):
@@ -335,7 +354,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 		self.enabledCheck = sHelper.addItem(
 			wx.CheckBox(self, label=_("&Enable outline highlighting")),
 		)
-		self.enabledCheck.SetValue(self._providerControl.getProviderInstance() is not None)
+		self.enabledCheck.SetValue(self._enabledInitially)
 		self.enabledCheck.Bind(wx.EVT_CHECKBOX, self._onEnableChanged)
 
 		base = ("vision", "nvdaVisualToolsHighlighter")
@@ -398,6 +417,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 		self.ruleList.SetName(_("Outline rules"))
 		rulesBox.Add(self.ruleList, proportion=1, flag=wx.EXPAND | wx.ALL, border=3)
 		buttons = wx.BoxSizer(wx.HORIZONTAL)
+		self._ruleButtons = []
 		for label, handler in (
 			(_("&Add"), self._onAddRule),
 			(_("&Edit"), self._onEditRule),
@@ -406,21 +426,46 @@ class HighlighterSettingsPanel(SettingsPanel):
 			button = wx.Button(rulesBoxControl, label=label)
 			button.Bind(wx.EVT_BUTTON, handler)
 			buttons.Add(button, flag=wx.RIGHT, border=4)
+			self._ruleButtons.append(button)
 		rulesBox.Add(buttons, flag=wx.ALL, border=3)
 		sHelper.addItem(rulesBox, proportion=1, flag=wx.EXPAND)
 
 		self._loadRules()
+		if self._rulesLoadFailed:
+			# Never present an empty rule list as editable when loading failed: saving the
+			# dialog would otherwise overwrite the user's existing rules with an empty set.
+			self.ruleList.Disable()
+			for button in self._ruleButtons:
+				button.Disable()
 
 	def _loadRules(self):
-		raw = shared.readValue(("vision", "nvdaVisualToolsHighlighter", "rules"), {})
-		self._rules = []
+		self._rulesLoadFailed = False
+		rules = []
 		try:
-			items = raw.items() if hasattr(raw, "items") else []
+			try:
+				sectionNode = config.conf["vision"]["nvdaVisualToolsHighlighter"]
+			except KeyError:
+				sectionNode = None
+			raw = sectionNode.get("rules", {}) if sectionNode is not None else {}
+			if not hasattr(raw, "items") and not hasattr(raw, "keys"):
+				raise ValueError("rules section is not a mapping")
+			items = raw.items() if hasattr(raw, "items") else [(key, raw[key]) for key in raw.keys()]
 			for _name, section in items:
 				rule = section.dict() if hasattr(section, "dict") else dict(section)
-				self._rules.append(rule)
+				# Normalize hand-edited spelling so the rule dialog keeps the value on edit
+				# instead of silently resetting e.g. a lowercase role to "Any".
+				if "role" in rule:
+					rule["role"] = str(rule.get("role") or "").strip().upper()
+				if "context" in rule:
+					rule["context"] = str(rule.get("context") or "").strip().lower()
+				if "style" in rule:
+					rule["style"] = str(rule.get("style") or "").strip().lower()
+				rules.append(rule)
 		except Exception:
+			self._rulesLoadFailed = True
+			rules = []
 			log.debugWarning("Visual Tools: could not load rules", exc_info=True)
+		self._rules = rules
 		self._refreshRuleList()
 
 	def _refreshRuleList(self):
@@ -435,10 +480,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 			self.ruleList.SetSelection(0)
 
 	def _onEnableChanged(self, event):
-		if not self._coordinator:
-			return
-		enabled = self.enabledCheck.GetValue()
-		wx.CallAfter(self._applyEnabledState, enabled)
+		self._applyEnabledState(self.enabledCheck.GetValue())
 
 	def _applyEnabledState(self, enabled):
 		if not self._coordinator:
@@ -447,7 +489,18 @@ class HighlighterSettingsPanel(SettingsPanel):
 		# Reflect the real provider state even when start/terminate failed.
 		self.enabledCheck.SetValue(bool(self._providerControl.getProviderInstance()))
 
+	def onDiscard(self):
+		# The checkbox takes effect immediately; Cancel restores the provider state at dialog open.
+		if not self._coordinator:
+			return
+		current = self._providerControl.getProviderInstance() is not None
+		if current != self._enabledInitially:
+			self._coordinator.setHighlighterEnabled(self._enabledInitially, self._providerControl)
+			self.enabledCheck.SetValue(bool(self._providerControl.getProviderInstance()))
+
 	def _onAddRule(self, event):
+		if self._rulesLoadFailed:
+			return
 		if len(self._rules) >= objectTypes.MAX_RULES:
 			gui.messageBox(
 				# Translators: Shown when the rule editor reaches its safety limit.
@@ -495,17 +548,40 @@ class HighlighterSettingsPanel(SettingsPanel):
 		return True
 
 	def onSave(self):
-		section = config.conf["vision"]["nvdaVisualToolsHighlighter"]
-		section["defaultColor"] = self.colorText.GetValue()
-		section["defaultWidth"] = self.widthSpin.GetValue()
-		section["defaultStyle"] = STYLE_KEYS[self.styleChoice.GetSelection()]
-		section["defaultMargin"] = self.marginSpin.GetValue()
-		section["suppressCaretOutlineInEditableFields"] = self.suppressCaretCheck.GetValue()
-		rules = {}
-		for index, rule in enumerate(self._rules, 1):
-			rules["rule%s" % index] = rule
-		section["rules"] = rules
-		config.conf.save()
+		# Create the provider section if this is a fresh configuration, so the fail-soft
+		# writes below have a valid target. Malformed existing sections still fail soft.
+		try:
+			config.conf["vision"]["nvdaVisualToolsHighlighter"]
+		except KeyError:
+			try:
+				config.conf["vision"]["nvdaVisualToolsHighlighter"] = {}
+			except Exception:
+				pass
+		except Exception:
+			pass
+		shared.ensureVisionProviderSpec("nvdaVisualToolsHighlighter")
+		base = ("vision", "nvdaVisualToolsHighlighter")
+		shared.writeValue(base + ("defaultColor",), self.colorText.GetValue())
+		shared.writeValue(base + ("defaultWidth",), self.widthSpin.GetValue())
+		shared.writeValue(base + ("defaultStyle",), STYLE_KEYS[self.styleChoice.GetSelection()])
+		shared.writeValue(base + ("defaultMargin",), self.marginSpin.GetValue())
+		shared.writeValue(
+			base + ("suppressCaretOutlineInEditableFields",),
+			self.suppressCaretCheck.GetValue(),
+		)
+		if not self._rulesLoadFailed:
+			rules = {}
+			for index, rule in enumerate(self._rules, 1):
+				rules["rule%s" % index] = rule
+			shared.writeValue(base + ("rules",), rules)
+		if self._coordinator:
+			requestedEnabled = self.enabledCheck.GetValue()
+			if requestedEnabled != (self._providerControl.getProviderInstance() is not None):
+				self._applyEnabledState(requestedEnabled)
+		try:
+			config.conf.save()
+		except Exception:
+			log.debugWarning("Visual Tools: could not save highlighter settings", exc_info=True)
 		instance = self._providerControl.getProviderInstance()
 		if instance is not None and hasattr(instance, "refreshSettings"):
 			instance.refreshSettings()

@@ -45,8 +45,20 @@ CONFIG_SPEC = {
 		"suppressMagnifier": "boolean(default=false)",
 		"suppressHighlighter": "boolean(default=false)",
 		"suppressBuiltIn": "boolean(default=false)",
-		"restoreOnStartup": "boolean(default=false)",
 	},
+}
+
+#: Spec entries for the vision provider's own settings section. Registered early so config
+#: validation applies to the add-on's keys instead of treating them as unvalidated raw strings.
+HIGHLIGHTER_PROVIDER_SPEC = {
+	"enabled": "boolean(default=False)",
+	"defaultColor": 'string(default="#FF0000")',
+	"defaultWidth": "integer(min=1, max=20, default=3)",
+	"defaultStyle": (
+		'option("solid", "dash", "dot", "dash-dot", "dash-dot-dot", default="solid")'
+	),
+	"defaultMargin": "integer(min=0, max=20, default=5)",
+	"suppressCaretOutlineInEditableFields": "boolean(default=True)",
 }
 
 # Register the add-on section as early as possible (module import).
@@ -87,8 +99,17 @@ def readValue(path, default=None):
 
 
 def writeValue(path, value):
-	node = _section(path[:-1])
-	node[path[-1]] = value
+	"""Write a nested config value without raising on malformed config sections.
+
+	Returns True on success and False when the path cannot be written (for example a
+	hand-edited config where a parent is a scalar instead of a section).
+	"""
+	try:
+		node = _section(path[:-1])
+		node[path[-1]] = value
+		return True
+	except Exception:
+		return False
 
 
 def toBool(value, default=False):
@@ -121,18 +142,6 @@ def toInt(value, default=0, minimum=None, maximum=None):
 	return result
 
 
-def toFloat(value, default=0.0, minimum=None, maximum=None):
-	try:
-		result = float(value)
-	except (TypeError, ValueError):
-		return default
-	if minimum is not None:
-		result = max(minimum, result)
-	if maximum is not None:
-		result = min(maximum, result)
-	return result
-
-
 COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 
@@ -145,7 +154,10 @@ def ensureVisionProviderSpec(providerId):
 	instantiated. Reading it earlier caches the raw string ("False" is truthy in NVDA's
 	isEnabledInConfig()). Add the boolean spec before any read (M0 finding #51, DESIGN.md 7.5)."""
 	try:
-		config.conf["vision"][providerId].spec.update({"enabled": "boolean(default=False)"})
+		spec = {"enabled": "boolean(default=False)"}
+		if providerId == "nvdaVisualToolsHighlighter":
+			spec.update(HIGHLIGHTER_PROVIDER_SPEC)
+		config.conf["vision"][providerId].spec.update(spec)
 	except Exception:
 		# A missing section is fine; the vision framework creates it on first load.
 		pass

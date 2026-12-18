@@ -8,6 +8,64 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "addon/manifest.ini"
 PO = ROOT / "addon/locale/cs/LC_MESSAGES/nvda.po"
+POT = ROOT / "addon/locale/nvda.pot"
+
+
+def _parse_po(path):
+	"""Return {msgid: msgstr} for a PO/POT file, handling wrapped multi-line strings."""
+	entries = {}
+	text = path.read_text(encoding="utf-8")
+	for block in re.split(r"\n\s*\n", text):
+		lines = [line.strip() for line in block.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+		msgid = None
+		msgstr = None
+		capture = None
+		parts = []
+		for line in lines:
+			if line.startswith("msgid "):
+				capture = "msgid"
+				parts = [line[len("msgid ") :]]
+				msgid = None
+			elif line.startswith("msgctxt "):
+				capture = "msgctxt"
+			elif line.startswith("msgid_plural "):
+				capture = "msgid_plural"
+			elif line.startswith("msgstr"):
+				if capture == "msgid":
+					msgid = "".join(ast.literal_eval(part) for part in parts)
+				capture = "msgstr"
+				parts = [line.split(" ", 1)[1]]
+				msgstr = None
+			elif line.startswith('"'):
+				parts.append(line)
+			else:
+				continue
+			# Flush when a continuation run ends at the next keyword handled above.
+		if capture == "msgid":
+			msgid = "".join(ast.literal_eval(part) for part in parts)
+		elif capture == "msgstr":
+			msgstr = "".join(ast.literal_eval(part) for part in parts)
+		if msgid:
+			entries.setdefault(msgid, msgstr)
+	return entries
+
+
+def _source_translatable_strings():
+	strings = set()
+	for path in (ROOT / "addon").rglob("*.py"):
+		if "__pycache__" in path.parts:
+			continue
+		tree = ast.parse(path.read_text(encoding="utf-8"))
+		for node in ast.walk(tree):
+			if not isinstance(node, ast.Call):
+				continue
+			func = node.func
+			name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else None)
+			if name == "_" and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+				strings.add(node.args[0].value)
+			elif name == "pgettext" and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
+				strings.add(node.args[1].value)
+	return strings
 
 FORBIDDEN = (
 	r"\beval\s*\(",
@@ -28,6 +86,9 @@ FORBIDDEN = (
 	r"\bWriteProcessMemory\b",
 	r"\bCreateRemoteThread\b",
 	r"\bwinreg\b",
+	r"\bLoadLibrary\b",
+	r"\bShellExecute\b",
+	r"\bhttp\b",
 )
 
 
@@ -169,6 +230,51 @@ class ManifestTests(unittest.TestCase):
 		self.assertIn("context rectangle unavailable", text)
 		self.assertIn("keep the last", text)
 
+	def test_last_error_never_persists_raw_exception_text(self):
+		base = (ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/base.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertNotIn("lastError = str(", base)
+		self.assertNotIn("lastError = str(error)", base)
+		self.assertIn('_("The magnifier stopped because of repeated errors.")', base)
+		coordinator = (ROOT / "addon/globalPlugins/nvdaVisualTools/coordinator.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertNotIn("lastError = str(", coordinator)
+
+	def test_rule_load_failure_does_not_overwrite_rules(self):
+		panels = (ROOT / "addon/globalPlugins/nvdaVisualTools/settingsPanels.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertIn("self._rulesLoadFailed", panels)
+		self.assertIn("if not self._rulesLoadFailed:", panels)
+
+	def test_panels_revert_immediate_enable_on_cancel(self):
+		panels = (ROOT / "addon/globalPlugins/nvdaVisualTools/settingsPanels.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertEqual(panels.count("\tdef onDiscard(self):"), 2)
+		self.assertNotIn("_initialEnabled", panels)
+		self.assertIn("self._coordinator.setHighlighterEnabled(self._enabledInitially", panels)
+
+	def test_global_plugin_gestures_are_unique(self):
+		plugin = ROOT / "addon/globalPlugins/nvdaVisualTools/__init__.py"
+		tree = ast.parse(plugin.read_text(encoding="utf-8"))
+		gestures = []
+		for node in ast.walk(tree):
+			if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+				continue
+			for decorator in node.decorator_list:
+				if not isinstance(decorator, ast.Call):
+					continue
+				if not isinstance(decorator.func, ast.Name) or decorator.func.id != "script":
+					continue
+				for keyword in decorator.keywords:
+					if keyword.arg == "gesture" and isinstance(keyword.value, ast.Constant):
+						gestures.append(keyword.value.value)
+		self.assertTrue(gestures)
+		self.assertEqual(len(gestures), len(set(gestures)))
+
 	def test_suppression_flags_are_per_feature(self):
 		coordinator = ROOT / "addon/globalPlugins/nvdaVisualTools/coordinator.py"
 		text = coordinator.read_text(encoding="utf-8")
@@ -263,8 +369,23 @@ class CatalogTests(unittest.TestCase):
 			text,
 			r'msgid "Magnifier tracking unavailable"\nmsgstr "Sledování lupy není dostupné"',
 		)
-		pot = (ROOT / "addon/locale/nvda.pot").read_text(encoding="utf-8")
+		pot = POT.read_text(encoding="utf-8")
 		self.assertIn('msgid "Magnifier tracking unavailable"', pot)
+
+	def test_catalogs_match_and_cover_all_source_strings(self):
+		potEntries = _parse_po(POT)
+		poEntries = _parse_po(PO)
+		self.assertEqual(set(potEntries) - {""}, set(poEntries) - {""})
+		missingFromPot = sorted(_source_translatable_strings() - set(potEntries))
+		self.assertEqual(missingFromPot, [])
+		missingFromPo = sorted(_source_translatable_strings() - set(poEntries))
+		self.assertEqual(missingFromPo, [])
+		untranslated = sorted(
+			msgid
+			for msgid, msgstr in poEntries.items()
+			if msgid and (msgstr is None or not msgstr.strip())
+		)
+		self.assertEqual(untranslated, [])
 
 
 class SecurityScanTests(unittest.TestCase):

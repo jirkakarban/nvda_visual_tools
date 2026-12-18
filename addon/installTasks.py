@@ -52,24 +52,27 @@ def onUninstall():
 def _removeAddonConfig():
 	"""Remove the add-on's own config so a reinstall never inherits stale suppression state.
 
-	``config.conf`` is NVDA's ConfigManager, which exposes get/set/contains but not
-	``pop`` or ``__delitem__``. Remove the section from each underlying ConfigObj
-	profile (and from the generated spec/cache) instead.
+	``config.conf`` is NVDA's ConfigManager, which exposes get/set/contains but has no public
+	way to delete a section. Removing the section from each underlying ConfigObj profile
+	(plus the generated spec and root-section cache) is the only way to persist that deletion,
+	including for active non-base profiles where the profile must be marked dirty. Every
+	private access is feature-detected and optional: if NVDA's internals change, the public
+	fallback clears the section via ``conf.pop`` or replaces it with an empty section, and
+	the rest is skipped rather than risking config corruption or a crash during uninstall.
 	"""
 	conf = config.conf
 	try:
 		profiles = getattr(conf, "profiles", None)
 		if profiles is not None:
+			dirtyProfiles = getattr(conf, "_dirtyProfiles", None)
 			for index, profile in enumerate(profiles):
 				if "nvdaVisualTools" not in profile:
 					continue
 				del profile["nvdaVisualTools"]
 				if index:
 					name = getattr(profile, "name", None)
-					if name:
-						dirtyProfiles = getattr(conf, "_dirtyProfiles", None)
-						if dirtyProfiles is not None:
-							dirtyProfiles.add(name)
+					if name and dirtyProfiles is not None:
+						dirtyProfiles.add(name)
 			spec = getattr(conf, "spec", None)
 			if spec is not None and "nvdaVisualTools" in spec:
 				del spec["nvdaVisualTools"]
@@ -78,9 +81,16 @@ def _removeAddonConfig():
 			if cache is not None:
 				cache.pop("nvdaVisualTools", None)
 		else:
-			conf.pop("nvdaVisualTools", None)
+			pop = getattr(conf, "pop", None)
+			if pop is not None:
+				pop("nvdaVisualTools", None)
+			else:
+				try:
+					conf["nvdaVisualTools"] = {}
+				except Exception:
+					pass
 	except Exception:
-		pass
+		log.debugWarning("Visual Tools: could not remove add-on config section completely", exc_info=True)
 	try:
 		conf.save()
 	except Exception:

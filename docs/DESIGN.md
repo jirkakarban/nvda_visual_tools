@@ -488,12 +488,16 @@ consistent visual weight) or document them as physical pixels. Test at 100%, 150
   rectangles on the main thread every 100 ms using `core.callLater` (a wx timer) and repaints only
   when a rectangle actually moved. `post_coreCycle` was rejected because it runs only on wx idle
   events and lagged by 1–2 s in testing. Measured cost: 0.25% total CPU vs a 0.09–0.18% baseline
-  over 30 s (4 CPUs). Math rects have no object; the browse-mode caret is used as an anchor
+  over 30 s (4 CPUs); this figure predates viewport clipping, whose ancestor/window clip walk is
+  now skipped on stationary ticks and re-evaluated every 0.5 s (moving rectangles are re-clipped
+  immediately). Math rects have no object; the browse-mode caret is used as an anchor
   and the math rect is shifted by the caret delta.
 - **Viewport clipping:** each rectangle is intersected with the target window's client area and valid
   ancestor object bounds. A rectangle completely outside the visible viewport remains an active context
   but is not drawn, so it reappears when scrolled back without requiring a new event; partially visible
-  rectangles are clipped to the viewport.
+  rectangles are clipped to the viewport. The overlay receives the viewport clip rectangle and applies
+  the outline margin before intersecting with it, so margin/pen pixels cannot be drawn outside the
+  visible viewport for a partially scrolled-out object.
 - Dirty-rect repaint: invalidate the previous and current rect for each context; expand by
   `width + margin + 2` to erase anti-aliasing residue.
 - Draw order: navigator first, focus last (focus wins visually). If focus and navigator have the
@@ -760,6 +764,13 @@ delegate to the built-in (which is suppressed and will report "not active") or s
 
 - `installTasks.py` `onUninstall()` restores the built-in magnifier/highlighter config values from
   the snapshot stored in add-on config, then removes the add-on config section.
+- **Known private-config exception (documented review deviation):** `ConfigManager` exposes no
+  public API to delete a config section, so `installTasks._removeAddonConfig` removes the add-on's
+  own section from each underlying profile and clears the generated spec/cache using feature-detected
+  private members (`profiles`, `_dirtyProfiles`, `rootSection._cache`). Each access is guarded and
+  optional; if an NVDA release changes them, the public fallback (`conf.pop`) is used where present
+  and the rest is skipped with a debug warning rather than risking config corruption. Re-verify the
+  uninstall cleanup on every NVDA `.1` release and in the M5 manual matrix.
 - On add-on startup, if the add-on features are off but a stale snapshot exists, restore the
   built-in values (repair after a crash or a disabled add-on).
 - Provide a "Restore built-in magnifier and highlight" button in settings as a manual escape hatch.
@@ -789,16 +800,18 @@ delegate to the built-in (which is suppressed and will report "not active") or s
 
 - `enabled` (bool; managed by the vision framework).
 - `defaultColor`, `defaultWidth`, `defaultStyle`, `defaultMargin`.
-- `contextOverrides` (focus/navigator/browse/overlap; optional style overrides).
+- `suppressCaretOutlineInEditableFields` (bool; default true).
 - `rules`: ordered by `priority`; fields as in §6.6.
-- `schemaVersion` (int).
+- The scalar provider keys are registered in the config spec at startup (`shared.ensureVisionSpecs`)
+  so malformed hand-edited values fall back through the normal config validator; nested rule
+  subsections stay validated per-rule by the panel/parser.
 
 ### 8.3 Coordinator state (`config.conf["nvdaVisualTools"]["coordinator"]`)
 
 - `builtInMagnifierSnapshot` (bool), `builtInHighlighterSnapshot` (bool).
 - `snapshotTimestamp` (string).
-- `suppressBuiltIn` (bool; true while an add-on feature is active).
-- `restoreOnStartup` (bool; repair flag).
+- `suppressMagnifier`, `suppressHighlighter` (bool; per-feature session suppression flags).
+- `suppressBuiltIn` (bool; legacy combined flag kept for downgrades; true while an add-on feature is active).
 
 Do not reuse NVDA's `["magnifier"]` section for add-on settings; it is validated by NVDA's config
 spec and is semantically the built-in feature's section.
@@ -851,9 +864,13 @@ UX notes:
   for NVDA to announce the label when focus enters the control.
 - Enabling either feature from its panel goes through the coordinator (§7); the panel never
   bypasses mutual exclusivity. Disabling restores the built-in feature per the snapshot.
-- Settings changes apply immediately where the framework does so (highlighter enable checkbox);
-  magnifier panel changes apply on OK/Apply, except the enable checkbox which may start/stop
-  immediately for parity with the built-in magnifier behavior — decide in M4 and keep it consistent.
+- Enable checkboxes apply immediately (parity with NVDA's built-in magnifier and vision provider
+  panels), but both panels implement `onDiscard()` so Cancel restores the feature state captured
+  when the dialog opened. The remaining magnifier/highlighter options apply on OK/Apply.
+- If loading the rule list fails, the rule list and its buttons are disabled and `onSave` skips
+  writing `rules`, so a malformed config cannot silently overwrite the user's existing rules; hand-
+  edited role/context/style spelling is normalized on load so opening and confirming a rule does not
+  reset it.
 - All panels are standard wx controls with proper labels and tab order, usable with keyboard and
   screen reader; no custom-drawn-only controls.
 

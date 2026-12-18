@@ -95,7 +95,6 @@ enabled = $(& $bool $builtinMag)
 		builtInHighlighterSnapshot = False
 		snapshotTimestamp = ""
 		suppressBuiltIn = False
-		restoreOnStartup = False
 "@
   if ($curtain) {
     $ini += @"

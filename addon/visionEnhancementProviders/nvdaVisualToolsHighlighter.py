@@ -3,6 +3,7 @@
 
 import ctypes
 import threading
+import time
 from ctypes.wintypes import MSG
 
 import addonHandler
@@ -25,6 +26,14 @@ from globalPlugins.nvdaVisualTools import highlightWindow, nvdaCompat, objectTyp
 #: event (mouse-wheel scrolling, animated windows). A wx.CallLater timer is used rather than
 #: post_coreCycle because the latter only runs on wx idle events and can lag by over a second.
 REFRESH_INTERVAL_MS = 100
+
+#: How often the viewport/ancestor clip is re-evaluated even when a rectangle has not moved.
+#: Moving rectangles are re-clipped immediately; this slower pass catches container resizes or
+#: window moves that change the visible region while the object itself stays put.
+VIEWPORT_REFRESH_INTERVAL = 0.5
+
+#: Maximum time to wait for the overlay window thread to create its window at provider startup.
+_STARTUP_TIMEOUT_SECONDS = 5.0
 
 #: Rule target names per drawing context. Math reuses BROWSEMODE but keeps its own rule target.
 CONTEXT_KINDS = {
@@ -114,6 +123,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				if self._shouldSuppressCaretOutline(context, item[0], item[2]):
 					del self._items[context]
 					self._visibleRects.pop(context, None)
+					self._clipRects.pop(context, None)
 					self._targets.pop(context, None)
 					removed = True
 			if removed:
@@ -140,7 +150,9 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._extensionPoints = None
 		self._items = {}
 		self._visibleRects = {}
+		self._clipRects = {}
 		self._targets = {}
+		self._lastClipRefresh = 0.0
 		self._defaultStyle = objectTypes.Style()
 		self._rules = []
 		self._pollTimer = None
@@ -165,7 +177,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		)
 		self._thread.start()
 		try:
-			ready = self._ready.wait(1.0) and self._window is not None
+			ready = self._ready.wait(_STARTUP_TIMEOUT_SECONDS) and self._window is not None
 		except Exception:
 			ready = False
 		if not ready:
@@ -346,27 +358,43 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			return None, False
 		return clip, True
 
-	def _clipRectToViewport(self, context, rect, obj=None):
+	def _viewportClip(self, target):
+		"""Return (clipRect, applies).
+
+		clipRect is the intersection of the target window's visible client area and valid
+		ancestor object bounds. applies is False when no window or ancestor geometry is
+		available, in which case the rectangle must not be clipped.
+		"""
 		try:
-			target = self._viewportTarget(context, obj)
-			visible = rect
-			clientRect, applies = self._windowClientRect(target)
-			if applies:
-				if clientRect is None:
-					return None
-				visible = _intersectRects(visible, clientRect)
-				if visible is None:
-					return None
-			parentClip, applies = self._ancestorClipRect(target)
-			if applies:
-				if parentClip is None:
-					return None
-				visible = _intersectRects(visible, parentClip)
-				if visible is None:
-					return None
-			return visible
+			clientRect, clientApplies = self._windowClientRect(target)
+			parentClip, parentApplies = self._ancestorClipRect(target)
+			if not clientApplies and not parentApplies:
+				return None, False
+			if clientApplies and clientRect is None:
+				return None, True
+			if parentApplies and parentClip is None:
+				return None, True
+			if clientApplies and parentApplies:
+				return _intersectRects(clientRect, parentClip), True
+			return (clientRect if clientApplies else parentClip), True
 		except Exception:
-			return rect
+			return None, False
+
+	def _clipRectToViewport(self, context, rect, obj=None, target=None):
+		"""Return (visibleRect, clipRect, target).
+
+		visibleRect is rect clipped to the viewport (None when fully hidden). clipRect is the
+		viewport bounds to which the rendered outline (including its margin) is also clipped;
+		it is None when no clipping information applies.
+		"""
+		if target is None:
+			target = self._viewportTarget(context, obj)
+		clip, applies = self._viewportClip(target)
+		if not applies:
+			return rect, None, target
+		if clip is None:
+			return None, None, target
+		return _intersectRects(rect, clip), clip, target
 
 	def _run(self):
 		try:
@@ -419,6 +447,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._resolvedFocusObject = None
 		self._items.clear()
 		self._visibleRects.clear()
+		self._clipRects.clear()
 		self._targets.clear()
 		self._suspended = False
 		self._curtainHidden = False
@@ -490,12 +519,16 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				self._window.show()
 				self._render()
 			if not self._suspended and not curtain and self._items:
-				self._refreshPositions()
+				now = time.monotonic()
+				clipDue = now - self._lastClipRefresh >= VIEWPORT_REFRESH_INTERVAL
+				if clipDue:
+					self._lastClipRefresh = now
+				self._refreshPositions(clipDue=clipDue)
 		except Exception:
 			log.debugWarning("Visual Tools: highlight position refresh failed", exc_info=True)
 		self._schedulePoll()
 
-	def _refreshPositions(self):
+	def _refreshPositions(self, clipDue=False):
 		changed = False
 		focusObj = None
 		for context, item in list(self._items.items()):
@@ -529,15 +562,17 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			if newRect is None:
 				del self._items[context]
 				self._visibleRects.pop(context, None)
+				self._clipRects.pop(context, None)
 				self._targets.pop(context, None)
 				changed = True
 				continue
-			target = focusObj if context == Context.FOCUS else self._targets.get(context)
+
+			storedTarget = self._targets.get(context)
+			target = focusObj if context == Context.FOCUS else storedTarget
 			if target is None:
 				target = self._viewportTarget(context, None)
-			self._targets[context] = target
-			newVisible = self._clipRectToViewport(context, newRect, target)
-			visibleChanged = not _rectsEqual(self._visibleRects.get(context), newVisible)
+			targetChanged = target is not storedTarget
+			moved = _rectMoved(rect, newRect)
 			styleChanged = False
 			if context == Context.FOCUS and focusObj is not self._lastFocusObject:
 				self._lastFocusObject = focusObj
@@ -549,11 +584,35 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				)
 				styleChanged = newStyle != style
 				style = newStyle
-			if not _rectMoved(rect, newRect) and not styleChanged and not visibleChanged:
+
+			# Ancestor/window geometry walks can cross process boundaries, so only re-evaluate
+			# the clip when the rectangle or target moved, or on the slower periodic pass that
+			# catches container/window resizes while the object itself stays put.
+			needClip = (
+				clipDue
+				or moved
+				or targetChanged
+				or context not in self._visibleRects
+				or context not in self._clipRects
+			)
+			if needClip:
+				newVisible, newClip, _ = self._clipRectToViewport(
+					context,
+					newRect,
+					target=target,
+				)
+				visibleChanged = not _rectsEqual(self._visibleRects.get(context), newVisible)
+				clipChanged = not _rectsEqual(self._clipRects.get(context), newClip)
+				self._visibleRects[context] = newVisible
+				self._clipRects[context] = newClip
+				self._targets[context] = target
+			else:
+				visibleChanged = False
+				clipChanged = False
+			if not moved and not styleChanged and not visibleChanged and not clipChanged:
 				continue
 			log.debug("Visual Tools: %s rect %s -> %s", kind, rect, newRect)
 			self._items[context] = (newRect, style, kind)
-			self._visibleRects[context] = newVisible
 			changed = True
 		if changed:
 			log.debug("Visual Tools: highlight positions followed content movement")
@@ -675,6 +734,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				log.debug("Visual Tools: %s highlight cleared", kind)
 			self._items.pop(context, None)
 			self._visibleRects.pop(context, None)
+			self._clipRects.pop(context, None)
 			self._targets.pop(context, None)
 		else:
 			objForStyle = self._objectForContext(context, obj)
@@ -685,9 +745,10 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				kind,
 			)
 			target = self._viewportTarget(context, objForStyle)
-			visible = self._clipRectToViewport(context, rect, target)
+			visible, clip, target = self._clipRectToViewport(context, rect, target=target)
 			self._items[context] = (rect, style, kind)
 			self._visibleRects[context] = visible
+			self._clipRects[context] = clip
 			self._targets[context] = target
 			if visible is None:
 				log.debug("Visual Tools: %s highlight outside visible viewport", kind)
@@ -724,7 +785,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			if visible in seen:
 				return
 			seen.add(visible)
-			items.append((visible, style))
+			items.append((visible, style, self._clipRects.get(context)))
 			drawn.append((context, kind, visible))
 
 		focus = self._items.get(Context.FOCUS)

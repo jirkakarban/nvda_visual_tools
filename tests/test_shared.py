@@ -91,6 +91,21 @@ class SharedHelperTests(unittest.TestCase):
 		self.assertIn("suppressMagnifier", coordinator)
 		self.assertIn("suppressHighlighter", coordinator)
 		self.assertIn("suppressBuiltIn", coordinator)
+		self.assertIn("defaultColor", shared.HIGHLIGHTER_PROVIDER_SPEC)
+		self.assertIn("suppressCaretOutlineInEditableFields", shared.HIGHLIGHTER_PROVIDER_SPEC)
+
+	def test_write_value_fails_soft_on_malformed_section(self):
+		config.conf["nvdaVisualTools"] = "not-a-section"
+		try:
+			self.assertFalse(
+				shared.writeValue(("nvdaVisualTools", "magnifier", "enabled"), True),
+			)
+		finally:
+			del config.conf["nvdaVisualTools"]
+
+	def test_dead_helpers_removed(self):
+		self.assertFalse(hasattr(shared, "toFloat"))
+		self.assertNotIn("restoreOnStartup", shared.CONFIG_SPEC["coordinator"])
 
 
 if __name__ == "__main__":

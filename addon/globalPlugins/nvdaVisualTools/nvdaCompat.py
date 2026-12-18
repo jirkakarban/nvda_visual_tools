@@ -219,6 +219,8 @@ try:
 	_gdiplus = ctypes.windll.gdiplus
 	_gdiplus.GdipSetSmoothingMode.argtypes = [ctypes.c_void_p, ctypes.c_int]
 	_gdiplus.GdipSetSmoothingMode.restype = ctypes.c_int
+	_gdiplus.GdipGraphicsClear.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+	_gdiplus.GdipGraphicsClear.restype = ctypes.c_int
 except Exception:
 	_gdiplus = None
 
@@ -236,8 +238,6 @@ def gdipClear(graphicsPointer, argbColor):
 	if _gdiplus is None:
 		return None
 	try:
-		_gdiplus.GdipGraphicsClear.argtypes = [ctypes.c_void_p, ctypes.c_uint]
-		_gdiplus.GdipGraphicsClear.restype = ctypes.c_int
 		return _gdiplus.GdipGraphicsClear(
 			ctypes.cast(graphicsPointer, ctypes.c_void_p),
 			ctypes.c_uint(argbColor),
