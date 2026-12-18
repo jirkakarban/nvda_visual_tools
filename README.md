@@ -1,4 +1,4 @@
-# NVDA Visual Tools Add-on (development)
+# Visual Tools add-on (development)
 
 NVDA add-on providing a public-API full-screen magnifier and per-object outline highlighting.
 Post-v1 reading modes A/C/B are designed but not implemented. Design and approvals are in

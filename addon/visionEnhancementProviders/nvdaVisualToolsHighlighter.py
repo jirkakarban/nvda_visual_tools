@@ -44,6 +44,30 @@ def _rectInside(inner, outer):
 	)
 
 
+def _intersectRects(first, second):
+	left = max(first.left, second.left)
+	top = max(first.top, second.top)
+	right = min(first.right, second.right)
+	bottom = min(first.bottom, second.bottom)
+	if left >= right or top >= bottom:
+		return None
+	try:
+		return RectLTRB(left, top, right, bottom)
+	except Exception:
+		return None
+
+
+def _rectsEqual(first, second):
+	if first is None or second is None:
+		return first is second
+	return (
+		first.left == second.left
+		and first.top == second.top
+		and first.right == second.right
+		and first.bottom == second.bottom
+	)
+
+
 class NVTProviderSettings(providerBase.VisionEnhancementProviderSettings):
 	@classmethod
 	def getId(cls) -> str:
@@ -89,6 +113,8 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			for context, item in list(self._items.items()):
 				if self._shouldSuppressCaretOutline(context, item[0], item[2]):
 					del self._items[context]
+					self._visibleRects.pop(context, None)
+					self._targets.pop(context, None)
 					removed = True
 			if removed:
 				self._render()
@@ -113,6 +139,8 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._ready = threading.Event()
 		self._extensionPoints = None
 		self._items = {}
+		self._visibleRects = {}
+		self._targets = {}
 		self._defaultStyle = objectTypes.Style()
 		self._rules = []
 		self._pollTimer = None
@@ -257,6 +285,89 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		focusRect = self._editableFocusRect()
 		return focusRect is not None and _rectInside(rect, focusRect)
 
+	def _viewportTarget(self, context, obj):
+		try:
+			target = obj if obj is not None else self._objectForContext(context, None)
+		except Exception:
+			return None
+		if target is None:
+			return None
+		if not getattr(target, "windowHandle", None):
+			root = getattr(target, "rootNVDAObject", None)
+			if root is not None:
+				target = root
+		return target
+
+	def _windowClientRect(self, target):
+		"""Return (clientRect, applies). applies is False when no window info exists."""
+		hwnd = getattr(target, "windowHandle", None) if target is not None else None
+		if not hwnd:
+			return None, False
+		try:
+			if not winUser.isWindowVisible(hwnd):
+				return None, True
+			client = winUser.getClientRect(hwnd)
+			left, top = winUser.ClientToScreen(hwnd, client.left, client.top)
+			right, bottom = winUser.ClientToScreen(hwnd, client.right, client.bottom)
+			if left >= right or top >= bottom:
+				return None, True
+			return RectLTRB(left, top, right, bottom), True
+		except Exception:
+			return None, False
+
+	def _ancestorClipRect(self, target):
+		"""Intersect valid ancestor object bounds; returns (rect, applies)."""
+		clip = None
+		try:
+			parent = getattr(target, "parent", None)
+		except Exception:
+			return None, False
+		depth = 0
+		while parent is not None and depth < 16:
+			depth += 1
+			try:
+				location = getattr(parent, "location", None)
+			except Exception:
+				location = None
+			if location is not None:
+				try:
+					rect = location.toLTRB()
+				except Exception:
+					rect = None
+				if rect is not None and rect.left < rect.right and rect.top < rect.bottom:
+					clip = rect if clip is None else _intersectRects(clip, rect)
+					if clip is None:
+						return None, True
+			try:
+				parent = getattr(parent, "parent", None)
+			except Exception:
+				break
+		if clip is None:
+			return None, False
+		return clip, True
+
+	def _clipRectToViewport(self, context, rect, obj=None):
+		try:
+			target = self._viewportTarget(context, obj)
+			visible = rect
+			clientRect, applies = self._windowClientRect(target)
+			if applies:
+				if clientRect is None:
+					return None
+				visible = _intersectRects(visible, clientRect)
+				if visible is None:
+					return None
+			parentClip, applies = self._ancestorClipRect(target)
+			if applies:
+				if parentClip is None:
+					return None
+				visible = _intersectRects(visible, parentClip)
+				if visible is None:
+					return None
+			return visible
+		except Exception:
+			return rect
+
 	def _run(self):
 		try:
 			self._window = highlightWindow.HighlightWindow()
@@ -307,6 +418,8 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._resolvedFocusHwnd = None
 		self._resolvedFocusObject = None
 		self._items.clear()
+		self._visibleRects.clear()
+		self._targets.clear()
 		self._suspended = False
 		self._curtainHidden = False
 
@@ -415,8 +528,16 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 					continue
 			if newRect is None:
 				del self._items[context]
+				self._visibleRects.pop(context, None)
+				self._targets.pop(context, None)
 				changed = True
 				continue
+			target = focusObj if context == Context.FOCUS else self._targets.get(context)
+			if target is None:
+				target = self._viewportTarget(context, None)
+			self._targets[context] = target
+			newVisible = self._clipRectToViewport(context, newRect, target)
+			visibleChanged = not _rectsEqual(self._visibleRects.get(context), newVisible)
 			styleChanged = False
 			if context == Context.FOCUS and focusObj is not self._lastFocusObject:
 				self._lastFocusObject = focusObj
@@ -428,10 +549,11 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				)
 				styleChanged = newStyle != style
 				style = newStyle
-			if not _rectMoved(rect, newRect) and not styleChanged:
+			if not _rectMoved(rect, newRect) and not styleChanged and not visibleChanged:
 				continue
 			log.debug("Visual Tools: %s rect %s -> %s", kind, rect, newRect)
 			self._items[context] = (newRect, style, kind)
+			self._visibleRects[context] = newVisible
 			changed = True
 		if changed:
 			log.debug("Visual Tools: highlight positions followed content movement")
@@ -552,14 +674,23 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			if context in self._items:
 				log.debug("Visual Tools: %s highlight cleared", kind)
 			self._items.pop(context, None)
+			self._visibleRects.pop(context, None)
+			self._targets.pop(context, None)
 		else:
+			objForStyle = self._objectForContext(context, obj)
 			style = objectTypes.resolveStyle(
-				self._objectForContext(context, obj),
+				objForStyle,
 				self._rules,
 				self._defaultStyle,
 				kind,
 			)
+			target = self._viewportTarget(context, objForStyle)
+			visible = self._clipRectToViewport(context, rect, target)
 			self._items[context] = (rect, style, kind)
+			self._visibleRects[context] = visible
+			self._targets[context] = target
+			if visible is None:
+				log.debug("Visual Tools: %s highlight outside visible viewport", kind)
 		self._render()
 
 	def _render(self):
@@ -570,25 +701,36 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		drawn = []
 		focusRect = self._editableFocusRect()
 
+		def visibleFor(context, item):
+			if not item:
+				return None
+			if context in self._visibleRects:
+				return self._visibleRects[context]
+			return item[0]
+
 		def add(context, item):
 			if not item:
 				return
-			rect, style, kind = item
+			_rect, style, kind = item
+			visible = visibleFor(context, item)
+			if visible is None:
+				return
 			if (
 				focusRect is not None
 				and self._isSuppressibleCaretContext(context, kind)
-				and _rectInside(rect, focusRect)
+				and _rectInside(visible, focusRect)
 			):
 				return
-			if rect in seen:
+			if visible in seen:
 				return
-			seen.add(rect)
-			items.append((rect, style))
-			drawn.append((context, kind, rect))
+			seen.add(visible)
+			items.append((visible, style))
+			drawn.append((context, kind, visible))
 
 		focus = self._items.get(Context.FOCUS)
 		navigator = self._items.get(Context.NAVIGATOR)
-		if focus and navigator and focus[0] == navigator[0]:
+		focusVisible = visibleFor(Context.FOCUS, focus)
+		if focus and navigator and focus[0] == navigator[0] and focusVisible is not None:
 			add(Context.FOCUS, focus)
 		else:
 			add(Context.NAVIGATOR, navigator)

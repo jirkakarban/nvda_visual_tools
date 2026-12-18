@@ -28,7 +28,7 @@ RDW_UPDATENOW = 0x0100
 
 class HighlightWindow(CustomWindow):
 	className = "NVDAVisualToolsHighlightWindow"
-	windowName = "NVDA Visual Tools Highlight"
+	windowName = "Visual Tools Highlight"
 	windowStyle = winUser.WS_POPUP | winUser.WS_DISABLED
 	extendedWindowStyle = (
 		winUser.WS_EX_TOPMOST
@@ -167,6 +167,8 @@ class HighlightWindow(CustomWindow):
 		try:
 			if self._bounds is not None:
 				rect = rect.intersection(self._bounds)
+				if rect.left >= rect.right or rect.top >= rect.bottom:
+					return None
 			rect = rect.toLogical(self.handle).toClient(self.handle)
 			margin = int(round(style.margin * scale))
 			rect = rect.expandOrShrink(margin)

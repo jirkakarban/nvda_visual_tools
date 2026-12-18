@@ -490,6 +490,10 @@ consistent visual weight) or document them as physical pixels. Test at 100%, 150
   events and lagged by 1–2 s in testing. Measured cost: 0.25% total CPU vs a 0.09–0.18% baseline
   over 30 s (4 CPUs). Math rects have no object; the browse-mode caret is used as an anchor
   and the math rect is shifted by the caret delta.
+- **Viewport clipping:** each rectangle is intersected with the target window's client area and valid
+  ancestor object bounds. A rectangle completely outside the visible viewport remains an active context
+  but is not drawn, so it reappears when scrolled back without requiring a new event; partially visible
+  rectangles are clipped to the viewport.
 - Dirty-rect repaint: invalidate the previous and current rect for each context; expand by
   `width + margin + 2` to erase anti-aliasing residue.
 - Draw order: navigator first, focus last (focus wins visually). If focus and navigator have the
