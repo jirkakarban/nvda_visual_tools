@@ -185,6 +185,7 @@ class _FakeProviderControl:
 
 class FakeVisionHandler:
 	def __init__(self):
+		self.conf = None
 		self.reset()
 
 	def reset(self, activeIds=(), instances=()):
@@ -207,6 +208,9 @@ class FakeVisionHandler:
 		if providerId in self.activeIds:
 			self.activeIds.remove(providerId)
 		self.instances.pop(providerId, None)
+		if self.conf is not None and providerId in self.conf.get("vision", {}):
+			# Mirror NVDA's VisionHandler.terminateProvider side effect.
+			self.conf["vision"][providerId]["enabled"] = False
 
 	def initializeProvider(self, info):
 		providerId = info.providerId
@@ -217,6 +221,8 @@ class FakeVisionHandler:
 			providerId=providerId,
 			refreshSettings=lambda: None,
 		)
+		if self.conf is not None:
+			self.conf.setdefault("vision", {}).setdefault(providerId, {})["enabled"] = True
 
 	def getProviderInstance(self, info):
 		return self.instances.get(info.providerId)
@@ -438,6 +444,7 @@ class CoordinatorTestCase(unittest.TestCase):
 
 	def _install_config(self, data):
 		configModule.conf = FakeConf(data, configModule)
+		visionModule.handler.conf = configModule.conf
 		return configModule.conf
 
 
@@ -734,16 +741,42 @@ class StartupAndSuppressionTests(CoordinatorTestCase):
 		conf = self._install_config(
 			_base_config(addonMagnifier=True, addonHighlighter=True, builtinMagnifier=True, builtinHighlighter=True),
 		)
+		visionModule.handler.reset(
+			activeIds=["NVDAHighlighter", "nvdaVisualToolsHighlighter"],
+			instances=["NVDAHighlighter", "nvdaVisualToolsHighlighter"],
+		)
 		coordinator = coordinatorModule.Coordinator()
 		coordinator.onPluginInit()
 		coordinator.onPluginTerminate()
 		self.assertIs(conf["magnifier"]["enabled"], True)
 		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], True)
+		# Terminating through VisionHandler disables a provider in config as a side effect;
+		# shutdown must not erase the user's add-on highlighter setting.
+		self.assertIs(conf["vision"]["nvdaVisualToolsHighlighter"]["enabled"], True)
 		self.assertFalse(coordinator._suppressMagnifier)
 		self.assertFalse(coordinator._suppressHighlighter)
 		self.assertEqual(coordinator.magnifier.shutdownCalls, 1)
 		# save guard unregistered
 		self.assertNotIn(coordinator._onPreSave, configModule.pre_configSave.handlers)
+
+	def test_restore_builtin_magnifier_skips_start_while_screen_curtain_active(self):
+		conf = self._install_config(
+			_base_config(addonMagnifier=True, builtinMagnifier=True),
+		)
+		nvdaCompatModule.screenCurtainEnabled = lambda: True
+		try:
+			coordinator = coordinatorModule.Coordinator()
+			coordinator.onPluginInit()
+			coordinator.postStartup()
+			self.assertTrue(coordinator.magnifier.isActive)
+			globalCommands.toggleCalls.clear()
+			coordinator.setMagnifierEnabled(False)
+		finally:
+			nvdaCompatModule.screenCurtainEnabled = lambda: False
+		self.assertIs(conf["magnifier"]["enabled"], True)
+		self.assertFalse(coordinator._suppressMagnifier)
+		# The built-in cannot start while the curtain owns the shared API.
+		self.assertEqual(globalCommands.toggleCalls, [])
 
 
 class ProfileSwitchTests(CoordinatorTestCase):
@@ -907,6 +940,7 @@ class HighlighterRuntimeTests(CoordinatorTestCase):
 		self.assertLess(addonTerminate, builtinInitialize)
 		self.assertNotIn("nvdaVisualToolsHighlighter", visionModule.handler.activeIds)
 		self.assertIn("NVDAHighlighter", visionModule.handler.activeIds)
+		self.assertIs(conf["vision"]["nvdaVisualToolsHighlighter"]["enabled"], False)
 
 	def test_runtime_start_failure_restores_builtin(self):
 		conf = self._install_config(

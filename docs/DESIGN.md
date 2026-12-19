@@ -328,7 +328,9 @@ path then stops the magnifier with the existing message.
   immediately (fixes #21148/#21111 behavior).
 - Secure desktop: pause timer on entry, restart on exit.
 - Screen curtain: when screen curtain is enabled, stop the magnifier (the curtain owns the color
-  effect); restore only if the magnifier was active before the curtain.
+  effect); restore only if the magnifier was active before the curtain. Restoring built-in
+  magnifier config while the curtain is active does not attempt to start the built-in or emit a
+  failed-restore warning, because the curtain owns the shared magnification API.
 - Display changes: re-read display orientation and reapply the transform; handle display removal
   without crashing.
 - Multi-monitor: primary display only in v1; document the limitation and test negative coordinates.
@@ -617,6 +619,11 @@ paths, commands, or format arguments.
 - Enabling/disabling goes through the coordinator, which snapshots and restores built-in state. A
   quick disable/re-enable or profile switch increments a restore generation so stale deferred
   built-in-start callbacks become no-ops, and a runtime enable schedules the post-start failure check.
+  Because `VisionHandler.terminateProvider()` unconditionally clears the provider's `enabled` config
+  value, coordinator-initiated termination preserves the add-on provider's own configured value for
+  shutdown, profile switches, and failure recovery; explicit panel disable intentionally leaves it
+  off. Missing optional config keys use their defaults silently; malformed config sections/values
+  log a warning.
 - **Failure detection (v0.5):** `VisionHandler.initializeProvider` catches `__init__` exceptions,
   disables our provider in config, and re-raises; at startup `handleConfigProfileSwitch` swallows the
   error, so the coordinator cannot rely on catching it. After any start (panel or startup), schedule

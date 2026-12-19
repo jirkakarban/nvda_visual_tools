@@ -360,7 +360,12 @@ class Coordinator:
 			if active:
 				self._stopActiveBuiltInMagnifier()
 		elif start and not active:
-			if self.magnifier.detectsWindowsMagnifier():
+			if nvdaCompat.screenCurtainEnabled():
+				# Screen Curtain also uses the full-screen magnification API, so the built-in
+				# magnifier cannot start right now. Restore its config value without a warning
+				# or a doomed start command; the add-on still announces the start error.
+				log.debug("Visual Tools: built-in magnifier not started while screen curtain is active")
+			elif self.magnifier.detectsWindowsMagnifier():
 				log.warning("Visual Tools: Windows Magnifier is running; not starting the built-in magnifier")
 				self._announceRestoreFailure("magnifier")
 			else:
@@ -435,7 +440,17 @@ class Coordinator:
 				return None
 			info = vision.handler.getProviderInfo("nvdaVisualToolsHighlighter")
 			instance = vision.handler.getProviderInstance(info)
-			vision.handler.terminateProvider(info, saveSettings=False)
+			# VisionHandler.terminateProvider unconditionally disables the provider in config.
+			# Coordinator-initiated teardown (shutdown, profile switch, failure recovery) must
+			# not overwrite the user's add-on highlighter setting; explicit disable via the
+			# settings panel updates the config before calling this helper.
+			addonEnabled = shared.toBool(
+				shared.readValue(("vision", "nvdaVisualToolsHighlighter", "enabled"), False),
+			)
+			try:
+				vision.handler.terminateProvider(info, saveSettings=False)
+			finally:
+				shared.writeValue(("vision", "nvdaVisualToolsHighlighter", "enabled"), addonEnabled)
 			return instance
 		except Exception:
 			log.debugWarning("Visual Tools: could not terminate the add-on highlighter", exc_info=True)

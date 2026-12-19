@@ -99,6 +99,10 @@ def readValue(path, default=None):
 	for key in path:
 		try:
 			node = node[key]
+		except KeyError:
+			# Optional keys such as an absent `rules` section are normal; only malformed
+			# values or non-section parents are worth warning about.
+			return default
 		except Exception:
 			if log is not None:
 				section = path[0] if path else "unknown"

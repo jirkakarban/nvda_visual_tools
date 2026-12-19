@@ -77,13 +77,34 @@ class SharedHelperTests(unittest.TestCase):
 		self.assertFalse(shared.isValidColor(None))
 
 	def test_read_value_survives_malformed_sections(self):
-		config.conf["nvdaVisualTools"] = "not-a-section"
+		class FakeLog:
+			def __init__(self):
+				self.warnings = []
+
+			def debugWarning(self, *args, **kwargs):
+				self.warnings.append(args)
+
+			def debug(self, *args, **kwargs):
+				pass
+
+		oldLog = shared.log
+		fakeLog = FakeLog()
+		shared.log = fakeLog
 		try:
+			config.conf["nvdaVisualTools"] = {"magnifier": {}}
+			self.assertEqual(
+				shared.readValue(("nvdaVisualTools", "magnifier", "missingKey"), 123),
+				123,
+			)
+			self.assertEqual(fakeLog.warnings, [])
+			config.conf["nvdaVisualTools"] = "not-a-section"
 			self.assertEqual(
 				shared.readValue(("nvdaVisualTools", "magnifier", "zoomLevel"), 200),
 				200,
 			)
+			self.assertEqual(len(fakeLog.warnings), 1)
 		finally:
+			shared.log = oldLog
 			del config.conf["nvdaVisualTools"]
 
 	def test_config_spec_includes_per_feature_suppression(self):

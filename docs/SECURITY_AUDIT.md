@@ -189,3 +189,11 @@ rule filters (`appName`, `windowClassName`) and feature settings — never scree
   addition to the load-time log and paint-time nudge. Diagnostics include conflict-check status;
   panel save/apply failures are announced. No forbidden constructs or new logging of application
   content were introduced; catalog, help, manifest API version format, and tests were updated.
+- Live integration run (2026-12-19, NVDA 2026.3.2) passed `logaudit`, M1 magnifier scenarios, M3
+  highlighter scenarios (including target movement follow), `uninstall-check`, and an enabled-state
+  restart check. Log review found and fixed three issues: `VisionHandler.terminateProvider()`
+  clears the provider's `enabled` config as a side effect, so coordinator-initiated teardown now
+  restores the add-on highlighter's configured value (verified across shutdown and restart);
+  absent optional keys such as `rules` no longer emit a misleading invalid-config warning; and
+  restore under an active Screen Curtain skips the doomed built-in magnifier start without a
+  warning while still restoring its config value.
