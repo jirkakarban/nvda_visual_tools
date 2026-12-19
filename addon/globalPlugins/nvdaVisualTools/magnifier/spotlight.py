@@ -60,7 +60,7 @@ class OverviewManager:
 			try:
 				self._timer.Stop()
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not stop overview timer", exc_info=True)
 			self._timer = None
 
 	def stop(self):

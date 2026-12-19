@@ -22,7 +22,7 @@ if ($Version -ne $manifestVersion) {
   throw "Requested version $Version does not match manifest version $manifestVersion"
 }
 if (-not $Output) { $Output = Join-Path $repo "nvdaVisualTools-$Version.nvda-addon" }
-$stage = Join-Path $env:TEMP "nvdaVisualTools-build"
+$stage = Join-Path ([System.IO.Path]::GetTempPath()) ("nvdaVisualTools-build-" + [guid]::NewGuid().ToString("N"))
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
 New-Item -ItemType Directory -Force $stage | Out-Null
 
@@ -62,16 +62,20 @@ Remove-Item $repoMo -ErrorAction SilentlyContinue
 if ($LASTEXITCODE -ne 0) { throw "msgfmt failed" }
 Copy-Item $repoMo $mo -Force
 
-if (Test-Path $Output) { Remove-Item $Output -Force }
-$zipItems = @(
-  (Join-Path $stage "manifest.ini"),
-  (Join-Path $stage "globalPlugins"),
-  (Join-Path $stage "visionEnhancementProviders"),
-  (Join-Path $stage "installTasks.py"),
-  (Join-Path $stage "locale"),
-  (Join-Path $stage "doc")
-)
-if (Test-Path (Join-Path $stage "COPYING.txt")) { $zipItems += (Join-Path $stage "COPYING.txt") }
-python -m zipfile -c $Output @zipItems
-if ($LASTEXITCODE -ne 0) { throw "bundle creation failed" }
-"Built $Output ($((Get-Item $Output).Length) bytes)"
+try {
+	if (Test-Path $Output) { Remove-Item $Output -Force }
+	$zipItems = @(
+		(Join-Path $stage "manifest.ini"),
+		(Join-Path $stage "globalPlugins"),
+		(Join-Path $stage "visionEnhancementProviders"),
+		(Join-Path $stage "installTasks.py"),
+		(Join-Path $stage "locale"),
+		(Join-Path $stage "doc")
+	)
+	if (Test-Path (Join-Path $stage "COPYING.txt")) { $zipItems += (Join-Path $stage "COPYING.txt") }
+	python -m zipfile -c $Output @zipItems
+	if ($LASTEXITCODE -ne 0) { throw "bundle creation failed" }
+	"Built $Output ($((Get-Item $Output).Length) bytes)"
+} finally {
+	if (Test-Path $stage) { Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue }
+}

@@ -12,6 +12,9 @@ STYLES = ("solid", "dash", "dot", "dash-dot", "dash-dot-dot")
 CONTEXTS = ("focus", "navigator", "review", "browse", "math")
 MAX_RULES = 200
 MAX_TEXT_FIELD = 256
+#: Reserved layered-window transparency key color (DESIGN.md 6.5). Outlines using this
+#: color are nudged at paint time so they stay visible; the UI warns about it.
+COLOR_KEY_COLOR = "#FF00FF"
 
 
 @dataclass
@@ -122,7 +125,7 @@ def parseRules(rawRules, validRoleNames=frozenset(), maxRules=MAX_RULES):
 		entries = [(key, rawRules[key]) for key in rawRules.keys()]
 	else:
 		return rules, ["rules is not a section"]
-	for name, raw in entries[:maxRules]:
+	for name, raw in entries:
 		try:
 			rule, error = parseRule(raw, validRoleNames)
 		except Exception as parseError:
@@ -134,6 +137,9 @@ def parseRules(rawRules, validRoleNames=frozenset(), maxRules=MAX_RULES):
 		if rule is not None and rule.enabled:
 			rules.append(rule)
 	rules.sort(key=lambda item: item.priority)
+	if len(rules) > maxRules:
+		errors.append("too many outline rules; keeping first %d by priority" % maxRules)
+		del rules[maxRules:]
 	return rules, errors
 
 

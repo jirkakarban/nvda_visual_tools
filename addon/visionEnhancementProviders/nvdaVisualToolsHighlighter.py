@@ -13,14 +13,14 @@ addonHandler.initTranslation()
 import api  # noqa: E402
 import controlTypes  # noqa: E402
 import core  # noqa: E402
-import winGDI  # noqa: E402
-import winUser  # noqa: E402
 from locationHelper import RectLTRB  # noqa: E402
 from logHandler import log  # noqa: E402
 from vision import providerBase  # noqa: E402
 from vision.constants import Context  # noqa: E402
 
 from globalPlugins.nvdaVisualTools import highlightWindow, nvdaCompat, objectTypes, shared  # noqa: E402
+
+winUser = nvdaCompat.winUser
 
 #: How often the highlight rectangles are re-queried to follow content that moves without an NVDA
 #: event (mouse-wheel scrolling, animated windows). A wx.CallLater timer is used rather than
@@ -32,9 +32,6 @@ REFRESH_INTERVAL_MS = 100
 #: window moves that change the visible region while the object itself stays put.
 VIEWPORT_REFRESH_INTERVAL = 0.5
 
-#: Maximum time to wait for the overlay window thread to create its window at provider startup.
-_STARTUP_TIMEOUT_SECONDS = 5.0
-
 #: Rule target names per drawing context. Math reuses BROWSEMODE but keeps its own rule target.
 CONTEXT_KINDS = {
 	Context.FOCUS: "focus",
@@ -42,6 +39,12 @@ CONTEXT_KINDS = {
 	Context.REVIEW: "review",
 	Context.BROWSEMODE: "browse",
 }
+
+#: NVDA's winGDI GDI+ token is process-global and not refcounted. Track which add-on
+#: provider currently owns the token so a fast disable/re-enable handoff cannot let the
+#: shutting-down thread terminate GDI+ underneath the new instance.
+_gdiPlusLock = threading.Lock()
+_gdiPlusTokenOwner = None
 
 
 def _rectInside(inner, outer):
@@ -77,7 +80,7 @@ def _rectsEqual(first, second):
 	)
 
 
-class NVTProviderSettings(providerBase.VisionEnhancementProviderSettings):
+class NVDAVisualToolsHighlighterSettings(providerBase.VisionEnhancementProviderSettings):
 	@classmethod
 	def getId(cls) -> str:
 		return "nvdaVisualToolsHighlighter"
@@ -91,18 +94,18 @@ class NVTProviderSettings(providerBase.VisionEnhancementProviderSettings):
 		return []
 
 
-_SETTINGS = NVTProviderSettings()
+_SETTINGS = NVDAVisualToolsHighlighterSettings()
 
 
 def _basePath():
 	return ("vision", "nvdaVisualToolsHighlighter")
 
 
-class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
+class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 	"""Draws outlines for focus, navigator, browse-mode, and math rectangles."""
 
 	@classmethod
-	def getSettings(cls) -> NVTProviderSettings:
+	def getSettings(cls) -> NVDAVisualToolsHighlighterSettings:
 		return _SETTINGS
 
 	@classmethod
@@ -118,16 +121,13 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 	def refreshSettings(self):
 		self._loadSettings()
 		if self._suppressCaretOutlineInEditableFields:
-			removed = False
 			for context, item in list(self._items.items()):
 				if self._shouldSuppressCaretOutline(context, item[0], item[2]):
 					del self._items[context]
 					self._visibleRects.pop(context, None)
 					self._clipRects.pop(context, None)
+					self._windowHidden.pop(context, None)
 					self._targets.pop(context, None)
-					removed = True
-			if removed:
-				self._render()
 		else:
 			self._updateContext(Context.BROWSEMODE)
 			self._updateContext(Context.REVIEW)
@@ -146,11 +146,16 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		log.info("Visual Tools: starting highlighter provider")
 		self._window = None
 		self._thread = None
-		self._ready = threading.Event()
+		self._threadDone = True
+		self._failed = False
+		self._terminated = False
+		self._windowShown = False
+		self._lastPollErrorLog = 0.0
 		self._extensionPoints = None
 		self._items = {}
 		self._visibleRects = {}
 		self._clipRects = {}
+		self._windowHidden = {}
 		self._targets = {}
 		self._lastClipRefresh = 0.0
 		self._defaultStyle = objectTypes.Style()
@@ -164,42 +169,64 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._suspended = False
 		self._curtainHidden = False
 		self._loadSettings()
-		self._ownsGdiPlus = getattr(winGDI, "gdipToken", None) is None
-		try:
-			winGDI.gdiPlusInitialize()
-		except Exception:
+		if winUser is None or not nvdaCompat.gdiPlusAvailable():
 			self._ownsGdiPlus = False
-			raise
+			raise RuntimeError("Visual Tools highlighter dependencies are unavailable")
+		self._acquireGdiPlus()
 		self._thread = threading.Thread(
 			name="nvdaVisualToolsHighlighter",
 			target=self._run,
 			daemon=True,
 		)
-		self._thread.start()
+		self._threadDone = False
 		try:
-			ready = self._ready.wait(_STARTUP_TIMEOUT_SECONDS) and self._window is not None
+			self._thread.start()
 		except Exception:
-			ready = False
-		if not ready:
-			thread = self._thread
-			if thread is not None and thread.is_alive():
-				try:
-					ctypes.windll.user32.PostThreadMessageW(thread.ident, winUser.WM_QUIT, 0, 0)
-					thread.join(timeout=1.0)
-				except Exception:
-					pass
-			if thread is None or not thread.is_alive():
-				self._window = None
-				self._releaseGdiPlus()
-			raise RuntimeError("Visual Tools highlighter window failed to initialize")
+			self._thread = None
+			self._threadDone = True
+			self._releaseGdiPlus()
+			raise
+
+	@property
+	def startupFailed(self):
+		return bool(getattr(self, "_failed", False))
+
+	@property
+	def isShutdownComplete(self):
+		return bool(getattr(self, "_threadDone", True))
 
 	def _loadSettings(self):
 		base = _basePath()
+		schemaVersion = shared.toInt(
+			shared.readValue(base + ("schemaVersion",), 1),
+			1,
+			1,
+			1,
+		)
+		if schemaVersion != 1:
+			log.warning("Visual Tools: unsupported highlighter settings schema version; using version 1 defaults")
 		color = shared.readValue(base + ("defaultColor",), "#FF0000")
 		width = shared.toInt(shared.readValue(base + ("defaultWidth",), 3), 3, 1, 20)
 		style = shared.readValue(base + ("defaultStyle",), "solid")
 		margin = shared.toInt(shared.readValue(base + ("defaultMargin",), 5), 5, 0, 20)
-		self._defaultStyle = objectTypes.Style(color=color, width=width, style=style, margin=margin).clamped()
+		clampedStyle = objectTypes.Style(
+			color=color,
+			width=width,
+			style=style,
+			margin=margin,
+		).clamped()
+		if clampedStyle != objectTypes.Style(
+			color=color,
+			width=width,
+			style=style,
+			margin=margin,
+		):
+			log.warning("Visual Tools: invalid default outline value replaced with a safe default")
+		self._defaultStyle = clampedStyle
+		if clampedStyle.color.upper() == objectTypes.COLOR_KEY_COLOR:
+			log.warning(
+				"Visual Tools: default outline color matches the transparency key; it will be drawn shifted",
+			)
 		self._suppressCaretOutlineInEditableFields = shared.toBool(
 			shared.readValue(base + ("suppressCaretOutlineInEditableFields",), True),
 			True,
@@ -207,8 +234,21 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		rawRules = shared.readValue(base + ("rules",), {})
 		validRoles = set(controlTypes.Role.__members__)
 		self._rules, errors = objectTypes.parseRules(rawRules, validRoles)
-		for error in errors:
+		for error in errors[:20]:
 			log.warning("Visual Tools: ignoring invalid outline rule: %s", error)
+		if len(errors) > 20:
+			log.warning(
+				"Visual Tools: %d additional outline rule warnings suppressed",
+				len(errors) - 20,
+			)
+		keyCollisions = sum(
+			1 for rule in self._rules if rule.style.color.upper() == objectTypes.COLOR_KEY_COLOR
+		)
+		if keyCollisions:
+			log.warning(
+				"Visual Tools: %d outline rule(s) use the transparency key color; they will be drawn shifted",
+				keyCollisions,
+			)
 
 	def _isEditableObject(self, obj):
 		try:
@@ -359,88 +399,131 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		return clip, True
 
 	def _viewportClip(self, target):
-		"""Return (clipRect, applies).
+		"""Return (clipRect, applies, windowHidden).
 
 		clipRect is the intersection of the target window's visible client area and valid
 		ancestor object bounds. applies is False when no window or ancestor geometry is
-		available, in which case the rectangle must not be clipped.
+		available, in which case the rectangle must not be clipped. windowHidden is True when
+		the target window itself is hidden or has no visible client area.
 		"""
 		try:
 			clientRect, clientApplies = self._windowClientRect(target)
 			parentClip, parentApplies = self._ancestorClipRect(target)
 			if not clientApplies and not parentApplies:
-				return None, False
+				return None, False, False
 			if clientApplies and clientRect is None:
-				return None, True
+				return None, True, True
 			if parentApplies and parentClip is None:
-				return None, True
+				return None, True, False
 			if clientApplies and parentApplies:
-				return _intersectRects(clientRect, parentClip), True
-			return (clientRect if clientApplies else parentClip), True
+				return _intersectRects(clientRect, parentClip), True, False
+			return (clientRect if clientApplies else parentClip), True, False
 		except Exception:
-			return None, False
+			return None, False, False
 
 	def _clipRectToViewport(self, context, rect, obj=None, target=None):
-		"""Return (visibleRect, clipRect, target).
+		"""Return (visibleRect, clipRect, target, windowHidden).
 
 		visibleRect is rect clipped to the viewport (None when fully hidden). clipRect is the
 		viewport bounds to which the rendered outline (including its margin) is also clipped;
-		it is None when no clipping information applies.
+		it is None when no clipping information applies. windowHidden reports that clipping is
+		empty because the target window is hidden or has no visible client area.
 		"""
 		if target is None:
 			target = self._viewportTarget(context, obj)
-		clip, applies = self._viewportClip(target)
+		clip, applies, windowHidden = self._viewportClip(target)
 		if not applies:
-			return rect, None, target
+			return rect, None, target, False
 		if clip is None:
-			return None, None, target
-		return _intersectRects(rect, clip), clip, target
+			return None, None, target, windowHidden
+		return _intersectRects(rect, clip), clip, target, False
 
 	def _run(self):
+		window = None
 		try:
-			self._window = highlightWindow.HighlightWindow()
-			self._ready.set()
+			if self._terminated:
+				return
+			window = highlightWindow.HighlightWindow()
+			self._window = window
+			if self._terminated:
+				return
 			message = MSG()
 			while winUser.getMessage(ctypes.byref(message), None, 0, 0) > 0:
 				winUser.translateMessage(ctypes.byref(message))
 				winUser.dispatchMessage(ctypes.byref(message))
-			self._window.destroy()
 		except Exception:
+			self._failed = True
 			log.exception("Visual Tools: highlighter thread failed")
-			self._ready.set()
+		finally:
+			if window is not None:
+				try:
+					window.destroy()
+				except Exception:
+					log.debugWarning("Visual Tools: could not destroy highlight window", exc_info=True)
+			self._window = None
+			# Release GDI+ before publishing shutdown completion so the coordinator can
+			# never start the built-in highlighter while this instance still owns the token.
+			self._releaseGdiPlus()
+			self._threadDone = True
+
+	def _acquireGdiPlus(self):
+		global _gdiPlusTokenOwner
+		with _gdiPlusLock:
+			self._ownsGdiPlus = False
+			if nvdaCompat.gdiPlusTokenActive():
+				if _gdiPlusTokenOwner is not None:
+					# Take ownership from a previous add-on instance whose thread is still
+					# shutting down; its deferred release will detect the handoff and skip
+					# terminating the shared token.
+					_gdiPlusTokenOwner = self
+					self._ownsGdiPlus = True
+				return
+			try:
+				nvdaCompat.gdiPlusInitialize()
+			except Exception:
+				raise
+			self._ownsGdiPlus = True
+			_gdiPlusTokenOwner = self
 
 	def _releaseGdiPlus(self):
-		if not getattr(self, "_ownsGdiPlus", False):
-			return
-		self._ownsGdiPlus = False
-		try:
-			winGDI.gdiPlusTerminate()
-		except Exception:
-			log.debugWarning("Visual Tools: gdiPlusTerminate failed", exc_info=True)
+		global _gdiPlusTokenOwner
+		with _gdiPlusLock:
+			if not getattr(self, "_ownsGdiPlus", False):
+				return
+			self._ownsGdiPlus = False
+			if _gdiPlusTokenOwner is not self:
+				return
+			_gdiPlusTokenOwner = None
+			try:
+				nvdaCompat.gdiPlusTerminate()
+			except Exception:
+				log.debugWarning("Visual Tools: gdiPlusTerminate failed", exc_info=True)
 
 	def terminate(self):
 		log.info("Visual Tools: terminating highlighter provider")
+		self._terminated = True
+		self._suspended = False
+		self._curtainHidden = False
+		self._hideWindow()
 		if self._pollTimer is not None:
 			try:
 				self._pollTimer.Stop()
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not stop highlighter poll timer", exc_info=True)
 			self._pollTimer = None
 		thread = self._thread
 		if thread is not None and thread.is_alive():
+			# Cooperative, non-blocking teardown: the window thread exits its message loop,
+			# destroys the window and releases any GDI+ token it owns before setting
+			# _threadDone. Coordinator defers starting the built-in highlighter until
+			# isShutdownComplete is true, avoiding both main-thread waits and GDI+ overlap.
 			try:
 				ctypes.windll.user32.PostThreadMessageW(thread.ident, winUser.WM_QUIT, 0, 0)
-				thread.join(timeout=2.0)
 			except Exception:
-				log.debugWarning("Visual Tools: highlighter thread shutdown failed", exc_info=True)
-		self._thread = None
-		if thread is not None and thread.is_alive():
-			# Do not null the window reference or shut down GDI+ while the window thread
-			# may still be painting. Leaking is safer than crashing NVDA.
-			log.error("Visual Tools: highlighter thread did not exit; leaving window and GDI+ alive")
+				log.error("Visual Tools: could not request highlighter thread shutdown", exc_info=True)
 		else:
-			self._window = None
 			self._releaseGdiPlus()
+		self._thread = None
 		self._mathAnchor = None
 		self._lastFocusObject = None
 		self._resolvedFocusHwnd = None
@@ -448,9 +531,8 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._items.clear()
 		self._visibleRects.clear()
 		self._clipRects.clear()
+		self._windowHidden.clear()
 		self._targets.clear()
-		self._suspended = False
-		self._curtainHidden = False
 
 	def registerEventExtensionPoints(self, extensionPoints):
 		if extensionPoints is self._extensionPoints:
@@ -467,7 +549,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		self._schedulePoll()
 
 	def _schedulePoll(self):
-		if self._pollTimer is not None or self._window is None:
+		if self._pollTimer is not None or self._terminated:
 			return
 		try:
 			self._pollTimer = core.callLater(REFRESH_INTERVAL_MS, self._poll)
@@ -475,25 +557,39 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			self._pollTimer = None
 			log.debugWarning("Visual Tools: could not schedule position polling", exc_info=True)
 
-	def suspend(self):
-		"""Hide the overlay while a privacy surface (secure desktop/curtain) is active."""
-		self._suspended = True
-		if self._window is not None:
+	def _hideWindow(self):
+		if self._window is not None and self._windowShown:
 			try:
 				self._window.hide()
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not hide highlight overlay", exc_info=True)
+		self._windowShown = False
+
+	def _showWindow(self):
+		if self._window is not None and not self._windowShown:
+			try:
+				self._window.show()
+				self._windowShown = True
+			except Exception:
+				log.debugWarning("Visual Tools: could not show highlight overlay", exc_info=True)
+
+	def suspend(self):
+		"""Hide the overlay while a privacy surface (secure desktop/curtain) is active."""
+		self._suspended = True
+		self._hideWindow()
 
 	def resume(self):
+		if self._terminated:
+			return
 		self._suspended = False
 		if self._window is not None:
 			try:
 				if nvdaCompat.screenCurtainEnabled():
 					self._curtainHidden = True
-					self._window.hide()
+					self._hideWindow()
 				else:
 					self._curtainHidden = False
-					self._window.show()
+					self._showWindow()
 					self._render()
 			except Exception:
 				log.debugWarning("Visual Tools: could not resume the highlighter", exc_info=True)
@@ -506,17 +602,20 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 		vs a 0.09–0.18% baseline).
 		"""
 		self._pollTimer = None
+		if self._terminated:
+			return
 		if self._window is None:
+			if not self._threadDone:
+				self._schedulePoll()
 			return
 		try:
 			curtain = nvdaCompat.screenCurtainEnabled()
-			if curtain:
-				if not self._curtainHidden:
-					self._curtainHidden = True
-					self._window.hide()
-			elif self._curtainHidden:
+			if self._suspended or curtain:
+				self._curtainHidden = curtain
+				self._hideWindow()
+			elif self._curtainHidden or not self._windowShown:
 				self._curtainHidden = False
-				self._window.show()
+				self._showWindow()
 				self._render()
 			if not self._suspended and not curtain and self._items:
 				now = time.monotonic()
@@ -525,8 +624,24 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 					self._lastClipRefresh = now
 				self._refreshPositions(clipDue=clipDue)
 		except Exception:
-			log.debugWarning("Visual Tools: highlight position refresh failed", exc_info=True)
+			now = time.monotonic()
+			if now - self._lastPollErrorLog >= 30.0:
+				self._lastPollErrorLog = now
+				log.debugWarning("Visual Tools: highlight position refresh failed", exc_info=True)
 		self._schedulePoll()
+
+	def _hasVisibleClientArea(self, target):
+		"""Cheap check used to notice a previously hidden target window becoming visible."""
+		hwnd = getattr(target, "windowHandle", None) if target is not None else None
+		if not hwnd:
+			return True
+		try:
+			if not winUser.isWindowVisible(hwnd):
+				return False
+			client = winUser.getClientRect(hwnd)
+			return client.left < client.right and client.top < client.bottom
+		except Exception:
+			return True
 
 	def _refreshPositions(self, clipDue=False):
 		changed = False
@@ -563,6 +678,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				del self._items[context]
 				self._visibleRects.pop(context, None)
 				self._clipRects.pop(context, None)
+				self._windowHidden.pop(context, None)
 				self._targets.pop(context, None)
 				changed = True
 				continue
@@ -586,8 +702,9 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				style = newStyle
 
 			# Ancestor/window geometry walks can cross process boundaries, so only re-evaluate
-			# the clip when the rectangle or target moved, or on the slower periodic pass that
-			# catches container/window resizes while the object itself stays put.
+			# the clip when the rectangle or target moved, the target window was previously
+			# hidden and is now visible, or on the slower periodic pass that catches
+			# container/window resizes while the object itself stays put.
 			needClip = (
 				clipDue
 				or moved
@@ -595,8 +712,10 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				or context not in self._visibleRects
 				or context not in self._clipRects
 			)
+			if not needClip and self._windowHidden.get(context, False):
+				needClip = self._hasVisibleClientArea(target)
 			if needClip:
-				newVisible, newClip, _ = self._clipRectToViewport(
+				newVisible, newClip, _, windowHidden = self._clipRectToViewport(
 					context,
 					newRect,
 					target=target,
@@ -605,6 +724,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				clipChanged = not _rectsEqual(self._clipRects.get(context), newClip)
 				self._visibleRects[context] = newVisible
 				self._clipRects[context] = newClip
+				self._windowHidden[context] = windowHidden
 				self._targets[context] = target
 			else:
 				visibleChanged = False
@@ -718,7 +838,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			if context == Context.BROWSEMODE:
 				return api.getCaretObject()
 		except Exception:
-			pass
+			log.debug("Visual Tools: could not resolve object for context %s", context)
 		try:
 			return api.getFocusObject()
 		except Exception:
@@ -735,6 +855,7 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 			self._items.pop(context, None)
 			self._visibleRects.pop(context, None)
 			self._clipRects.pop(context, None)
+			self._windowHidden.pop(context, None)
 			self._targets.pop(context, None)
 		else:
 			objForStyle = self._objectForContext(context, obj)
@@ -745,17 +866,26 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 				kind,
 			)
 			target = self._viewportTarget(context, objForStyle)
-			visible, clip, target = self._clipRectToViewport(context, rect, target=target)
+			visible, clip, target, windowHidden = self._clipRectToViewport(
+				context,
+				rect,
+				target=target,
+			)
 			self._items[context] = (rect, style, kind)
 			self._visibleRects[context] = visible
 			self._clipRects[context] = clip
+			self._windowHidden[context] = windowHidden
 			self._targets[context] = target
 			if visible is None:
 				log.debug("Visual Tools: %s highlight outside visible viewport", kind)
 		self._render()
 
 	def _render(self):
-		if self._window is None:
+		if self._window is None or self._terminated:
+			return
+		if self._suspended or self._curtainHidden:
+			# Never update the overlay while a privacy surface is active; resume() renders
+			# the current state when it is safe again.
 			return
 		items = []
 		seen = set()
@@ -808,6 +938,10 @@ class VisionEnhancementProvider(providerBase.VisionEnhancementProvider):
 					for _context, kind, rect in drawn
 				],
 			)
+
+
+#: Class name required by NVDA's vision enhancement provider discovery.
+VisionEnhancementProvider = NVDAVisualToolsHighlighter
 
 
 def _rectMoved(first, second):

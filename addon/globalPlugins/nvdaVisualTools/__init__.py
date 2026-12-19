@@ -18,6 +18,7 @@ from .coordinator import Coordinator  # noqa: E402
 
 #: Maps an add-on action to the built-in global-command script used when the add-on magnifier is off.
 DELEGATED_SCRIPTS = {
+	"toggle": "toggleMagnifier",
 	"zoomIn": "zoomIn",
 	"zoomOut": "zoomOut",
 	"filter": "cycleFilters",
@@ -46,6 +47,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		shared.setCoordinator(self.coordinator)
 		self._panelRegistered = False
 		self._initFailed = False
+		self._terminated = False
 		try:
 			self.coordinator.onPluginInit()
 		except Exception:
@@ -63,6 +65,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			log.debugWarning("Visual Tools: could not register the settings category", exc_info=True)
 
 	def _postStartup(self):
+		if self._terminated:
+			return
 		if self._initFailed:
 			log.warning("Visual Tools: skipping post-startup because coordinator init failed")
 			return
@@ -72,6 +76,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			log.error("Visual Tools: post-startup failed", exc_info=True)
 
 	def terminate(self):
+		self._terminated = True
 		try:
 			if self._panelRegistered:
 				try:
@@ -79,7 +84,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 						settingsPanels.VisualToolsSettingsPanel,
 					)
 				except ValueError:
-					pass
+					log.debugWarning("Visual Tools: settings category was already unregistered")
 				self._panelRegistered = False
 			self.coordinator.onPluginTerminate()
 		finally:
@@ -88,11 +93,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	# --- routing ---------------------------------------------------------------------------
 
 	def _route(self, action, gesture):
-		if action == "toggle":
-			self.coordinator.toggleMagnifier()
-			return
 		if self.coordinator.magnifier.isActive:
-			self._handleActive(action)
+			if action == "toggle":
+				try:
+					self.coordinator.setMagnifierEnabled(False)
+				except Exception:
+					log.error("Visual Tools: magnifier toggle failed", exc_info=True)
+					ui.message(_("This magnifier command is not available."))
+			else:
+				self._handleActive(action)
 		else:
 			self._delegate(action, gesture)
 
@@ -139,8 +148,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		elif action == "followNavigator":
 			magnifier.toggleFollow("followNavigator", _("navigator object"))
 		elif action == "viewCycle":
-			# Translators: Announced when a built-in magnifier view is not implemented in v1.
-			ui.message(_("Only the full-screen magnifier view is available in Visual Tools."))
+			# Translators: Announced when the user requests another magnifier view while the add-on magnifier is active.
+			ui.message(
+				_(
+					"Visual Tools supports the full-screen view only; "
+					"disable the Visual Tools magnifier to use other built-in views.",
+				),
+			)
 		else:
 			# Translators: Announced for an unavailable magnifier command.
 			ui.message(_("This magnifier command is not available."))
@@ -158,6 +172,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		try:
 			function(gesture)
 		except Exception:
+			log.error("Visual Tools: delegated built-in magnifier command failed", exc_info=True)
 			ui.message(_("This magnifier command is not available."))
 
 	# --- scripts ---------------------------------------------------------------------------

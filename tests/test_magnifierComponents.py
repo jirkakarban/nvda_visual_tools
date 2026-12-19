@@ -281,7 +281,7 @@ class _FakeEffect:
 
 def _load_fullscreen_module():
 	oldModules = {
-		name: sys.modules.get(name) for name in ("addonHandler", "logHandler")
+		name: sys.modules.get(name) for name in ("addonHandler", "logHandler", "wx")
 	}
 	addonHandler = types.ModuleType("addonHandler")
 	addonHandler.initTranslation = lambda: None
@@ -294,6 +294,8 @@ def _load_fullscreen_module():
 		error=lambda *a, **k: None,
 		exception=lambda *a, **k: None,
 	)
+	wx = types.ModuleType("wx")
+	sys.modules["wx"] = wx
 	state = {
 		"transformCalls": [],
 		"inputCalls": [],
@@ -340,6 +342,7 @@ def _load_fullscreen_module():
 	nvdaCompat.magSetFullscreenTransform = magSetFullscreenTransform
 	nvdaCompat.magSetInputTransform = magSetInputTransform
 	nvdaCompat.magnifierTransform = lambda: None
+	nvdaCompat.secureDesktop = object()
 
 	pkg = types.ModuleType("vt_fs")
 	pkg.__path__ = []
@@ -445,6 +448,20 @@ class MagApiTests(unittest.TestCase):
 		api.setTransform(250, 120, 60, 768, 432)
 		self.assertEqual(api._lastTransform, (2.5, 120, 60, 768, 432))
 		self.assertEqual(MAG_STATE["transformCalls"][-1], (2.5, 120, 60))
+
+	def test_initialize_disables_input_transform_without_secure_desktop_hook(self):
+		previous = nvdaCompatStub.secureDesktop
+		nvdaCompatStub.secureDesktop = None
+		try:
+			api = fullscreen.MagApi()
+			api._readDisplaySize = lambda: (1920, 1080)
+			api.initialize()
+			self.assertFalse(api._inputTransformSupported)
+			api.setTransform(200, 100, 50, 960, 540)
+			self.assertEqual(MAG_STATE["transformCalls"], [(1.0, 0, 0), (2.0, 100, 50)])
+			self.assertEqual(MAG_STATE["inputCalls"], [])
+		finally:
+			nvdaCompatStub.secureDesktop = previous
 
 	def test_input_transform_access_denied_disables_it_for_session(self):
 		api = _ready_api()

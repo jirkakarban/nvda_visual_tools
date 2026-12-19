@@ -11,47 +11,81 @@ PO = ROOT / "addon/locale/cs/LC_MESSAGES/nvda.po"
 POT = ROOT / "addon/locale/nvda.pot"
 
 
+def _evalPoParts(parts):
+	return "".join(ast.literal_eval(part) for part in parts)
+
+
 def _parse_po(path):
-	"""Return {msgid: msgstr} for a PO/POT file, handling wrapped multi-line strings."""
+	"""Return {(msgctxt, msgid): entry-data} for a PO/POT file, with plural forms."""
 	entries = {}
 	text = path.read_text(encoding="utf-8")
 	for block in re.split(r"\n\s*\n", text):
-		lines = [line.strip() for line in block.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+		ctx = None
 		msgid = None
+		plural = None
 		msgstr = None
-		capture = None
+		msgstrPlural = {}
+		key = None
 		parts = []
-		for line in lines:
-			if line.startswith("msgid "):
-				capture = "msgid"
-				parts = [line[len("msgid ") :]]
-				msgid = None
-			elif line.startswith("msgctxt "):
-				capture = "msgctxt"
+
+		def flush():
+			nonlocal ctx, msgid, plural, msgstr, key, parts
+			if key is None:
+				return
+			value = _evalPoParts(parts)
+			if key == "ctx":
+				ctx = value
+			elif key == "msgid":
+				msgid = value
+			elif key == "plural":
+				plural = value
+			elif key == "msgstr":
+				msgstr = value
+			elif isinstance(key, tuple):
+				msgstrPlural[key[1]] = value
+			key = None
+			parts = []
+
+		for raw in block.splitlines():
+			line = raw.strip()
+			if not line or line.startswith("#"):
+				continue
+			if line.startswith("msgctxt "):
+				flush()
+				key = "ctx"
+				parts = [line[len("msgctxt ") :]]
 			elif line.startswith("msgid_plural "):
-				capture = "msgid_plural"
-			elif line.startswith("msgstr"):
-				if capture == "msgid":
-					msgid = "".join(ast.literal_eval(part) for part in parts)
-				capture = "msgstr"
+				flush()
+				key = "plural"
+				parts = [line[len("msgid_plural ") :]]
+			elif line.startswith("msgid "):
+				flush()
+				key = "msgid"
+				parts = [line[len("msgid ") :]]
+			elif line.startswith("msgstr[") and "]" in line:
+				flush()
+				index = int(line[len("msgstr[") : line.index("]")])
+				key = ("msgstr_plural", index)
 				parts = [line.split(" ", 1)[1]]
-				msgstr = None
+			elif line.startswith("msgstr "):
+				flush()
+				key = "msgstr"
+				parts = [line[len("msgstr ") :]]
 			elif line.startswith('"'):
 				parts.append(line)
-			else:
-				continue
-			# Flush when a continuation run ends at the next keyword handled above.
-		if capture == "msgid":
-			msgid = "".join(ast.literal_eval(part) for part in parts)
-		elif capture == "msgstr":
-			msgstr = "".join(ast.literal_eval(part) for part in parts)
+		flush()
 		if msgid:
-			entries.setdefault(msgid, msgstr)
+			entries[(ctx, msgid)] = {
+				"msgstr": msgstr,
+				"msgid_plural": plural,
+				"msgstr_plural": msgstrPlural,
+			}
 	return entries
 
 
 def _source_translatable_strings():
-	strings = set()
+	keys = set()
+	pluralIds = set()
 	for path in (ROOT / "addon").rglob("*.py"):
 		if "__pycache__" in path.parts:
 			continue
@@ -62,10 +96,14 @@ def _source_translatable_strings():
 			func = node.func
 			name = func.id if isinstance(func, ast.Name) else (func.attr if isinstance(func, ast.Attribute) else None)
 			if name == "_" and node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
-				strings.add(node.args[0].value)
+				keys.add((None, node.args[0].value))
 			elif name == "pgettext" and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and isinstance(node.args[1].value, str):
-				strings.add(node.args[1].value)
-	return strings
+				context = node.args[0].value if isinstance(node.args[0], ast.Constant) else ""
+				keys.add((context, node.args[1].value))
+			elif name == "ngettext" and len(node.args) >= 3 and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
+				keys.add((None, node.args[0].value))
+				pluralIds.add(node.args[0].value)
+	return keys, pluralIds
 
 FORBIDDEN = (
 	r"\beval\s*\(",
@@ -89,6 +127,8 @@ FORBIDDEN = (
 	r"\bLoadLibrary\b",
 	r"\bShellExecute\b",
 	r"\bhttp\b",
+	r"\byaml\.load\s*\(",
+	r"(?<!re\.)\bcompile\s*\(",
 )
 
 
@@ -119,6 +159,14 @@ class ManifestTests(unittest.TestCase):
 		):
 			self.assertIn(key, values, key)
 		self.assertRegex(values["version"], r"^\d+\.\d+\.\d+$")
+		for key in ("minimumNVDAVersion", "lastTestedNVDAVersion"):
+			self.assertRegex(values[key], r"^\d{4}\.\d+\.\d+$", key)
+		minimum = tuple(int(part) for part in values["minimumNVDAVersion"].split("."))
+		tested = tuple(int(part) for part in values["lastTestedNVDAVersion"].split("."))
+		self.assertLessEqual(minimum, tested)
+		# Snapshot of nvaccess/addon-datastore-transform/nvdaAPIVersions.json at release time.
+		self.assertIn(values["minimumNVDAVersion"], {"2026.1.0"})
+		self.assertIn(values["lastTestedNVDAVersion"], {"2026.1.0", "2026.2.0"})
 		self.assertTrue(values["url"].startswith("https://"))
 		self.assertIn("<", values["author"])
 		self.assertIn(">", values["author"])
@@ -249,13 +297,16 @@ class ManifestTests(unittest.TestCase):
 		self.assertIn("self._rulesLoadFailed", panels)
 		self.assertIn("if not self._rulesLoadFailed:", panels)
 
-	def test_panels_revert_immediate_enable_on_cancel(self):
+	def test_panels_enable_checkbox_semantics(self):
 		panels = (ROOT / "addon/globalPlugins/nvdaVisualTools/settingsPanels.py").read_text(
 			encoding="utf-8",
 		)
-		self.assertEqual(panels.count("\tdef onDiscard(self):"), 2)
+		# Only the magnifier panel applies enable immediately and reverts on Cancel.
+		self.assertEqual(panels.count("\tdef onDiscard(self):"), 1)
+		self.assertEqual(panels.count("\tdef _onEnableChanged(self, event):"), 1)
+		self.assertEqual(panels.count("self.enabledCheck.Bind(wx.EVT_CHECKBOX"), 1)
 		self.assertNotIn("_initialEnabled", panels)
-		self.assertIn("self._coordinator.setHighlighterEnabled(self._enabledInitially", panels)
+		self.assertIn("def _applyEnabledState(self, enabled):", panels)
 
 	def test_global_plugin_gestures_are_unique(self):
 		plugin = ROOT / "addon/globalPlugins/nvdaVisualTools/__init__.py"
@@ -375,17 +426,27 @@ class CatalogTests(unittest.TestCase):
 	def test_catalogs_match_and_cover_all_source_strings(self):
 		potEntries = _parse_po(POT)
 		poEntries = _parse_po(PO)
-		self.assertEqual(set(potEntries) - {""}, set(poEntries) - {""})
-		missingFromPot = sorted(_source_translatable_strings() - set(potEntries))
+		self.assertEqual(set(potEntries), set(poEntries))
+		sourceKeys, pluralIds = _source_translatable_strings()
+		missingFromPot = sorted(sourceKeys - set(potEntries))
 		self.assertEqual(missingFromPot, [])
-		missingFromPo = sorted(_source_translatable_strings() - set(poEntries))
+		missingFromPo = sorted(sourceKeys - set(poEntries))
 		self.assertEqual(missingFromPo, [])
-		untranslated = sorted(
-			msgid
-			for msgid, msgstr in poEntries.items()
-			if msgid and (msgstr is None or not msgstr.strip())
-		)
-		self.assertEqual(untranslated, [])
+		untranslated = []
+		missingPlural = []
+		for key, entry in poEntries.items():
+			msgstr = entry.get("msgstr")
+			if key[1] in pluralIds:
+				forms = entry.get("msgstr_plural") or {}
+				if not entry.get("msgid_plural") or not forms or any(not value.strip() for value in forms.values()):
+					missingPlural.append(key)
+			elif msgstr is None or not msgstr.strip():
+				untranslated.append(key)
+		self.assertEqual(sorted(untranslated), [])
+		self.assertEqual(sorted(missingPlural), [])
+		for pluralId in pluralIds:
+			self.assertIn((None, pluralId), potEntries)
+			self.assertTrue(potEntries[(None, pluralId)].get("msgid_plural"))
 
 
 class SecurityScanTests(unittest.TestCase):

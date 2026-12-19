@@ -158,3 +158,34 @@ this exposure and logs nothing that would need redaction. Configuration stores o
 rule filters (`appName`, `windowClassName`) and feature settings — never screen content.
 
 **Reproduce:** `powershell -File tools\logaudit\run.ps1` (exits non-zero on failure).
+
+## Post-review delta (2026-12-19)
+
+- Highlighter teardown is cooperative and non-blocking: `terminate()` hides the overlay, stops
+  polling, posts `WM_QUIT`, and returns without `thread.join()`. The window thread destroys its
+  window, releases GDI+ if it owns the process-global token, and only then sets
+  `isShutdownComplete`; the coordinator polls that flag with bounded `wx.CallLater` retries and
+  starts the built-in highlighter only afterwards. GDI+ token ownership is handed off if a new
+  add-on instance starts while the previous thread is still shutting down, preventing the old
+  thread from shutting GDI+ down underneath the new provider. A generation counter cancels stale
+  deferred built-in restores on profile switches, re-enables, reset, and termination.
+- The overlay window is only updated with asynchronous invalidate (`RedrawWindow` without
+  `RDW_UPDATENOW`) and never updates its items while suspended for the secure desktop or hidden
+  for Screen Curtain; `resume()` renders when safe.
+- Suppression state keeps per-profile snapshots keyed by the active profile object, falls back to
+  stored snapshots when session memory has no entry, persists snapshot keys inside guarded saves
+  (including manual built-in re-enable), clears keys on configuration reset, and registers the save
+  guard before any built-in mutation. Manual re-enable of a built-in is suppressed again, announced
+  once, and remembered for disable/restart.
+- `installTasks.onUninstall` restores each loaded profile's built-in values from that profile's own
+  snapshot before deleting the add-on section; missing/malformed snapshots preserve current values.
+- Input-transform remapping requires the secure-desktop hook at both construction and after
+  `MagInitialize`; a missing Screen Curtain module fails closed with a once-only warning instead of
+  log flooding. Remaining config read/write/save and exception-isolation paths log at debug level
+  instead of silently swallowing errors (except intentional per-item skip loops).
+- Config input remains validated: `parseRules` sorts by priority before the 200-rule cap and reports
+  overflow; the highlighter panel validates rules through `parseRule`, disables editing on
+  invalid/oversize config, caps dialog text, and shows a visible color-key collision warning in
+  addition to the load-time log and paint-time nudge. Diagnostics include conflict-check status;
+  panel save/apply failures are announced. No forbidden constructs or new logging of application
+  content were introduced; catalog, help, manifest API version format, and tests were updated.

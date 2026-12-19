@@ -204,6 +204,60 @@ class UninstallTests(unittest.TestCase):
 		self.assertNotIn("nvdaVisualTools", manager.rootSection._cache)
 		self.assertGreaterEqual(manager.saved, 1)
 
+	def test_non_active_profile_is_restored_before_section_removal(self):
+		class NamedProfile(dict):
+			def __init__(self, data, name):
+				super().__init__(data)
+				self.name = name
+
+		config = types.ModuleType("config")
+		manager = _ConfigManagerLike(
+			{
+				"magnifier": {"enabled": True},
+				"vision": {"NVDAHighlighter": {"enabled": True}},
+			},
+		)
+		# In memory a previously active profile can still hold the suppressed (False)
+		# built-in values after the coordinator's post-save guard ran.
+		workProfile = NamedProfile(
+			{
+				"magnifier": {"enabled": False},
+				"vision": {"NVDAHighlighter": {"enabled": False}},
+				"nvdaVisualTools": {
+					"coordinator": {
+						"suppressMagnifier": True,
+						"suppressHighlighter": True,
+						"builtInMagnifierSnapshot": True,
+						"builtInHighlighterSnapshot": True,
+					},
+				},
+			},
+			"work",
+		)
+		manager.profiles = [manager.profiles[0], workProfile]
+		config.conf = manager
+		tasks = _load_install_tasks(config)
+		tasks.onUninstall()
+		self.assertIs(workProfile["magnifier"]["enabled"], True)
+		self.assertIs(workProfile["vision"]["NVDAHighlighter"]["enabled"], True)
+		self.assertNotIn("nvdaVisualTools", workProfile)
+		self.assertIn("work", manager._dirtyProfiles)
+		self.assertGreaterEqual(manager.saved, 1)
+
+	def test_missing_snapshot_preserves_current_builtin_values(self):
+		config = _config()
+		coordinator = config.conf["nvdaVisualTools"]["coordinator"]
+		del coordinator["builtInMagnifierSnapshot"]
+		del coordinator["builtInHighlighterSnapshot"]
+		coordinator["suppressHighlighter"] = True
+		config.conf["magnifier"]["enabled"] = True
+		config.conf["vision"]["NVDAHighlighter"]["enabled"] = True
+		tasks = _load_install_tasks(config)
+		tasks.onUninstall()
+		self.assertIs(config.conf["magnifier"]["enabled"], True)
+		self.assertIs(config.conf["vision"]["NVDAHighlighter"]["enabled"], True)
+		self.assertNotIn("nvdaVisualTools", config.conf)
+
 	def test_missing_private_cache_still_removes_profiles_safely(self):
 		config = types.ModuleType("config")
 		manager = _ConfigManagerLike(

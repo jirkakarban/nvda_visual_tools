@@ -12,6 +12,11 @@ addonHandler.initTranslation()
 
 import config  # noqa: E402
 
+try:
+	from logHandler import log  # noqa: E402
+except Exception:
+	log = None
+
 ADDON_NAME = "nvdaVisualTools"
 ADDON_CONFIG_SECTION = "nvdaVisualTools"
 
@@ -35,7 +40,7 @@ CONFIG_SPEC = {
 		"updateIntervalMs": "integer(min=10, max=1000, default=30)",
 		"overviewIdleMs": "integer(min=1000, max=60000, default=5000)",
 		"announceTrackingFailure": "boolean(default=true)",
-		"conflictCheck": 'option("window", "transform", "all", default="all")',
+		"conflictCheck": 'option("process", "window", "transform", "all", default="all")',
 		"lastError": 'string(default="")',
 	},
 	"coordinator": {
@@ -59,6 +64,7 @@ HIGHLIGHTER_PROVIDER_SPEC = {
 	),
 	"defaultMargin": "integer(min=0, max=20, default=5)",
 	"suppressCaretOutlineInEditableFields": "boolean(default=True)",
+	"schemaVersion": "integer(min=1, max=1, default=1)",
 }
 
 # Register the add-on section as early as possible (module import).
@@ -94,6 +100,9 @@ def readValue(path, default=None):
 		try:
 			node = node[key]
 		except Exception:
+			if log is not None:
+				section = path[0] if path else "unknown"
+				log.debugWarning("Visual Tools: invalid or missing config value in section %s; using default", section)
 			return default
 	return node
 
@@ -109,6 +118,9 @@ def writeValue(path, value):
 		node[path[-1]] = value
 		return True
 	except Exception:
+		if log is not None:
+			section = path[0] if path else "unknown"
+			log.debugWarning("Visual Tools: could not write config value in section %s", section)
 		return False
 
 
@@ -160,7 +172,8 @@ def ensureVisionProviderSpec(providerId):
 		config.conf["vision"][providerId].spec.update(spec)
 	except Exception:
 		# A missing section is fine; the vision framework creates it on first load.
-		pass
+		if log is not None:
+			log.debugWarning("Visual Tools: could not register vision provider config spec")
 
 
 def ensureVisionSpecs():

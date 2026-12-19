@@ -2,6 +2,11 @@
 
 import config
 
+try:
+	from logHandler import log
+except Exception:
+	log = None
+
 from .. import shared
 
 DEFAULTS = {
@@ -44,7 +49,8 @@ class MagnifierSettings:
 		try:
 			shared.writeValue(self._base + (key,), value)
 		except Exception:
-			pass
+			if log is not None:
+				log.debugWarning("Visual Tools: could not store magnifier setting %s", key, exc_info=True)
 
 	def _getBool(self, key):
 		return shared.toBool(self._get(key), DEFAULTS[key])
@@ -59,7 +65,8 @@ class MagnifierSettings:
 		try:
 			config.conf.save()
 		except Exception:
-			pass
+			if log is not None:
+				log.debugWarning("Visual Tools: could not save magnifier settings", exc_info=True)
 
 	@property
 	def enabled(self):

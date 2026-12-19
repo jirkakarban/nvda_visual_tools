@@ -2,43 +2,66 @@
 
 import ctypes
 
-import winGDI
-import winUser
-from locationHelper import RectLTRB
-from logHandler import log
-from windowUtils import CustomWindow
+import addonHandler
 
-from . import nvdaCompat
+addonHandler.initTranslation()
+
+from locationHelper import RectLTRB  # noqa: E402
+from logHandler import log  # noqa: E402
+
+from . import nvdaCompat  # noqa: E402
+
+winGDI = nvdaCompat.winGDI
+winUser = nvdaCompat.winUser
+_CustomWindow = nvdaCompat.CustomWindow
 
 COLOR_KEY_RGB = 0x00FF00FF  # magenta
 COLOR_KEY_ARGB = 0xFFFF00FF
+
+
+def _wu(name, default):
+	return getattr(winUser, name, default) if winUser is not None else default
+
+
+def _gdi(name, default):
+	return getattr(winGDI, name, default) if winGDI is not None else default
+
+
 DASH_STYLES = {
-	"solid": winGDI.DashStyleSolid,
-	"dash": winGDI.DashStyleDash,
-	"dot": winGDI.DashStyleDot,
-	"dash-dot": winGDI.DashStyleDashDot,
-	"dash-dot-dot": winGDI.DashStyleDashDotDot,
+	"solid": _gdi("DashStyleSolid", 0),
+	"dash": _gdi("DashStyleDash", 1),
+	"dot": _gdi("DashStyleDot", 2),
+	"dash-dot": _gdi("DashStyleDashDot", 3),
+	"dash-dot-dot": _gdi("DashStyleDashDotDot", 4),
 }
 
 
 RDW_INVALIDATE = 0x0001
 RDW_ERASE = 0x0004
-RDW_UPDATENOW = 0x0100
+WM_PAINT = 0x000F
+WM_DESTROY = 0x0002
+WM_DISPLAYCHANGE = 0x007E
 
 
-class HighlightWindow(CustomWindow):
+class _UnavailableWindow:
+	pass
+
+
+class HighlightWindow(_CustomWindow if _CustomWindow is not None else _UnavailableWindow):
 	className = "NVDAVisualToolsHighlightWindow"
-	windowName = "Visual Tools Highlight"
-	windowStyle = winUser.WS_POPUP | winUser.WS_DISABLED
+	windowName = _("Visual Tools Highlight")
+	windowStyle = _wu("WS_POPUP", 0x80000000) | _wu("WS_DISABLED", 0x08000000)
 	extendedWindowStyle = (
-		winUser.WS_EX_TOPMOST
-		| winUser.WS_EX_LAYERED
-		| winUser.WS_EX_NOACTIVATE
-		| winUser.WS_EX_TRANSPARENT
-		| winUser.WS_EX_TOOLWINDOW
+		_wu("WS_EX_TOPMOST", 0x00000008)
+		| _wu("WS_EX_LAYERED", 0x00080000)
+		| _wu("WS_EX_NOACTIVATE", 0x08000000)
+		| _wu("WS_EX_TRANSPARENT", 0x00000020)
+		| _wu("WS_EX_TOOLWINDOW", 0x00000080)
 	)
 
 	def __init__(self):
+		if _CustomWindow is None or winUser is None or winGDI is None:
+			raise RuntimeError("Visual Tools highlight window dependencies are unavailable")
 		super().__init__(
 			windowName=self.windowName,
 			windowStyle=self.windowStyle,
@@ -56,22 +79,26 @@ class HighlightWindow(CustomWindow):
 			# Without the color key the overlay could become an opaque full-screen window.
 			raise RuntimeError("Visual Tools highlight window could not become transparent")
 		self._updateLocation()
-		self.show()
+		# Start hidden: the provider shows the overlay only after verifying that neither
+		# Screen Curtain nor the secure desktop is active.
 		log.debug("Visual Tools: highlight overlay window handle=%s", self.handle)
 
 	def show(self):
-		ctypes.windll.user32.ShowWindow(self.handle, winUser.SW_SHOWNA)
+		try:
+			ctypes.windll.user32.ShowWindow(self.handle, _wu("SW_SHOWNA", 8))
+		except Exception:
+			log.debugWarning("Visual Tools: could not show highlight overlay", exc_info=True)
 
 	def ensureTopmost(self):
 		try:
 			if not ctypes.windll.user32.SetWindowPos(
 				self.handle,
-				winUser.HWND_TOPMOST,
+				_wu("HWND_TOPMOST", -1),
 				0,
 				0,
 				0,
 				0,
-				winUser.SWP_NOACTIVATE | winUser.SWP_NOMOVE | winUser.SWP_NOSIZE,
+				_wu("SWP_NOACTIVATE", 0x10) | _wu("SWP_NOMOVE", 0x2) | _wu("SWP_NOSIZE", 0x1),
 			):
 				log.debugWarning("Visual Tools: ensureTopmost failed")
 		except Exception:
@@ -79,9 +106,9 @@ class HighlightWindow(CustomWindow):
 
 	def hide(self):
 		try:
-			ctypes.windll.user32.ShowWindow(self.handle, winUser.SW_HIDE)
+			ctypes.windll.user32.ShowWindow(self.handle, _wu("SW_HIDE", 0))
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: could not hide highlight overlay", exc_info=True)
 
 	def _updateLocation(self):
 		user32 = ctypes.windll.user32
@@ -92,44 +119,43 @@ class HighlightWindow(CustomWindow):
 		if width <= 0 or height <= 0:
 			return
 		height = max(1, height - 1)  # Preserve desktop shortcut hotkeys.
-		user32.ShowWindow(self.handle, winUser.SW_HIDE)
+		wasVisible = bool(user32.IsWindowVisible(self.handle))
+		user32.ShowWindow(self.handle, _wu("SW_HIDE", 0))
 		if not user32.SetWindowPos(
 			self.handle,
-			winUser.HWND_TOPMOST,
+			_wu("HWND_TOPMOST", -1),
 			left,
 			top,
 			width,
 			height,
-			winUser.SWP_NOACTIVATE,
+			_wu("SWP_NOACTIVATE", 0x10),
 		):
 			log.debugWarning("Visual Tools: could not position the highlight window")
 		self._bounds = RectLTRB(left, top, left + width, top + height)
-		user32.ShowWindow(self.handle, winUser.SW_SHOWNA)
+		if wasVisible:
+			user32.ShowWindow(self.handle, _wu("SW_SHOWNA", 8))
 		user32.InvalidateRect(self.handle, None, True)
 
 	def update(self, items):
-		"""Replace the outline list and repaint.
+		"""Replace the outline list and request an asynchronous repaint.
 
 		Called on NVDA's main thread while the overlay window lives on the highlighter thread.
-		The item-list assignment is atomic under the GIL. RedrawWindow with RDW_UPDATENOW
-		synchronously asks the window thread to repaint, so the call waits for its message loop
-		to process WM_PAINT; the window thread does no blocking work besides GDI+ painting, which
-		keeps this bounded in practice.
+		The item-list assignment is atomic under the GIL. RedrawWindow is intentionally called
+		without RDW_UPDATENOW so it only invalidates the window and returns immediately; the
+		window thread repaints when it processes WM_PAINT, avoiding a cross-thread wait on
+		NVDA's main thread.
 		"""
 		self._items = list(items)
 		try:
-			# RDW_UPDATENOW repaints synchronously; a deferred WM_PAINT can leave the layered surface
-			# stale while another window covers it, so the outline would not move until something
-			# else forces a redraw.
 			if not ctypes.windll.user32.RedrawWindow(
 				self.handle,
 				None,
 				None,
-				RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW,
+				RDW_INVALIDATE | RDW_ERASE,
 			):
-				log.debugWarning("Visual Tools: overlay redraw failed")
+				log.debugWarning("Visual Tools: overlay redraw request failed")
 		except Exception:
-			log.debugWarning("Visual Tools: overlay redraw failed", exc_info=True)
+			log.debugWarning("Visual Tools: overlay redraw request failed", exc_info=True)
 
 	def clear(self):
 		self.update([])
@@ -154,6 +180,8 @@ class HighlightWindow(CustomWindow):
 		return 0xFF000000 | rgb
 
 	def _paint(self):
+		if winUser is None or winGDI is None:
+			return
 		try:
 			with winUser.paint(self.handle) as hdc:
 				with winGDI.GDIPlusGraphicsContext(hdc) as graphics:
@@ -193,17 +221,24 @@ class HighlightWindow(CustomWindow):
 					return None
 			left, top, width, height = rect.toLTWH()
 			penWidth = max(1, int(round(style.width * scale)))
-			return left, top, width, height, penWidth, DASH_STYLES.get(style.style, winGDI.DashStyleSolid)
+			return (
+				left,
+				top,
+				width,
+				height,
+				penWidth,
+				DASH_STYLES.get(style.style, _gdi("DashStyleSolid", 0)),
+			)
 		except Exception:
 			return None
 
 	def windowProc(self, hwnd, msg, wParam, lParam):
-		if msg == winUser.WM_PAINT:
+		if msg == WM_PAINT:
 			self._paint()
 			# Re-assert topmost after each paint. Another window can take the top z-order while the
 			# content moves, which would hide a freshly drawn outline (NVDA's highlighter does this too).
 			self.ensureTopmost()
-		elif msg == winUser.WM_DESTROY:
+		elif msg == WM_DESTROY:
 			ctypes.windll.user32.PostQuitMessage(0)
-		elif msg == winUser.WM_DISPLAYCHANGE:
+		elif msg == WM_DISPLAYCHANGE:
 			self._updateLocation()

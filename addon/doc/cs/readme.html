@@ -64,7 +64,7 @@ další; tabulka uvádí výchozí hodnoty.</p>
 <td>Přepnout lupu Vizuálních nástrojů</td>
 <td><kbd>NVDA+shift+w</kbd></td>
 <td>Spustí nebo zastaví lupu doplňku a uloží nastavení povolení. Oznámí, zda je lupa zapnutá,
-nebo vypnutá.</td>
+nebo vypnutá. Když je lupa doplňku vypnutá, příkaz předá vestavěné lupě NVDA.</td>
 </tr>
 <tr>
 <td>Přiblížit / oddálit</td>
@@ -108,14 +108,16 @@ myš: zapnuto“ nebo „Sledovat myš: vypnuto“.</td>
 <tr>
 <td>Přepnout zobrazení lupy</td>
 <td>Bez výchozího gesta</td>
-<td>V této verzi existuje jen zobrazení na celou obrazovku; příkaz oznámí, že dostupné je pouze
-zobrazení na celou obrazovku.</td>
+<td>V této verzi existuje jen zobrazení na celou obrazovku. Příkaz oznámí, že Vizuální nástroje
+podporují pouze zobrazení na celou obrazovku a že pro použití jiných vestavěných zobrazení musíte
+vypnout lupu Vizuálních nástrojů.</td>
 </tr>
 </tbody>
 </table>
-<p>Když je lupa doplňku vypnutá, její příkazy pro přiblížení, filtr, posun, přehled a sledování se
+<p>Když je lupa doplňku vypnutá, její příkazy pro přepnutí, přiblížení, filtr, posun, přehled a sledování se
 předávají vestavěné lupě NVDA (pokud NVDA nabízí odpovídající příkaz), takže zažité zkratky
-fungují dál. Přepínací příkaz vždy ovládá lupu doplňku.</p>
+fungují dál. Příkaz Přepnout zobrazení lupy nemá vestavěný ekvivalent a při vypnuté lupě doplňku
+oznámí, že příkaz není dostupný.</p>
 <p>Pokud je lupa povolená v nastavení, při spuštění NVDA se automaticky zapne. Pokud spuštění
 zablokuje jiná lupa nebo Clona obrazovky, NVDA oznámí důvod a vaše volba povolení zůstane
 zachována, abyste to mohli později zkusit znovu.</p>
@@ -123,8 +125,9 @@ zachována, abyste to mohli později zkusit znovu.</p>
 <h3 id="magnifier-settings">Nastavení lupy (Vizuální nástroje)</h3>
 <p>Otevřete Nabídka NVDA → Předvolby → Nastavení → <strong>Vizuální nástroje</strong>. Panel
 obsahuje tři skupiny (<em>Lupa</em>, <em>Sledování</em> a <em>Pokročilé</em>), tlačítko pro
-obnovení, řádek diagnostiky a poznámku odkazující na nastavení zvýrazňování obrysů. Zaškrtávací
-políčko <strong>Povolit lupu Vizuálních nástrojů</strong> lupu okamžitě spustí nebo zastaví;
+obnovení, řádek diagnostiky, poznámku, že v této verzi je dostupné pouze zobrazení na celou
+obrazovku, a poznámku odkazující na nastavení zvýrazňování obrysů. Zaškrtávací políčko
+<strong>Povolit lupu Vizuálních nástrojů</strong> lupu okamžitě spustí nebo zastaví;
 tlačítko Zrušit však obnoví stav, který měla při otevření dialogu.
 Ostatní možnosti lupy se použijí po potvrzení dialogu tlačítkem OK nebo Použít; tlačítko Zrušit
 zahodí jejich neuložené změny. Nastavení se ukládá do aktuálního profilu konfigurace NVDA.</p>
@@ -267,17 +270,19 @@ oznámí, že už může být spuštěná jiná zvětšovací aplikace.</td>
 <td>Zaškrtávací políčko</td>
 <td>Je-li zaškrtnuté, lupa jednou oznámí „Sledování lupy není dostupné“, když jsou všechny povolené
 zdroje sledování nedostupné přibližně jednu sekundu, a pak mlčí, dokud sledování znovu nefunguje.
-Také uloží chybu, která způsobila zastavení lupy po opakovaných selháních, do řádku Diagnostika.
-Bez ohledu na tuto možnost lupa při zastavení po opakovaných chybách oznámí „Lupa byla zastavena
-kvůli opakovaným chybám.“</td>
+Nezávisle na této možnosti lupa při zastavení po opakovaných chybách aktualizace uloží statickou
+zprávu „Lupa byla zastavena kvůli opakovaným chybám.“ jako poslední chybu v Diagnostice a tuto
+zprávu oznámí.</td>
 </tr>
 </tbody>
 </table>
 
 <p><strong>Diagnostika</strong> je stavový řádek pouze pro čtení dole na panelu. Zobrazuje
-<code>Aktivní: ano/ne</code> (zda lupa doplňku právě běží) a <code>Poslední chyba: žádná/zpráva</code>
-(poslední chyba spuštění nebo sledování, případně „žádná“). Aktualizuje se při otevření panelu,
-při přepnutí lupy a při uložení nastavení.</p>
+<code>Aktivní: ano/ne</code> (zda lupa doplňku právě běží), <code>Poslední chyba: žádná/zpráva</code>
+(poslední chyba spuštění nebo sledování, případně „žádná“) a <code>Kontrola konfliktu: …</code>
+(poslední výsledek kontroly konfliktu: Žádný, Zjištěna lupa Windows, Zjištěna transformace jiné
+lupy nebo Nelze zjistit). Aktualizuje se při otevření panelu, při přepnutí lupy a při uložení
+nastavení.</p>
 
 <p><strong>Obnovit vestavěnou lupu a zvýraznění na obrazovce</strong> zastaví a vypne obě funkce
 doplňku, obnoví nastavení vestavěné lupy NVDA a zvýraznění na obrazovce ze snímku pořízeného při
@@ -297,11 +302,10 @@ cíle, role objektů, aplikace a třídy oken.</p>
 <p>Otevřete Nabídka NVDA → Předvolby → Nastavení → <strong>Vizuální</strong> →
 <strong>Zvýraznění vizuálních nástrojů</strong>. Panel obsahuje zaškrtávací políčko pro povolení,
 skupinu <em>Výchozí obrys</em>, skupinu <em>Chování</em> a skupinu <em>Pravidla</em>. Zaškrtávací
-políčko <strong>Povolit zvýrazňování obrysů</strong> se použije okamžitě (spustí nebo zastaví
-poskytovatele doplňku); tlačítko Zrušit však obnoví stav při otevření dialogu. Změny stylu, chování
-a pravidel se použijí po potvrzení dialogu tlačítkem OK nebo Použít; tlačítko Zrušit tyto neuložené
-změny zahodí. Pokud uložená pravidla nelze načíst, ovládací prvky skupiny Pravidla se zakážou
-a stávající pravidla zůstanou beze změny.</p>
+políčko <strong>Povolit zvýrazňování obrysů</strong>, změny stylu, chování a pravidel se použijí
+po potvrzení dialogu tlačítkem OK nebo Použít; tlačítko Zrušit všechny změny zahodí. Pokud
+uložená pravidla nelze načíst, ovládací prvky skupiny Pravidla se zakážou a stávající pravidla
+zůstanou beze změny.</p>
 
 <table>
 <thead>
@@ -479,9 +483,9 @@ vzorek zobrazující aktuální barvu, oznamovaný jako „Vybraná barva“, a 
 které otevře standardní výběr barev Windows. Šířka a okraj jsou v pixelech a škálují se podle DPI
 obrazovky, takže obrysy mají při různém škálování zobrazení stejnou vizuální tloušťku. Přijímají se
 hodnoty šířky 1–20 px a okraje 0–20 px. Čistá purpurová <code>#FF00FF</code> je interně vyhrazená
-jako klíč průhlednosti, takže barva obrysu <code>#FF00FF</code> se mírně posune, aby zůstala
-viditelná. Obrysy jsou ostré, bez vyhlazování, a verze 1 kreslí pouze obrysy (bez výplně
-pozadí).</p>
+jako klíč průhlednosti; při zadání této barvy se pod polem barvy zobrazí upozornění a obrys se
+mírně posune, aby zůstal viditelný. Obrysy jsou ostré, bez vyhlazování, a verze 1 kreslí pouze
+obrysy (bez výplně pozadí).</p>
 
 <h2 id="built-in">Vestavěné funkce NVDA</h2>
 <p>Každá funkce doplňku nezávisle nahrazuje odpovídající vestavěnou funkci NVDA pro aktuální
@@ -496,9 +500,13 @@ vypnutí zvýrazňování doplňku, odebrání doplňku nebo pokud se zvýrazňo
 spustit. Vždy běží jen jedno zvýrazňování.</li>
 </ul>
 <p>Vestavěná nastavení NVDA se převzetím nikdy trvale nevypnou; doplněk si pamatuje, zda byla
-každá vestavěná funkce před převzetím zapnutá. Pokud se zdá, že něco uvízlo, použijte tlačítko
-<em>Obnovit vestavěnou lupu a zvýraznění na obrazovce</em> v panelu Vizuální nástroje (viz
-výše).</p>
+každá vestavěná funkce před převzetím zapnutá. Pokud vestavěnou lupu nebo Zvýraznění na obrazovce
+zapnete znovu, dokud je odpovídající funkce doplňku aktivní, doplněk vestavěnou funkci znovu
+vypne a oznámí „Vestavěná lupa byla vypnuta, protože je aktivní lupa Vizuálních nástrojů.“ nebo
+„Vestavěné zvýraznění na obrazovce bylo vypnuto, protože je aktivní zvýrazňování Vizuálních
+nástrojů.“ Vaše poslední volba vestavěné funkce se pamatuje a použije se při vypnutí funkce
+doplňku. Pokud se zdá, že něco uvízlo, použijte tlačítko <em>Obnovit vestavěnou lupu a zvýraznění
+na obrazovce</em> v panelu Vizuální nástroje (viz výše).</p>
 
 <h2 id="troubleshooting">Řešení potíží</h2>
 <ul>
@@ -507,10 +515,10 @@ clona obrazovky.“, je-li zapnutá Clona obrazovky, nebo „Lupu nelze spustit.
 jiná zvětšovací aplikace.“, když Kontrola konfliktu zjistí lupu Windows. Zavřete konfliktní lupu
 nebo vypněte Clonu obrazovky a lupu znovu přepněte. Po neúspěšném spuštění zůstane vaše volba
 povolení zachována a Diagnostika zobrazí poslední chybu.</li>
-<li><strong>Lupa se sama zastavila.</strong> Po opakovaných chybách aktualizace se zastaví a oznámí
-„Lupa byla zastavena kvůli opakovaným chybám.“ Zkontrolujte poslední chybu v Diagnostice a zkuste
-lupu znovu zapnout. Pokud problém trvá, použijte <em>Obnovit vestavěnou lupu a zvýraznění na
-obrazovce</em> nebo restartujte NVDA.</li>
+<li><strong>Lupa se sama zastavila.</strong> Po opakovaných chybách aktualizace se zastaví, obnoví
+nastavení vestavěné lupy a oznámí „Lupa byla zastavena kvůli opakovaným chybám.“ Zkontrolujte
+poslední chybu v Diagnostice a zkuste lupu znovu zapnout. Pokud problém trvá, použijte
+<em>Obnovit vestavěnou lupu a zvýraznění na obrazovce</em> nebo restartujte NVDA.</li>
 <li><strong>Lupa něco nesleduje.</strong> Zkontrolujte, že je zapnuté odpovídající zaškrtávací
 políčko Sledovat a že se alespoň jeden zdroj sledování mění. Příkazy sledování ukládají změny
 okamžitě. Ruční posun podrží zobrazení, dokud se nepohne sledovaný bod, nezměníte přiblížení nebo
@@ -535,7 +543,8 @@ je doplněk v Katalogu doplňků zakázaný, povolte ho a restartujte NVDA.</li>
 <h2 id="limitations">Omezení</h2>
 <ul>
 <li>Pouze zobrazení na celou obrazovku; pevné, ukotvené a zobrazení s čočkou nejsou implementované.
-Příkaz Přepnout zobrazení lupy tuto skutečnost pouze oznámí.</li>
+Příkaz Přepnout zobrazení lupy tuto skutečnost oznámí a doporučí vypnout lupu Vizuálních nástrojů
+pro použití jiných vestavěných zobrazení.</li>
 <li>Lupa v této verzi sleduje primární obrazovku. Na sekundárních obrazovkách s jiným měřítkem
 zobrazení mohou být obrysy umístěné nesprávně; doporučuje se stejné měřítko na všech obrazovkách.</li>
 <li>Přenosné kopie NVDA bez UIAccess nedokážou přemapovat vstup myši pro lupu; kliknutí mohou být

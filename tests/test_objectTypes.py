@@ -1,5 +1,6 @@
 """Pure tests for the object-type rule engine."""
 
+import importlib.util
 import unittest
 from pathlib import Path
 
@@ -7,8 +8,6 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load(name, relativePath):
-	import importlib.util
-
 	spec = importlib.util.spec_from_file_location(name, ROOT / relativePath)
 	module = importlib.util.module_from_spec(spec)
 	spec.loader.exec_module(module)
@@ -100,10 +99,15 @@ class RuleTests(unittest.TestCase):
 		self.assertEqual(parsed, [])
 		self.assertTrue(errors)
 
-	def test_rule_cap(self):
+	def test_rule_cap_keeps_lowest_priorities_and_reports_overflow(self):
 		raw = {str(i): {"priority": i} for i in range(rules.MAX_RULES + 20)}
-		parsed, _ = rules.parseRules(raw, {"BUTTON"})
+		parsed, errors = rules.parseRules(raw, {"BUTTON"})
 		self.assertEqual(len(parsed), rules.MAX_RULES)
+		self.assertEqual([rule.priority for rule in parsed], list(range(rules.MAX_RULES)))
+		self.assertTrue(any("too many outline rules" in error for error in errors))
+
+	def test_color_key_constant_is_magenta(self):
+		self.assertEqual(rules.COLOR_KEY_COLOR, "#FF00FF")
 
 	def test_scalar_rule_is_skipped_not_raised(self):
 		parsed, errors = rules.parseRules({"x": "not a section"}, {"BUTTON"})

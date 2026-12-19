@@ -1,4 +1,4 @@
-# NVDA Visual Tools - Design Document (v0.16, post-v1 reading feasibility and settings review)
+# NVDA Visual Tools - Design Document (v0.17, post-v1 review hardening and reading feasibility)
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). M0–M4 are implemented; M5 release evidence remains
@@ -16,7 +16,9 @@
 > (findings #61–62: outlines, per-role rule, click-through, failure recovery); v0.12 M4 settings
 > panels/rule editor/provider control (findings #64–66); v0.13 post-release fixes; v0.14 post-v1
 > reading integration (§18); v0.15 reading API/lifecycle feasibility corrections; v0.16 one Visual
-> Tools settings category for magnifier and reading. Findings in §14.
+> Tools settings category for magnifier and reading; v0.17 post-v1 review hardening (non-blocking
+> highlighter teardown/GDI+ handoff, per-profile suppression snapshots and reset handling, fail-closed
+> hooks, UI diagnostics/warnings, manifest API version format). Findings in §14.
 
 ## 0. Review verdict
 
@@ -505,8 +507,9 @@ consistent visual weight) or document them as physical pixels. Test at 100%, 150
 - **D7 rendering decision (refined v0.5):** v1 uses the color-key layered window (simplest, proven,
   no per-pixel bitmap cost). Two changes from the built-in, confirmed in the M0 rendering spike:
   - **Non-black color key** (e.g. magenta `0xFF00FF`). The built-in keys out black, which makes black
-    outlines impossible. With a magenta key, black/dark outlines work; a rule color equal to the key
-    color is rejected or nudged with a warning at load.
+    outlines impossible. With a magenta key, black/dark outlines work; a default/rule color equal to
+    the key color is nudged at paint time, logged at load, and warned about next to the color field in
+    both the highlighter panel and the rule dialog.
   - **`SmoothingModeNone`** via `GdipSetSmoothingMode` (not exported by `winBindings.gdiplus`, so
     declare the ctypes prototype in `nvdaCompat.py` — a documented OS API). Disabling anti-aliasing
     makes every pixel either exact border color or exact key color, eliminating the dark fringing the
@@ -558,10 +561,14 @@ Use `config.conf["vision"]["nvdaVisualToolsHighlighter"]` so settings are profil
 `AutoSettings` cannot express this dynamic rule list, so implement a custom
 `getSettingsPanelClass()` panel. The framework constructs it with `(parent, providerControl)` where
 `providerControl` is a `VisionProviderStateControl` (`startProvider` / `terminateProvider` /
-`getProviderInstance`). The panel's enable checkbox must drive start/stop **through `providerControl`**
-(applied immediately on click, as the built-in panel does), wrapped by the coordinator so enabling
-cannot bypass mutual exclusivity. Do not call `vision.handler` directly from the panel. Add a schema
-version and a migration path; validate colors, widths, and role names on load.
+`getProviderInstance`). The panel's enable checkbox drives start/stop **through `providerControl`**
+on OK/Apply, together with the other options, wrapped by the coordinator so enabling cannot bypass
+mutual exclusivity. It is intentionally not immediate: NVDA's parent `VisionSettingsPanel.onDiscard()`
+independently reconciles `initialProviders` through `vision.handler` after each panel's
+`onDiscard()`, so an immediate toggle whose Cancel restore failed could start/stop providers
+outside the coordinator's strict GDI+ ordering and suppression state. Do not call `vision.handler`
+directly from the panel. Add a schema version and a migration path; validate colors, widths, and
+role names on load.
 
 `suppressCaretOutlineInEditableFields` defaults to true. When enabled, browse/review caret rectangles
 are not drawn if the focused object is an editable field and the caret rectangle lies within its focus
@@ -593,10 +600,23 @@ paths, commands, or format arguments.
 
 - `__init__`: `gdiPlusInitialize` and start the paint thread; do not mutate built-in state here.
 - `registerEventExtensionPoints`: idempotent registration only; no side effects (may be called again).
-- `terminate`: stop the thread/window and call `gdiPlusTerminate` **only under exclusivity** (single
-  global GDI+ token, §7.5); do not restore the built-in highlighter here (terminate also runs on NVDA
-  shutdown and profile switches).
-- Enabling/disabling goes through the coordinator, which snapshots and restores built-in state.
+- `terminate`: stop the paint thread and window cooperatively without blocking (post `WM_QUIT`,
+  hide the overlay, stop polling; the window thread destroys its window and releases GDI+). Never
+  call `thread.join()` on NVDA's main thread. `isShutdownComplete` becomes true **after** the window
+  is destroyed and GDI+ is released; the coordinator polls it with bounded `wx.CallLater` retries
+  (10 ms, up to ~2 s) and only then starts the built-in highlighter, so neither provider can overlap
+  or terminate the other's single process-global GDI+ token. If the add-on provider is re-enabled
+  while a previous thread is still shutting down, token ownership is handed to the newer instance so
+  the old thread's deferred release cannot shut GDI+ down underneath it. Call `gdiPlusTerminate`
+  **only under exclusivity** (single global GDI+ token, §7.5); do not restore the built-in highlighter
+  here (terminate also runs on NVDA shutdown and profile switches).
+- Overlay updates from NVDA's main thread only invalidate the layered window (`RedrawWindow` without
+  `RDW_UPDATENOW`) so they never wait on the paint thread. The provider never paints or updates the
+  overlay while suspended for the secure desktop or hidden for Screen Curtain; `resume()` renders the
+  current state when safe.
+- Enabling/disabling goes through the coordinator, which snapshots and restores built-in state. A
+  quick disable/re-enable or profile switch increments a restore generation so stale deferred
+  built-in-start callbacks become no-ops, and a runtime enable schedules the post-start failure check.
 - **Failure detection (v0.5):** `VisionHandler.initializeProvider` catches `__init__` exceptions,
   disables our provider in config, and re-raises; at startup `handleConfigProfileSwitch` swallows the
   error, so the coordinator cannot rely on catching it. After any start (panel or startup), schedule
@@ -700,8 +720,11 @@ public `globalCommands.commands` object (or dynamic gesture binding). The add-on
   terminate the add-on **before** restarting the built-in. Never let both instances overlap, or one's
   `gdiPlusTerminate` shuts down GDI+ for the other.
 - Restore on add-on highlighter disable: `info.providerClass.enableInConfig(snapshot)`; if the
-  snapshot was enabled, `vision.handler.initializeProvider(info)` and report a failure if it cannot
-  start.
+  snapshot was enabled, `vision.handler.initializeProvider(info)` only after the add-on provider
+  reports `isShutdownComplete` (deferred polling, never a main-thread join), and report a failure if
+  it cannot start. Config is set back to the snapshot when the restore starts; on a profile switch
+  the built-in config stays disabled until the old thread releases GDI+ so the vision handler cannot
+  start it early.
 - On add-on terminate (NVDA shutdown/profile switch), only restore the config value in memory; do
   not start the built-in during shutdown.
 - **Startup ordering:** `vision.initialize()` runs *before* `globalPluginHandler.initialize()`
@@ -720,8 +743,10 @@ public `globalCommands.commands` object (or dynamic gesture binding). The add-on
 - On profile switch, handle `post_configProfileSwitch(prevConf=...)` before the vision handler re-syncs
   providers (registration order); there is no public pre-profile-switch event. The vision handler
   registers its own post hook in `postGuiInit`; M0 verified that the coordinator can run first and that
-  the handler swaps providers correctly. The coordinator mirrors per-profile suppression state and never
-  logs `prevConf` or profile/application names.
+  the handler swaps providers correctly. The coordinator mirrors per-profile suppression state
+  (keyed by the active profile object), resolves a profile's stored snapshot when session memory has
+  none, persists snapshot keys on guarded saves (including manual built-in re-enables), clears the
+  memory keys on configuration reset, and never logs `prevConf` or profile/application names.
 
 ### 7.6 Guard against manual re-enabling
 
@@ -732,7 +757,9 @@ announce once per session:
 > "Built-in magnifier disabled because Visual Tools magnifier is active."
 
 This makes the requirement enforceable even if the user toggles the built-in feature in NVDA's
-settings dialog. If the user wants the built-in back, they must disable the add-on feature first.
+settings dialog. The coordinator saves the latest built-in choice in the active profile snapshot
+so disabling the add-on feature (or restarting NVDA) restores that choice. If the user wants the
+built-in back immediately, they must disable the add-on feature first.
 
 ### 7.7 Gesture routing
 
@@ -741,24 +768,24 @@ in the add-on plugin and route them:
 
 | Gesture | Add-on magnifier active | Add-on magnifier inactive |
 |---|---|---|
-| `NVDA+shift+w` | toggle add-on magnifier | delegate via public `globalCommands.commands.script_toggleMagnifier(gesture)` |
+| `NVDA+shift+w` | stop add-on magnifier | delegate via public `globalCommands.commands.script_toggleMagnifier(gesture)` |
 | `NVDA+shift+=` | add-on zoom in | delegate to built-in |
 | `NVDA+shift+-` | add-on zoom out | delegate to built-in |
 | `NVDA+shift+i` | add-on filter cycle | delegate to built-in |
 | `NVDA+alt+arrows` | add-on pan | delegate to built-in |
 | `NVDA+shift+alt+arrows` | add-on pan to edge | delegate to built-in |
 | `NVDA+shift+l` | add-on overview | delegate to built-in |
-| view cycle (unassigned) | announce full-screen-only limitation | delegate to built-in |
-| follow/tracking toggles | add-on equivalents | delegate to built-in |
+| view cycle (unassigned default) | announce full-screen-only limitation and suggest disabling the Visual Tools magnifier | announce the command is not available (no built-in view-cycle global command) |
+| follow/tracking toggles (unassigned defaults) | add-on equivalents | delegate to built-in |
 
 Binding all magnifier gestures is intentional: `NVDA+shift+=` starts the built-in magnifier if it is
 not running, so shadowing only the toggle is not enough. Keep the delegation table in one place and
 test every gesture.
 
 Avoid using `Alt` in new default gestures where possible (#20951). If a built-in gesture has no
-add-on equivalent in v1 (e.g. fixed/docked/lens view cycle), do not silently swallow it: either
-delegate to the built-in (which is suppressed and will report "not active") or show a clear
-"not available in Visual Tools" message.
+add-on equivalent in v1 (e.g. fixed/docked/lens view cycle), do not silently swallow it: the
+active add-on announces the full-screen-only limitation, and the inactive add-on announces a clear
+"not available" message because NVDA exposes no built-in view-cycle global command to delegate to.
 
 ### 7.8 Uninstall/disable safety
 
@@ -793,15 +820,18 @@ delegate to the built-in (which is suppressed and will report "not active") or s
 - `updateIntervalMs` (int; default **30**, advanced; measured at 12 ms = 5.4% of one core, at 30 ms =
   2.73% total vs 0.39% baseline — §14 finding #59).
 - `announceTrackingFailure` (bool).
-- `conflictCheck` (`process`/`window`/`transform`/`all`; advanced).
+- `conflictCheck` (`window`/`transform`/`all`; legacy `process` maps to `window`; advanced).
+- `overviewIdleMs` (int, 1000–60000; default 5000).
 - `lastError` (string; diagnostics, not user-editable).
 
 ### 8.2 Highlighter (`config.conf["vision"]["nvdaVisualToolsHighlighter"]`)
 
 - `enabled` (bool; managed by the vision framework).
+- `schemaVersion` (int, currently 1; unsupported values log a warning and use version 1 defaults).
 - `defaultColor`, `defaultWidth`, `defaultStyle`, `defaultMargin`.
 - `suppressCaretOutlineInEditableFields` (bool; default true).
-- `rules`: ordered by `priority`; fields as in §6.6.
+- `rules`: ordered by `priority`; fields as in §6.6. Rules are parsed and sorted by priority before
+  the 200-rule cap is applied, and overflow/invalid entries are reported as warnings and skipped.
 - The scalar provider keys are registered in the config spec at startup (`shared.ensureVisionSpecs`)
   so malformed hand-edited values fall back through the normal config validator; nested rule
   subsections stay validated per-rule by the panel/parser.
@@ -818,8 +848,11 @@ spec and is semantically the built-in feature's section.
 
 ## 9. NVDA integration
 
-- `manifest.ini`: `minimumNVDAVersion` set to the first version whose public API surface the add-on
-  relies on (likely 2026.1), `lastTestedNVDAVersion = 2026.3.1`; update after each test cycle.
+- `manifest.ini`: `minimumNVDAVersion = 2026.1.0` (first version whose public API surface the add-on
+  relies on) and `lastTestedNVDAVersion = 2026.2.0` (the newest API version in
+  `nvaccess/addon-datastore-transform/nvdaAPIVersions.json` at release time; the manual integration pass
+  also covered NVDA 2026.3.2). Both use the three-part API version format; update after each test
+  cycle.
 - `globalPlugins/nvdaVisualTools/__init__.py`: `GlobalPlugin` with lifecycle, scripts, and settings
   registration.
 - Settings: one **Visual Tools** category hosts the magnifier (v1) and, post-v1, the reading section;
@@ -847,9 +880,9 @@ panels** and **gestures**. All features are reachable from the NVDA menu (`NVDA+
 
 | Surface | Path | Contents |
 |---|---|---|
-| Visual Tools settings panel — Magnifier section | NVDA menu → Preferences → Settings → **Visual Tools** (one dedicated category, `gui.SettingsPanel` registered by the GlobalPlugin) | Enable checkbox (user intent, §8.1); zoom level + step; tracking targets (focus/caret/review/navigator/mouse); `preferCaret`; center/relative tracking; color filter; pan step; advanced group (update interval, conflict check, failure announcements); **"Restore built-in magnifier and highlight"** button (§7.8); read-only diagnostics (active state, last error, conflict result) |
+| Visual Tools settings panel — Magnifier section | NVDA menu → Preferences → Settings → **Visual Tools** (one dedicated category, `gui.SettingsPanel` registered by the GlobalPlugin) | Enable checkbox (user intent, §8.1); zoom level + step; tracking targets (focus/caret/review/navigator/mouse); `preferCaret`; center/relative tracking; color filter; pan step; overview idle time; advanced group (update interval, conflict check, failure announcements); full-screen-only limitation note; **"Restore built-in magnifier and highlight"** button (§7.8); read-only diagnostics (active state, last error, conflict result: None/Windows Magnifier detected/Another magnifier transform detected/Could not determine) |
 | Visual Tools settings panel — Reading section (post-v1) | Same **Visual Tools** category (no second top-level category) | Common A/C/B preferences, speech/rate policy, in-place outline, ticker, and reader appearance; read-only privacy-safe diagnostics; config under `[nvdaVisualTools][reading]`; never persists an active session |
-| Highlighter settings panel | NVDA menu → Preferences → Settings → **Vision** → "Visual Tools Highlight" (location required by the vision framework) | Enable checkbox applied immediately via `providerControl` (§6.6); default color/width/style/margin; hide extra caret outline in editable fields; per-context overrides (§6.3); rule editor: add/remove/reorder rules matching role/app/window class (§6.2); color-key collision warning (§6.5) |
+| Highlighter settings panel | NVDA menu → Preferences → Settings → **Vision** → "Visual Tools Highlight" (location required by the vision framework) | Enable checkbox applied on OK/Apply via `providerControl` (§6.6); default color/width/style/margin; hide extra caret outline in editable fields; per-context overrides via target rules (§6.3); rule editor: add/edit/remove rules matching target/role/app/window class, with the Priority field controlling evaluation order (lower wins, §6.2); color-key collision warning shown under both color fields (§6.5) |
 | Quick commands | Gestures (§7.7); listed and remappable under NVDA menu → Preferences → **Input Gestures** | Toggle magnifier, zoom in/out, filter cycle, pan, overview; post-v1 reading mode/pause/stop commands. Every script defines a `category` (e.g. "Visual Tools") and a translatable `__doc__` so it is discoverable and grouped in the Input Gestures dialog |
 | Help | Add-on help (`doc/<lang>/readme.html`, English/Czech) via NVDA menu → Help | Commands, settings locations, limitations, uninstall/restore note |
 
@@ -863,10 +896,16 @@ UX notes:
   controls, and controls inside a `wx.StaticBoxSizer` are parented to the static box. This is required
   for NVDA to announce the label when focus enters the control.
 - Enabling either feature from its panel goes through the coordinator (§7); the panel never
-  bypasses mutual exclusivity. Disabling restores the built-in feature per the snapshot.
-- Enable checkboxes apply immediately (parity with NVDA's built-in magnifier and vision provider
-  panels), but both panels implement `onDiscard()` so Cancel restores the feature state captured
-  when the dialog opened. The remaining magnifier/highlighter options apply on OK/Apply.
+  bypasses mutual exclusivity. Disabling restores the built-in feature per the snapshot. If the user
+  turns a built-in feature back on while its add-on counterpart is active, the coordinator suppresses
+  it again, announces once which built-in feature was disabled, and remembers the latest built-in
+  choice in the profile snapshot for the next disable/restart.
+- The Visual Tools magnifier enable checkbox applies immediately (parity with NVDA's built-in
+  magnifier panel) and `onDiscard()` restores the state captured when the dialog opened, so Cancel
+  reverts it. The remaining magnifier options apply on OK/Apply.
+- The highlighter enable checkbox applies on OK/Apply together with all other highlighter options;
+  Cancel discards everything. This avoids NVDA's parent `VisionSettingsPanel.onDiscard()` provider
+  reconciliation running after a failed immediate-restore attempt outside the coordinator.
 - If loading the rule list fails, the rule list and its buttons are disabled and `onSave` skips
   writing `rules`, so a malformed config cannot silently overwrite the user's existing rules; hand-
   edited role/context/style spelling is normalized on load so opening and confirming a rule does not
@@ -972,11 +1011,11 @@ so M0–M5 can be checked against it.
 | ID | Decision | Implementation consequence |
 |---|---|---|
 | D1 | **Public-API magnifier, no `_magnifier` fork** (Option A, confirmed; §16) | Windows Mag API + NVDA public APIs + documented extension points; exclusivity via `config` + gesture shadowing; delegation via public `globalCommands.commands`; no forked NVDA code. Upstream contributions optional, never a dependency |
-| D2 | **Full-screen only in v1** | Fixed/docked/lens are not implemented; view-cycle gesture announces the limitation; settings documents it; revisit after parity |
+| D2 | **Full-screen only in v1** | Fixed/docked/lens are not implemented; view-cycle gesture announces the limitation and suggests disabling the Visual Tools magnifier for built-in views; settings documents it; revisit after parity |
 | D3 | **Focus + navigator + browse mode + math** | Register `post_focusChange`, `post_reviewMove`, `post_browseModeMove`, `post_mathNavigation`; no caret/mouse/foreground contexts in v1 |
 | D4 | **Role first**, optional app/window overrides | Rules match `role`, `appName`, `windowClassName`; sort by explicit `priority`; default profile fallback; store role enum names |
-| D5 | **Session-scoped suppression** | Never persist built-in disabled; save guard; restore on disable/terminate; `onUninstall` restore; startup repair |
-| D6 | **Windows 10/11; NVDA 2026.1–2026.3.1; installed + portable** | `manifest.ini` range and version gate; portable input-transform limitation documented; manual matrix covers both |
+| D5 | **Session-scoped suppression** | Never persist built-in disabled; save guard; per-profile stored snapshots; restore on disable/terminate; per-profile `onUninstall` restore; startup repair; config reset/profile switch reconciliation |
+| D6 | **Windows 10/11; NVDA 2026.1–2026.3.2; installed + portable** | `manifest.ini` API version range (`2026.1.0`–`2026.2.0` store API values) and version gate; portable input-transform limitation documented; manual matrix covers both |
 | D7 | **Color-key rendering first** | v1 uses `SetLayeredWindowAttributes`; M0 spikes `UpdateLayeredWindow` only if edge quality fails; no background fills |
 
 ## 13. Test plan and acceptance criteria
@@ -1030,7 +1069,7 @@ M0 is a throwaway spike, not shippable code. It is complete only when all of the
 
 ### Manual matrix
 
-- Windows 10 and 11; NVDA 2026.1, 2026.2, 2026.3.1.
+- Windows 10 and 11; NVDA 2026.1, 2026.2, 2026.3.2.
 - DPI 100%, 150%, 200%; single and dual monitor; negative coordinates.
 - Installed vs. portable NVDA (input transform difference).
 - Windows Magnifier off, on at 100%, on at 200%.
@@ -1221,7 +1260,8 @@ task ownership. Authoritative details: `ASSISTIVE_READING_MODES_DESIGN.md` v0.3.
     idempotent registration (§6.1, §7.5).
 33. **Provider start failures are silent at startup** → configured-vs-active post-check restores the
     built-in (§6.7).
-34. **Settings panel must use the framework `providerControl`**, applied immediately on checkbox (§6.6).
+34. **Settings panel must use the framework `providerControl`**, applied on OK/Apply for the
+    highlighter enable checkbox and immediately (reverted on Cancel) for the magnifier checkbox (§6.6, §9.1).
 35. **Math arrives as an explicit rect via `post_mathNavigation`** (no MATH context); browse-role
     lookup clarified (§6.1, §6.3).
 36. **Rendering improvements:** non-black color key (black outlines possible) + `SmoothingModeNone`

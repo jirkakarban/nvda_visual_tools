@@ -1,0 +1,400 @@
+"""Behavior tests for magnifier lifecycle: unexpected-stop notification and shutdown."""
+
+import builtins
+import importlib.util
+import sys
+import types
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parent.parent
+
+STATE = {
+	"curtain": False,
+	"messages": [],
+	"timers": [],
+}
+
+
+class FakeTimer:
+	def __init__(self, delay, callback):
+		self.delay = delay
+		self.callback = callback
+		self.stopped = False
+		STATE["timers"].append(self)
+
+	def Stop(self):
+		self.stopped = True
+
+
+class FakeMagApi:
+	def __init__(self):
+		self.initialized = True
+		self.resetCalls = 0
+		self.releaseCalls = 0
+		self.colorCalls = []
+		self.transformCalls = []
+
+	def initialize(self):
+		self.initialized = True
+
+	def reset(self):
+		self.resetCalls += 1
+		self.initialized = False
+
+	def releasePreservedInitialization(self):
+		self.releaseCalls += 1
+		self.initialized = False
+
+	def setColorEffect(self, filterName):
+		self.colorCalls.append(filterName)
+
+	def setTransform(self, *args):
+		self.transformCalls.append(args)
+
+	def detectsWindowsMagnifier(self):
+		return False
+
+	def detectsMagnifierTransform(self):
+		return False
+
+	def refreshDisplay(self):
+		pass
+
+
+class FakeTracker:
+	def __init__(self, settings):
+		self.settings = settings
+		self.resetCalls = 0
+
+	def reset(self):
+		self.resetCalls += 1
+
+	def getCurrentPoint(self):
+		return SimpleNamespace(x=0, y=0)
+
+	def takeUnavailableAnnouncement(self):
+		return False
+
+
+class FakeOverview:
+	active = False
+
+	def __init__(self, settings, setZoom, announce):
+		self.settings = settings
+		self.setZoom = setZoom
+		self.announce = announce
+		self.cancelCalls = 0
+
+	def cancel(self):
+		self.cancelCalls += 1
+
+	def resetIdle(self):
+		pass
+
+	def toggle(self):
+		pass
+
+
+def _load_base_module():
+	stubNames = ("addonHandler", "ui", "winUser", "wx", "logHandler")
+	saved = {name: sys.modules.get(name) for name in stubNames}
+
+	addonHandler = types.ModuleType("addonHandler")
+	addonHandler.initTranslation = lambda: None
+
+	ui = types.ModuleType("ui")
+	ui.message = lambda message: STATE["messages"].append(message)
+
+	winUser = types.ModuleType("winUser")
+	winUser.getCursorPos = lambda: (0, 0)
+	winUser.getAsyncKeyState = lambda vk: 0
+	winUser.VK_LBUTTON = 1
+
+	wx = types.ModuleType("wx")
+	wx.CallLater = lambda delay, callback: FakeTimer(delay, callback)
+
+	logHandler = types.ModuleType("logHandler")
+	logHandler.log = SimpleNamespace(
+		debug=lambda *a, **k: None,
+		debugWarning=lambda *a, **k: None,
+		info=lambda *a, **k: None,
+		warning=lambda *a, **k: None,
+		error=lambda *a, **k: None,
+		exception=lambda *a, **k: None,
+	)
+
+	for name, module in (
+		("addonHandler", addonHandler),
+		("ui", ui),
+		("winUser", winUser),
+		("wx", wx),
+		("logHandler", logHandler),
+	):
+		sys.modules[name] = module
+
+	pkg = types.ModuleType("vt_mctrl_pkg")
+	pkg.__path__ = []
+	magPkg = types.ModuleType("vt_mctrl_pkg.magnifier")
+	magPkg.__path__ = []
+
+	nvdaCompat = types.ModuleType("vt_mctrl_pkg.nvdaCompat")
+	nvdaCompat.screenCurtainEnabled = lambda: STATE["curtain"]
+	nvdaCompat.winUser = winUser
+
+	geometry = types.ModuleType("vt_mctrl_pkg.magnifier.geometry")
+	geometry.centerSourceRect = lambda *a, **k: (0, 0, 1920, 1080)
+	geometry.relativeSourceRect = lambda *a, **k: (0, 0, 1920, 1080)
+	geometry.panSourceRect = lambda left, top, width, height, *a, **k: (left, top, width, height)
+	geometry.edgeSourceRect = lambda edge, width, height, *a, **k: (0, 0, width, height)
+
+	config = types.ModuleType("vt_mctrl_pkg.magnifier.config")
+
+	class MagnifierSettings:
+		pass
+
+	config.MagnifierSettings = MagnifierSettings
+
+	errorHandling = types.ModuleType("vt_mctrl_pkg.magnifier.errorHandling")
+
+	class MagnifierStartError(Exception):
+		def __init__(self, message):
+			super().__init__(message)
+			self.message = message
+
+	class RateLimitedLogger:
+		def log(self, key, message, level="warning", exc_info=False):
+			pass
+
+	errorHandling.MagnifierStartError = MagnifierStartError
+	errorHandling.RateLimitedLogger = RateLimitedLogger
+
+	filterHandler = types.ModuleType("vt_mctrl_pkg.magnifier.filterHandler")
+	filterHandler.filterChangeAllowed = lambda *a, **k: True
+	filterHandler.nextFilter = lambda name: "normal"
+
+	focusManager = types.ModuleType("vt_mctrl_pkg.magnifier.focusManager")
+	focusManager.FocusManager = FakeTracker
+
+	fullscreen = types.ModuleType("vt_mctrl_pkg.magnifier.fullscreen")
+	fullscreen.MagApi = FakeMagApi
+
+	spotlight = types.ModuleType("vt_mctrl_pkg.magnifier.spotlight")
+	spotlight.OverviewManager = FakeOverview
+
+	modules = {
+		"vt_mctrl_pkg": pkg,
+		"vt_mctrl_pkg.nvdaCompat": nvdaCompat,
+		"vt_mctrl_pkg.magnifier": magPkg,
+		"vt_mctrl_pkg.magnifier.geometry": geometry,
+		"vt_mctrl_pkg.magnifier.config": config,
+		"vt_mctrl_pkg.magnifier.errorHandling": errorHandling,
+		"vt_mctrl_pkg.magnifier.filterHandler": filterHandler,
+		"vt_mctrl_pkg.magnifier.focusManager": focusManager,
+		"vt_mctrl_pkg.magnifier.fullscreen": fullscreen,
+		"vt_mctrl_pkg.magnifier.spotlight": spotlight,
+	}
+	sys.modules.update(modules)
+	pkg.__dict__.update(
+		nvdaCompat=nvdaCompat,
+	)
+	magPkg.__dict__.update(
+		geometry=geometry,
+		config=config,
+		errorHandling=errorHandling,
+		filterHandler=filterHandler,
+		focusManager=focusManager,
+		fullscreen=fullscreen,
+		spotlight=spotlight,
+	)
+
+	try:
+		spec = importlib.util.spec_from_file_location(
+			"vt_mctrl_pkg.magnifier.base",
+			ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/base.py",
+		)
+		module = importlib.util.module_from_spec(spec)
+		sys.modules[spec.name] = module
+		spec.loader.exec_module(module)
+		return module
+	finally:
+		for name, old in saved.items():
+			if old is None:
+				sys.modules.pop(name, None)
+			else:
+				sys.modules[name] = old
+		for name in list(modules) + ["vt_mctrl_pkg.magnifier.base"]:
+			sys.modules.pop(name, None)
+
+
+baseModule = _load_base_module()
+
+
+def _settings(**overrides):
+	values = {
+		"enabled": True,
+		"zoomLevel": 200,
+		"colorFilter": "normal",
+		"trackingMode": "center",
+		"updateIntervalMs": 30,
+		"overviewIdleMs": 5000,
+		"panStepPercent": 10,
+		"conflictCheck": "all",
+		"announceTrackingFailure": True,
+		"lastError": "",
+		"saveCalls": 0,
+	}
+	values.update(overrides)
+	settings = SimpleNamespace(**values)
+
+	def save():
+		settings.saveCalls += 1
+
+	settings.save = save
+	return settings
+
+
+class MagnifierLifecycleTests(unittest.TestCase):
+	def setUp(self):
+		STATE["curtain"] = False
+		STATE["messages"].clear()
+		STATE["timers"].clear()
+		self.oldUnderscore = getattr(builtins, "_", None)
+		builtins._ = lambda value: value
+
+	def tearDown(self):
+		if self.oldUnderscore is None:
+			del builtins._
+		else:
+			builtins._ = self.oldUnderscore
+
+	def test_repeated_errors_notify_unexpected_stop_once(self):
+		notifications = []
+		settings = _settings()
+		controller = baseModule.MagnifierController(
+			settings,
+			onUnexpectedStop=lambda: notifications.append(True),
+		)
+		controller._active = True
+
+		def failingTransform():
+			raise RuntimeError("transform failed")
+
+		controller._applyTransform = failingTransform
+		for _ in range(baseModule._MAX_CONSECUTIVE_ERRORS):
+			controller._onTimer()
+
+		self.assertFalse(controller.isActive)
+		self.assertEqual(notifications, [True])
+		self.assertEqual(controller._api.resetCalls, 1)
+		self.assertEqual(controller._overview.cancelCalls, 1)
+		self.assertEqual(controller._tracker.resetCalls, 1)
+		self.assertEqual(
+			settings.lastError,
+			"The magnifier stopped because of repeated errors.",
+		)
+		self.assertEqual(settings.saveCalls, 1)
+		self.assertEqual(
+			STATE["messages"],
+			["The magnifier stopped because of repeated errors."],
+		)
+
+	def test_callback_failure_is_isolated(self):
+		settings = _settings()
+		controller = baseModule.MagnifierController(
+			settings,
+			onUnexpectedStop=lambda: (_ for _ in ()).throw(RuntimeError("callback failed")),
+		)
+		controller._active = True
+		controller._applyTransform = lambda: (_ for _ in ()).throw(RuntimeError("failed"))
+		for _ in range(baseModule._MAX_CONSECUTIVE_ERRORS):
+			controller._onTimer()
+		self.assertFalse(controller.isActive)
+		self.assertEqual(
+			STATE["messages"],
+			["The magnifier stopped because of repeated errors."],
+		)
+
+	def test_clear_last_error_on_start_and_stop(self):
+		settings = _settings(lastError="old error")
+		controller = baseModule.MagnifierController(settings)
+		controller._api = FakeMagApi()
+		controller._applyFilter = lambda: None
+		controller._applyTransform = lambda: None
+		controller.start()
+		self.assertEqual(settings.lastError, "")
+		self.assertEqual(settings.saveCalls, 1)
+
+		settings.lastError = "old error again"
+		controller.stop(persist=True)
+		self.assertEqual(settings.lastError, "")
+		self.assertFalse(settings.enabled)
+		self.assertEqual(controller._api.resetCalls, 1)
+
+	def test_shutdown_during_curtain_releases_init_without_restarting(self):
+		settings = _settings(enabled=True)
+		controller = baseModule.MagnifierController(settings)
+		controller._api = FakeMagApi()
+		controller._api.initialized = True
+		STATE["curtain"] = True
+		controller._active = True
+		controller._schedule()
+		mainTimer = controller._timer
+
+		controller.shutdown()
+
+		self.assertTrue(controller._shutdown)
+		self.assertFalse(controller.isActive)
+		self.assertTrue(mainTimer.stopped)
+		self.assertTrue(controller._curtainStopped)
+		self.assertIsNotNone(controller._curtainCheckTimer)
+		# Shared Magnification API state belongs to Screen Curtain while it is active.
+		self.assertEqual(controller._api.resetCalls, 0)
+		self.assertEqual(controller._api.releaseCalls, 0)
+
+		# Screen Curtain clears: only our preserved initialization is released, no restart.
+		STATE["curtain"] = False
+		controller._checkCurtain()
+		self.assertEqual(controller._api.releaseCalls, 1)
+		self.assertEqual(controller._api.resetCalls, 0)
+		self.assertFalse(controller._curtainStopped)
+		self.assertFalse(controller.isActive)
+		self.assertIsNone(controller._timer)
+		self.assertEqual(controller._api.transformCalls, [])
+
+	def test_shutdown_without_curtain_resets_api_and_cancels_timers(self):
+		settings = _settings(enabled=True)
+		controller = baseModule.MagnifierController(settings)
+		controller._api = FakeMagApi()
+		controller._active = True
+		controller._schedule()
+		mainTimer = controller._timer
+		controller._curtainCheckTimer = FakeTimer(500, controller._checkCurtain)
+
+		controller.shutdown()
+
+		self.assertTrue(controller._shutdown)
+		self.assertFalse(controller.isActive)
+		self.assertTrue(mainTimer.stopped)
+		self.assertTrue(controller._curtainCheckTimer is None)
+		self.assertEqual(controller._api.resetCalls, 1)
+		self.assertEqual(controller._api.releaseCalls, 0)
+
+	def test_shutdown_after_earlier_curtain_stop_releases_preserved_init(self):
+		settings = _settings(enabled=True)
+		controller = baseModule.MagnifierController(settings)
+		controller._api = FakeMagApi()
+		controller._api.initialized = True
+		# Simulate having stopped earlier for the curtain, then curtain cleared before shutdown.
+		controller._curtainStopped = True
+		controller._curtainCheckTimer = FakeTimer(500, controller._checkCurtain)
+		controller.shutdown()
+		self.assertTrue(controller._curtainCheckTimer is None)
+		self.assertEqual(controller._api.releaseCalls, 1)
+		self.assertEqual(controller._api.resetCalls, 0)
+		self.assertFalse(controller.isActive)
+
+
+if __name__ == "__main__":
+	unittest.main()

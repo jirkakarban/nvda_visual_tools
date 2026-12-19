@@ -4,6 +4,8 @@ import ctypes
 from ctypes import byref
 from ctypes.wintypes import BOOL, RECT
 
+import wx
+
 import addonHandler
 
 addonHandler.initTranslation()
@@ -43,7 +45,11 @@ class MagApi:
 
 	def __init__(self):
 		self._initialized = False
-		self._inputTransformSupported = nvdaCompat.hasUiAccess()
+		# Never call MagSetInputTransform when the secure-desktop hook is unavailable:
+		# without the hook we cannot know whether the secure desktop is active.
+		self._inputTransformSupported = bool(nvdaCompat.hasUiAccess()) and (
+			getattr(nvdaCompat, "secureDesktop", object()) is not None
+		)
 		self._displayWidth = 0
 		self._displayHeight = 0
 		self._lastTransform = None
@@ -81,8 +87,6 @@ class MagApi:
 
 	def _readDisplaySize(self):
 		try:
-			import wx
-
 			rect = wx.Display(0).GetGeometry()
 			return int(rect.width), int(rect.height)
 		except Exception:
@@ -112,7 +116,11 @@ class MagApi:
 		self._initialized = True
 		self._lastTransform = None
 		self._lastFilter = None
-		self._inputTransformSupported = nvdaCompat.hasUiAccess()
+		# Keep the secure-desktop hook guard from __init__: without the hook we cannot
+		# know the secure desktop state, so input remapping must stay disabled.
+		self._inputTransformSupported = bool(nvdaCompat.hasUiAccess()) and (
+			getattr(nvdaCompat, "secureDesktop", object()) is not None
+		)
 		log.info(
 			"Visual Tools: MagInitialize OK display=%sx%s uiaccess=%s",
 			self._displayWidth,
@@ -124,11 +132,11 @@ class MagApi:
 			nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect("normal"))
 			self._lastFilter = "normal"
 		except OSError:
-			pass
+			log.debugWarning("Visual Tools: could not reset fullscreen color effect", exc_info=True)
 		try:
 			nvdaCompat.magSetFullscreenTransform(1.0, 0, 0)
 		except OSError:
-			pass
+			log.debugWarning("Visual Tools: could not reset fullscreen transform", exc_info=True)
 
 	def _colorEffect(self, filterName):
 		matrix = filterHandler.matrixFor(filterName)
@@ -188,16 +196,16 @@ class MagApi:
 				neutral = RECT(0, 0, self._displayWidth, self._displayHeight)
 				nvdaCompat.magSetInputTransform(False, byref(neutral), byref(neutral))
 		except OSError:
-			pass
+			log.debugWarning("Visual Tools: could not reset input transform", exc_info=True)
 		try:
 			nvdaCompat.magSetFullscreenTransform(1.0, 0, 0)
 			nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect("normal"))
 		except OSError:
-			pass
+			log.debugWarning("Visual Tools: could not reset magnification state", exc_info=True)
 		try:
 			nvdaCompat.magnification.MagUninitialize()
 		except OSError:
-			pass
+			log.debugWarning("Visual Tools: could not uninitialize magnification API", exc_info=True)
 		self._initialized = False
 		self._lastTransform = None
 		self._lastFilter = None
@@ -218,4 +226,4 @@ class MagApi:
 		try:
 			nvdaCompat.magnification.MagUninitialize()
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: MagUninitialize failed during preserved release", exc_info=True)

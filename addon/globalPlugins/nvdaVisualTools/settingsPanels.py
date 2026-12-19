@@ -13,6 +13,7 @@ addonHandler.initTranslation()
 import config  # noqa: E402
 import controlTypes  # noqa: E402
 import gui  # noqa: E402
+import ui  # noqa: E402
 from gui import guiHelper  # noqa: E402
 from gui.settingsDialogs import SettingsPanel  # noqa: E402
 from logHandler import log  # noqa: E402
@@ -79,17 +80,14 @@ def _showColorDialog(parent, textCtrl):
 
 
 def _addColorRow(parent, helper, label, value):
-	"""Add a color text field with a live swatch and the standard Windows color picker."""
-	row = wx.BoxSizer(wx.HORIZONTAL)
-	row.Add(wx.StaticText(parent, label=label), flag=wx.ALIGN_CENTER_VERTICAL)
-	row.AddSpacer(guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL)
-	textCtrl = wx.TextCtrl(parent, value=value)
-	textCtrl.SetName(label)
-	row.Add(textCtrl, proportion=1, flag=wx.ALIGN_CENTER_VERTICAL)
+	"""Add an accessible labeled color field with a live swatch and color picker."""
+	textCtrl = helper.addLabeledControl(label, wx.TextCtrl, value=value)
 	swatch = wx.Panel(parent, size=(24, 24), style=wx.BORDER_SIMPLE)
 	# Translators: Accessible name of the color preview swatch next to a color field.
 	# SetLabel (not SetName) updates the native window text that MSAA/NVDA exposes.
 	swatch.SetLabel(_("Selected color"))
+	warning = wx.StaticText(parent, label="")
+	warningShown = [False]
 
 	def updateSwatch(event=None):
 		value = textCtrl.GetValue()
@@ -98,13 +96,34 @@ def _addColorRow(parent, helper, label, value):
 		else:
 			swatch.SetBackgroundColour(wx.SystemSettings.GetColour(wx.SYS_COLOUR_BTNFACE))
 		swatch.Refresh()
+		showWarning = shared.isValidColor(value) and value.upper() == objectTypes.COLOR_KEY_COLOR
+		if showWarning != warningShown[0]:
+			warningShown[0] = showWarning
+			warning.SetLabel(
+				# Translators: Warning shown when an outline color equals the reserved transparency key.
+				_(
+					"Pure magenta #FF00FF is reserved for transparency. Outlines using it are "
+					"drawn slightly shifted.",
+				)
+				if showWarning
+				else "",
+			)
+			try:
+				top = parent.GetTopLevelParent() if hasattr(parent, "GetTopLevelParent") else parent
+				if hasattr(top, "Layout"):
+					top.Layout()
+			except Exception:
+				log.debugWarning("Visual Tools: could not relayout color warning", exc_info=True)
 
 	button = wx.Button(parent, label=_("Choose…"))
 	textCtrl.Bind(wx.EVT_TEXT, updateSwatch)
 	button.Bind(wx.EVT_BUTTON, lambda event: _showColorDialog(parent, textCtrl))
-	row.Add(swatch, flag=wx.ALIGN_CENTER_VERTICAL | wx.LEFT, border=6)
-	row.Add(button, flag=wx.LEFT, border=6)
+	row = wx.BoxSizer(wx.HORIZONTAL)
+	row.Add(swatch, flag=wx.ALIGN_CENTER_VERTICAL)
+	row.AddSpacer(guiHelper.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL)
+	row.Add(button, flag=wx.ALIGN_CENTER_VERTICAL)
 	helper.addItem(row, flag=wx.EXPAND)
+	helper.addItem(warning, flag=wx.EXPAND)
 	updateSwatch()
 	return textCtrl
 
@@ -240,6 +259,14 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			),
 		)
 		pointer.Wrap(self.GetClientSize().width or 500)
+		# Translators: Full-screen limitation of the Visual Tools magnifier.
+		limitation = sHelper.addItem(
+			wx.StaticText(
+				self,
+				label=_("Only the full-screen magnifier view is available in Visual Tools."),
+			),
+		)
+		limitation.Wrap(self.GetClientSize().width or 500)
 
 		self.diagnostics = sHelper.addItem(wx.StaticText(self, label=""))
 		self.diagnostics.SetName(_("Diagnostics"))
@@ -248,7 +275,11 @@ class VisualToolsSettingsPanel(SettingsPanel):
 	def _onEnableChanged(self, event):
 		if not self._coordinator:
 			return
-		self._coordinator.setMagnifierEnabled(self.enabledCheck.GetValue())
+		try:
+			self._coordinator.setMagnifierEnabled(self.enabledCheck.GetValue())
+		except Exception:
+			log.error("Visual Tools: magnifier enable toggle failed", exc_info=True)
+			ui.message(_("The magnifier settings could not be applied."))
 		self._refreshDiagnostics()
 
 	def onDiscard(self):
@@ -256,16 +287,35 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		initial = getattr(self, "_enabledInitially", None)
 		if not self._coordinator or initial is None:
 			return
-		if bool(self._coordinator.settings.enabled) != initial:
-			self._coordinator.setMagnifierEnabled(initial)
+		try:
+			if bool(self._coordinator.settings.enabled) != initial:
+				self._coordinator.setMagnifierEnabled(initial)
+		except Exception:
+			log.error("Visual Tools: could not restore magnifier state on cancel", exc_info=True)
 
 	def _onRestore(self, event):
 		if not self._coordinator:
 			return
-		self._coordinator.restoreBuiltInFeatures()
+		try:
+			self._coordinator.restoreBuiltInFeatures()
+		except Exception:
+			log.error("Visual Tools: restore built-in features failed", exc_info=True)
+			ui.message(_("The magnifier settings could not be applied."))
 		self._enabledInitially = False
 		self.enabledCheck.SetValue(False)
 		self._refreshDiagnostics()
+
+	def _conflictStatusLabel(self):
+		try:
+			status = self._coordinator.magnifier.conflictStatus()
+		except Exception:
+			status = "unknown"
+		return {
+			"none": _("None"),
+			"window": _("Windows Magnifier detected"),
+			"transform": _("Another magnifier transform detected"),
+			"unknown": _("Could not determine"),
+		}.get(status, _("Could not determine"))
 
 	def _refreshDiagnostics(self):
 		if not self._coordinator:
@@ -274,10 +324,11 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		active = self._coordinator.magnifier.isActive
 		lastError = self._coordinator.settings.lastError
 		self.diagnostics.SetLabel(
-			# Translators: Magnifier diagnostics; {active} and {error} are status values.
-			_("Active: {active}\nLast error: {error}").format(
+			# Translators: Magnifier diagnostics; {active}, {error} and {conflict} are status values.
+			_("Active: {active}\nLast error: {error}\nConflict check: {conflict}").format(
 				active=_("yes") if active else _("no"),
 				error=lastError or _("none"),
+				conflict=self._conflictStatusLabel(),
 			),
 		)
 
@@ -288,11 +339,18 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		if not self._coordinator:
 			return
 		settings = self._coordinator.settings
-		# Apply a pending checkbox change before saving the remaining options. The checkbox
-		# normally applies immediately; this also covers events that did not run a handler.
+		# Apply a pending checkbox change before saving the remaining options. If the checkbox
+		# is still checked but the magnifier is inactive (for example after a start failure or
+		# automatic stop), OK/Apply retries starting it.
 		requestedEnabled = self.enabledCheck.GetValue()
-		if requestedEnabled != bool(settings.enabled):
-			self._coordinator.setMagnifierEnabled(requestedEnabled)
+		if requestedEnabled != bool(settings.enabled) or (
+			requestedEnabled and not self._coordinator.magnifier.isActive
+		):
+			try:
+				self._coordinator.setMagnifierEnabled(requestedEnabled)
+			except Exception:
+				log.error("Visual Tools: could not apply magnifier enable state", exc_info=True)
+				ui.message(_("The magnifier settings could not be applied."))
 		settings.zoomLevel = self.zoomSpin.GetValue()
 		shared.writeValue(
 			("nvdaVisualTools", "magnifier", "zoomStep"),
@@ -331,8 +389,13 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		try:
 			config.conf.save()
 		except Exception:
-			log.debugWarning("Visual Tools: could not save magnifier settings", exc_info=True)
-		self._coordinator.magnifier.applySettings()
+			log.error("Visual Tools: could not save magnifier settings", exc_info=True)
+			ui.message(_("The magnifier settings could not be applied."))
+		try:
+			self._coordinator.magnifier.applySettings()
+		except Exception:
+			log.error("Visual Tools: could not apply magnifier settings", exc_info=True)
+			ui.message(_("The magnifier settings could not be applied."))
 		self._refreshDiagnostics()
 
 
@@ -346,7 +409,6 @@ class HighlighterSettingsPanel(SettingsPanel):
 		self._rules = []
 		self._ruleButtons = []
 		self._rulesLoadFailed = False
-		self._enabledInitially = bool(providerControl.getProviderInstance())
 		super().__init__(parent)
 
 	def makeSettings(self, sizer):
@@ -354,8 +416,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 		self.enabledCheck = sHelper.addItem(
 			wx.CheckBox(self, label=_("&Enable outline highlighting")),
 		)
-		self.enabledCheck.SetValue(self._enabledInitially)
-		self.enabledCheck.Bind(wx.EVT_CHECKBOX, self._onEnableChanged)
+		self.enabledCheck.SetValue(self._providerControl.getProviderInstance() is not None)
 
 		base = ("vision", "nvdaVisualToolsHighlighter")
 		styleBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Default outline"))
@@ -375,7 +436,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 			initial=shared.toInt(shared.readValue(base + ("defaultWidth",), 3), 3, 1, 20),
 		)
 		self.styleChoice = styleHelper.addLabeledControl(
-			_("Style"),
+			pgettext("outline style", "Style"),
 			wx.Choice,
 			choices=[STYLE_LABELS[key] for key in STYLE_KEYS],
 		)
@@ -385,7 +446,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 			else 0,
 		)
 		self.marginSpin = styleHelper.addLabeledControl(
-			_("Margin (px)"),
+			pgettext("outline style", "Margin (px)"),
 			wx.SpinCtrl,
 			min=0,
 			max=20,
@@ -449,64 +510,86 @@ class HighlighterSettingsPanel(SettingsPanel):
 			raw = sectionNode.get("rules", {}) if sectionNode is not None else {}
 			if not hasattr(raw, "items") and not hasattr(raw, "keys"):
 				raise ValueError("rules section is not a mapping")
-			items = raw.items() if hasattr(raw, "items") else [(key, raw[key]) for key in raw.keys()]
-			for _name, section in items:
-				rule = section.dict() if hasattr(section, "dict") else dict(section)
-				# Normalize hand-edited spelling so the rule dialog keeps the value on edit
-				# instead of silently resetting e.g. a lowercase role to "Any".
-				if "role" in rule:
-					rule["role"] = str(rule.get("role") or "").strip().upper()
-				if "context" in rule:
-					rule["context"] = str(rule.get("context") or "").strip().lower()
-				if "style" in rule:
-					rule["style"] = str(rule.get("style") or "").strip().lower()
-				rules.append(rule)
+			if hasattr(raw, "items"):
+				items = iter(raw.items())
+			else:
+				items = ((key, raw[key]) for key in raw.keys())
+			validRoles = set(controlTypes.Role.__members__)
+			for index, (_name, section) in enumerate(items, 1):
+				if index > objectTypes.MAX_RULES:
+					raise ValueError("too many outline rules")
+				rawRule = section.dict() if hasattr(section, "dict") else dict(section)
+				parsed, error = objectTypes.parseRule(rawRule, validRoles)
+				if error or parsed is None:
+					raise ValueError(error or "invalid outline rule")
+				rules.append(
+					{
+						"priority": parsed.priority,
+						"context": parsed.context,
+						"role": parsed.role,
+						"appName": parsed.appName,
+						"windowClassName": parsed.windowClassName,
+						"color": parsed.style.color,
+						"width": parsed.style.width,
+						"style": parsed.style.style,
+						"margin": parsed.style.margin,
+						"enabled": parsed.enabled,
+					},
+				)
 		except Exception:
 			self._rulesLoadFailed = True
 			rules = []
-			log.debugWarning("Visual Tools: could not load rules", exc_info=True)
+			log.warning(
+				"Visual Tools: could not load outline rules; rule editing disabled",
+				exc_info=True,
+			)
 		self._rules = rules
 		self._refreshRuleList()
+
+	def _ruleRoleLabel(self, roleName):
+		roleName = str(roleName or "").strip().upper()
+		if not roleName:
+			return pgettext("outline rule", "Any")
+		try:
+			return controlTypes.Role[roleName].displayString
+		except Exception:
+			return roleName
 
 	def _refreshRuleList(self):
 		self.ruleList.Clear()
 		for rule in self._rules:
-			target = TARGET_LABELS.get(str(rule.get("context", "") or ""), _("Any"))
-			role = str(rule.get("role", "") or _("Any"))
-			app = str(rule.get("appName", "") or _("Any"))
+			context = str(rule.get("context", "") or "")
+			target = TARGET_LABELS.get(context, TARGET_LABELS[""])
+			role = self._ruleRoleLabel(rule.get("role", ""))
+			app = str(rule.get("appName", "") or pgettext("outline rule", "Any"))
 			color = str(rule.get("color", "") or "")
 			self.ruleList.Append("%s / %s / %s / %s" % (target, role, app, color))
 		if self._rules:
 			self.ruleList.SetSelection(0)
 
-	def _onEnableChanged(self, event):
-		self._applyEnabledState(self.enabledCheck.GetValue())
-
 	def _applyEnabledState(self, enabled):
 		if not self._coordinator:
 			return
-		self._coordinator.setHighlighterEnabled(enabled, self._providerControl)
+		try:
+			self._coordinator.setHighlighterEnabled(enabled, self._providerControl)
+		except Exception:
+			log.error("Visual Tools: could not apply highlighter enable state", exc_info=True)
+			ui.message(_("The highlighter settings could not be applied."))
 		# Reflect the real provider state even when start/terminate failed.
 		self.enabledCheck.SetValue(bool(self._providerControl.getProviderInstance()))
-
-	def onDiscard(self):
-		# The checkbox takes effect immediately; Cancel restores the provider state at dialog open.
-		if not self._coordinator:
-			return
-		current = self._providerControl.getProviderInstance() is not None
-		if current != self._enabledInitially:
-			self._coordinator.setHighlighterEnabled(self._enabledInitially, self._providerControl)
-			self.enabledCheck.SetValue(bool(self._providerControl.getProviderInstance()))
 
 	def _onAddRule(self, event):
 		if self._rulesLoadFailed:
 			return
 		if len(self._rules) >= objectTypes.MAX_RULES:
+			# Translators: Shown when the rule editor reaches its safety limit.
+			limitMessage = ngettext(
+				"The maximum number of outline rules is {count}.",
+				"The maximum number of outline rules is {count}.",
+				objectTypes.MAX_RULES,
+			).format(count=objectTypes.MAX_RULES)
 			gui.messageBox(
-				# Translators: Shown when the rule editor reaches its safety limit.
-				_("The maximum number of outline rules is {count}.").format(
-					count=objectTypes.MAX_RULES,
-				),
+				limitMessage,
 				# Translators: Title of the rule-limit message.
 				_("Outline rule limit"),
 				wx.OK | wx.ICON_WARNING,
@@ -548,43 +631,56 @@ class HighlighterSettingsPanel(SettingsPanel):
 		return True
 
 	def onSave(self):
-		# Create the provider section if this is a fresh configuration, so the fail-soft
-		# writes below have a valid target. Malformed existing sections still fail soft.
 		try:
-			config.conf["vision"]["nvdaVisualToolsHighlighter"]
-		except KeyError:
+			# Create the provider section if this is a fresh configuration, so the fail-soft
+			# writes below have a valid target. Malformed existing sections still fail soft.
 			try:
-				config.conf["vision"]["nvdaVisualToolsHighlighter"] = {}
+				config.conf["vision"]["nvdaVisualToolsHighlighter"]
+			except KeyError:
+				try:
+					config.conf["vision"]["nvdaVisualToolsHighlighter"] = {}
+				except Exception:
+					log.error(
+						"Visual Tools: could not create highlighter config section",
+						exc_info=True,
+					)
 			except Exception:
-				pass
+				log.error("Visual Tools: highlighter config section is malformed", exc_info=True)
+			shared.ensureVisionProviderSpec("nvdaVisualToolsHighlighter")
+			base = ("vision", "nvdaVisualToolsHighlighter")
+			shared.writeValue(base + ("schemaVersion",), 1)
+			shared.writeValue(base + ("defaultColor",), self.colorText.GetValue())
+			shared.writeValue(base + ("defaultWidth",), self.widthSpin.GetValue())
+			shared.writeValue(base + ("defaultStyle",), STYLE_KEYS[self.styleChoice.GetSelection()])
+			shared.writeValue(base + ("defaultMargin",), self.marginSpin.GetValue())
+			shared.writeValue(
+				base + ("suppressCaretOutlineInEditableFields",),
+				self.suppressCaretCheck.GetValue(),
+			)
+			if not self._rulesLoadFailed:
+				rules = {}
+				for index, rule in enumerate(self._rules, 1):
+					rules["rule%s" % index] = rule
+				shared.writeValue(base + ("rules",), rules)
+			if self._coordinator:
+				requestedEnabled = self.enabledCheck.GetValue()
+				if requestedEnabled != (self._providerControl.getProviderInstance() is not None):
+					self._applyEnabledState(requestedEnabled)
+			try:
+				config.conf.save()
+			except Exception:
+				log.error("Visual Tools: could not save highlighter settings", exc_info=True)
+				ui.message(_("The highlighter settings could not be applied."))
+			instance = self._providerControl.getProviderInstance()
+			if instance is not None and hasattr(instance, "refreshSettings"):
+				try:
+					instance.refreshSettings()
+				except Exception:
+					log.error("Visual Tools: could not refresh highlighter settings", exc_info=True)
+					ui.message(_("The highlighter settings could not be applied."))
 		except Exception:
-			pass
-		shared.ensureVisionProviderSpec("nvdaVisualToolsHighlighter")
-		base = ("vision", "nvdaVisualToolsHighlighter")
-		shared.writeValue(base + ("defaultColor",), self.colorText.GetValue())
-		shared.writeValue(base + ("defaultWidth",), self.widthSpin.GetValue())
-		shared.writeValue(base + ("defaultStyle",), STYLE_KEYS[self.styleChoice.GetSelection()])
-		shared.writeValue(base + ("defaultMargin",), self.marginSpin.GetValue())
-		shared.writeValue(
-			base + ("suppressCaretOutlineInEditableFields",),
-			self.suppressCaretCheck.GetValue(),
-		)
-		if not self._rulesLoadFailed:
-			rules = {}
-			for index, rule in enumerate(self._rules, 1):
-				rules["rule%s" % index] = rule
-			shared.writeValue(base + ("rules",), rules)
-		if self._coordinator:
-			requestedEnabled = self.enabledCheck.GetValue()
-			if requestedEnabled != (self._providerControl.getProviderInstance() is not None):
-				self._applyEnabledState(requestedEnabled)
-		try:
-			config.conf.save()
-		except Exception:
-			log.debugWarning("Visual Tools: could not save highlighter settings", exc_info=True)
-		instance = self._providerControl.getProviderInstance()
-		if instance is not None and hasattr(instance, "refreshSettings"):
-			instance.refreshSettings()
+			log.error("Visual Tools: could not save highlighter settings", exc_info=True)
+			ui.message(_("The highlighter settings could not be applied."))
 
 
 class RuleDialog(wx.Dialog):
@@ -593,7 +689,7 @@ class RuleDialog(wx.Dialog):
 		self.rule = None
 		rule = rule or {}
 		self._roleNames = [""] + sorted(controlTypes.Role.__members__)
-		self._roleLabels = [_("Any")] + [
+		self._roleLabels = [pgettext("outline rule", "Any")] + [
 			controlTypes.Role[name].displayString for name in self._roleNames[1:]
 		]
 		sizer = wx.BoxSizer(wx.VERTICAL)
@@ -612,7 +708,8 @@ class RuleDialog(wx.Dialog):
 			wx.Choice,
 			choices=self._roleLabels,
 		)
-		self.roleChoice.SetSelection(self._roleNames.index(rule.get("role", "")) if rule.get("role", "") in self._roleNames else 0)
+		role = str(rule.get("role", "") or "").strip().upper()
+		self.roleChoice.SetSelection(self._roleNames.index(role) if role in self._roleNames else 0)
 		self.appText = sHelper.addLabeledControl(
 			_("Application"),
 			wx.TextCtrl,
@@ -637,13 +734,14 @@ class RuleDialog(wx.Dialog):
 			initial=shared.toInt(rule.get("width", 3), 3, 1, 20),
 		)
 		self.styleChoice = sHelper.addLabeledControl(
-			_("Style"),
+			pgettext("outline style", "Style"),
 			wx.Choice,
 			choices=[STYLE_LABELS[key] for key in STYLE_KEYS],
 		)
-		self.styleChoice.SetSelection(STYLE_KEYS.index(rule.get("style", "solid")) if rule.get("style", "solid") in STYLE_KEYS else 0)
+		style = str(rule.get("style", "solid") or "solid").strip().lower()
+		self.styleChoice.SetSelection(STYLE_KEYS.index(style) if style in STYLE_KEYS else 0)
 		self.marginSpin = sHelper.addLabeledControl(
-			_("Margin (px)"),
+			pgettext("outline style", "Margin (px)"),
 			wx.SpinCtrl,
 			min=0,
 			max=20,
@@ -656,7 +754,9 @@ class RuleDialog(wx.Dialog):
 			max=10000,
 			initial=shared.toInt(rule.get("priority", 50), 50, 0, 10000),
 		)
-		self.enabledCheck = sHelper.addItem(wx.CheckBox(self, label=_("Enabled")))
+		self.enabledCheck = sHelper.addItem(
+			wx.CheckBox(self, label=pgettext("outline rule", "Enabled")),
+		)
 		self.enabledCheck.SetValue(shared.toBool(rule.get("enabled", True), True))
 
 		sizer.Add(self.CreateButtonSizer(wx.OK | wx.CANCEL), flag=wx.ALL | wx.EXPAND, border=5)
@@ -677,8 +777,8 @@ class RuleDialog(wx.Dialog):
 			"priority": self.prioritySpin.GetValue(),
 			"context": self._targetKeys[self.targetChoice.GetSelection()],
 			"role": self._roleNames[self.roleChoice.GetSelection()],
-			"appName": self.appText.GetValue(),
-			"windowClassName": self.windowText.GetValue(),
+			"appName": self.appText.GetValue().strip()[: objectTypes.MAX_TEXT_FIELD],
+			"windowClassName": self.windowText.GetValue().strip()[: objectTypes.MAX_TEXT_FIELD],
 			"color": color,
 			"width": self.widthSpin.GetValue(),
 			"style": STYLE_KEYS[self.styleChoice.GetSelection()],

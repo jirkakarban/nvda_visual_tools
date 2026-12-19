@@ -64,7 +64,8 @@ there; the table shows the defaults.</p>
 <td>Toggle the Visual Tools magnifier</td>
 <td><kbd>NVDA+shift+w</kbd></td>
 <td>Starts or stops the add-on magnifier and saves the enable setting. Announces whether the
-magnifier is enabled or disabled.</td>
+magnifier is enabled or disabled. When the add-on magnifier is off, forwards the command to
+NVDA's built-in magnifier.</td>
 </tr>
 <tr>
 <td>Zoom in / Zoom out</td>
@@ -107,14 +108,16 @@ for example “Follow mouse on” or “Follow mouse off”.</td>
 <tr>
 <td>Cycle magnifier view</td>
 <td>No default gesture</td>
-<td>In this version only the full-screen view exists; the command announces that only the
-full-screen view is available.</td>
+<td>In this version only the full-screen view exists. The command announces that Visual Tools
+supports the full-screen view only and that the Visual Tools magnifier must be disabled to use
+other built-in views.</td>
 </tr>
 </tbody>
 </table>
-<p>When the add-on magnifier is off, its zoom, filter, pan, overview, and follow commands are
-forwarded to NVDA's built-in magnifier (when NVDA provides the matching command), so existing
-shortcuts keep working. The toggle command always controls the add-on magnifier.</p>
+<p>When the add-on magnifier is off, its toggle, zoom, filter, pan, overview, and follow commands
+are forwarded to NVDA's built-in magnifier (when NVDA provides the matching command), so existing
+shortcuts keep working. The Cycle magnifier view command has no built-in equivalent and announces
+that the command is not available when the add-on magnifier is off.</p>
 <p>If the magnifier is enabled in settings, it starts automatically when NVDA starts. If another
 magnifier or Screen Curtain blocks startup, NVDA announces the reason and your enabled preference
 is kept so you can retry later.</p>
@@ -122,8 +125,9 @@ is kept so you can retry later.</p>
 <h3 id="magnifier-settings">Magnifier settings (Visual Tools)</h3>
 <p>Open NVDA menu → Preferences → Settings → <strong>Visual Tools</strong>. The panel has three
 groups (<em>Magnifier</em>, <em>Tracking</em>, and <em>Advanced</em>), a restore button, a
-diagnostics line, and a note pointing to the outline highlighter settings. The <strong>Enable
-Visual Tools magnifier</strong> checkbox starts or stops the magnifier immediately;
+diagnostics line, a note that only the full-screen view is available in this version, and a note
+pointing to the outline highlighter settings. The <strong>Enable Visual Tools magnifier</strong>
+checkbox starts or stops the magnifier immediately;
 choosing Cancel restores the state it had when the dialog opened. The other
 magnifier options are applied when you confirm the dialog with OK or Apply; Cancel discards their
 unsaved changes. The settings are saved in the current NVDA configuration profile.</p>
@@ -265,17 +269,19 @@ refuses to start and announces that another magnifier application may already be
 <td>Checkbox</td>
 <td>When checked, the magnifier announces “Magnifier tracking unavailable” once when all enabled
 tracking sources have been unavailable for about one second, then stays silent until tracking works
-again. It also stores the error that caused the magnifier to stop after repeated failures in the
-Diagnostics line. Regardless of this option, the magnifier announces “The magnifier stopped because
-of repeated errors.” when it stops after consecutive errors.</td>
+again. Independently of this option, if the magnifier stops after consecutive update errors it
+stores the static message “The magnifier stopped because of repeated errors.” as the last error in
+Diagnostics and announces that message.</td>
 </tr>
 </tbody>
 </table>
 
 <p><strong>Diagnostics</strong> is a read-only status line at the bottom of the panel. It shows
-<code>Active: yes/no</code> (whether the add-on magnifier is currently running) and
-<code>Last error: none/message</code> (the last startup or tracking error, or “none”). It refreshes
-when the panel opens, when you toggle the magnifier, and when you save settings.</p>
+<code>Active: yes/no</code> (whether the add-on magnifier is currently running),
+<code>Last error: none/message</code> (the last startup or tracking error, or “none”), and
+<code>Conflict check: …</code> (the latest conflict-check result: None, Windows Magnifier
+detected, Another magnifier transform detected, or Could not determine). It refreshes when the
+panel opens, when you toggle the magnifier, and when you save settings.</p>
 
 <p><strong>Restore built-in magnifier and highlight</strong> stops and turns off both add-on
 features, restores NVDA's built-in magnifier and Visual Highlight settings from the snapshot taken
@@ -295,11 +301,9 @@ roles, applications, and window classes.</p>
 <p>Open NVDA menu → Preferences → Settings → <strong>Vision</strong> → <strong>Visual Tools
 Highlight</strong>. The panel contains the enable checkbox, the <em>Default outline</em> group, the
 <em>Behavior</em> group, and the <em>Rules</em> group. The <strong>Enable outline
-highlighting</strong> checkbox applies immediately (starts or stops the add-on provider);
-choosing Cancel restores the state it had when the dialog opened. The styling, behavior and rule
-changes are applied when you confirm the dialog with OK or Apply; Cancel discards those unsaved
-changes. If stored rules cannot be loaded, the Rules controls are disabled and existing rules are
-left unchanged.</p>
+highlighting</strong> checkbox, styling, behavior and rule changes are applied when you confirm
+the dialog with OK or Apply; Cancel discards all changes. If stored rules cannot be loaded, the
+Rules controls are disabled and existing rules are left unchanged.</p>
 
 <table>
 <thead>
@@ -474,9 +478,9 @@ showing the current color, announced as “Selected color”, and a <em>Choose�
 the standard Windows color picker. Width and margin are in pixels and scale with the display DPI,
 so outlines keep a consistent visual weight at different display scaling settings. Width values
 1–20 px and margin values 0–20 px are accepted. Pure magenta <code>#FF00FF</code> is reserved
-internally as the transparency key, so an outline color of <code>#FF00FF</code> is shifted
-slightly to remain visible. Outlines are crisp, without anti-aliasing, and v1 draws outlines only
-(no background fill).</p>
+internally as the transparency key; when that color is entered, a warning appears below the color
+field and the outline is shifted slightly to remain visible. Outlines are crisp, without
+anti-aliasing, and v1 draws outlines only (no background fill).</p>
 
 <h2 id="built-in">Built-in NVDA features</h2>
 <p>Each add-on feature replaces its NVDA built-in counterpart independently for the current
@@ -492,9 +496,13 @@ restored when you disable the add-on highlighter, remove the add-on, or if the a
 fails to start. Only one highlighter runs at a time.</li>
 </ul>
 <p>NVDA's built-in settings are never permanently changed to off by taking over; the add-on
-remembers whether each built-in feature was on before it took over. If something appears stuck,
-use <em>Restore built-in magnifier and highlight</em> in the Visual Tools settings panel (see
-above).</p>
+remembers whether each built-in feature was on before it took over. If you turn the built-in
+magnifier or Visual Highlight back on while the matching add-on feature is active, the add-on
+turns the built-in feature off again and announces “Built-in magnifier disabled because Visual
+Tools magnifier is active.” or “Built-in Visual Highlight disabled because Visual Tools
+highlighting is active.” Your latest built-in choice is remembered and respected when you disable
+the add-on feature. If something appears stuck, use <em>Restore built-in magnifier and
+highlight</em> in the Visual Tools settings panel (see above).</p>
 
 <h2 id="troubleshooting">Troubleshooting</h2>
 <ul>
@@ -504,10 +512,10 @@ magnifier. Another magnifier application may already be running.” when the Con
 Windows Magnifier. Close the conflicting magnifier or turn off Screen Curtain, then toggle the
 magnifier again. Your enabled preference is kept after a failed start, and Diagnostics shows the
 last error.</li>
-<li><strong>The magnifier stopped by itself.</strong> After repeated update errors it stops and
-announces “The magnifier stopped because of repeated errors.” Check Diagnostics for the last error
-and try enabling it again. If the problem persists, use <em>Restore built-in magnifier and
-highlight</em> or restart NVDA.</li>
+<li><strong>The magnifier stopped by itself.</strong> After repeated update errors it stops,
+restores the built-in magnifier setting, and announces “The magnifier stopped because of repeated
+errors.” Check Diagnostics for the last error and try enabling it again. If the problem persists,
+use <em>Restore built-in magnifier and highlight</em> or restart NVDA.</li>
 <li><strong>The magnifier does not follow something.</strong> Check that the corresponding Follow
 checkbox is enabled and that at least one tracking source is changing. The Follow commands save
 their changes immediately. A manual pan holds the view until a tracked point moves, you zoom, or
@@ -533,7 +541,8 @@ NVDA.</li>
 <h2 id="limitations">Limitations</h2>
 <ul>
 <li>Full-screen view only; fixed, docked, and lens views are not implemented. The Cycle magnifier
-view command only announces this limitation.</li>
+view command announces this limitation and suggests disabling the Visual Tools magnifier to use
+other built-in views.</li>
 <li>The magnifier follows the primary display in this version. Outlines may be misplaced on
 secondary displays with different display scaling; using the same scaling on all displays is
 recommended.</li>

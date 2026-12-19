@@ -61,8 +61,10 @@ files.
 - Python 3.13.17, Git 2.56.1, 7-Zip 26.06, VS Code 1.149.1.
 - GNU gettext 1.0 (`msgfmt`, `xgettext`, `msgmerge`); NVDA also bundles `msgfmt.exe` in
   `miscDeps\tools`.
-- NVDA 2026.3.2 installed for testing; the manifest's last-tested value is 2026.3.2 after the
-  Windows 11 / NVDA 2026.1, 2026.2, 2026.3.2 integration pass.
+- NVDA 2026.3.2 installed for testing. The manifest uses the three-part API format:
+  `minimumNVDAVersion = 2026.1.0` and `lastTestedNVDAVersion = 2026.2.0` (the newest value in
+  `nvdaAPIVersions.json` at release time), while the manual integration pass covered NVDA 2026.1,
+  2026.2, and 2026.3.2.
 
 ## Build
 
@@ -116,7 +118,8 @@ Automated checks (no NVDA needed):
 python -m unittest discover -s tests -v
 ```
 
-The release tests cover manifest/license metadata, catalog headers, and the forbidden-construct
+The release tests cover manifest/license metadata and API-version format, catalog headers/plural
+forms/source-string coverage, documentation structure, gesture uniqueness, and the forbidden-construct
 scan. GitHub Actions runs the same checks and builds the bundle on Windows.
 
 The 2026-12-14 integration pass used Windows 11 25H2 build 26200 at 125% scaling (single

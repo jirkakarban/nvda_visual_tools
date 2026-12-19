@@ -35,21 +35,28 @@ def _load_focus_manager():
 
 	pkg = types.ModuleType("vt_fm_pkg")
 	pkg.__path__ = []
+	magPkg = types.ModuleType("vt_fm_pkg.magnifier")
+	magPkg.__path__ = []
+	nvdaCompat = types.ModuleType("vt_fm_pkg.nvdaCompat")
+	nvdaCompat.winUser = WINUSER
+	pkg.nvdaCompat = nvdaCompat
 	sys.modules["vt_fm_pkg"] = pkg
+	sys.modules["vt_fm_pkg.magnifier"] = magPkg
+	sys.modules["vt_fm_pkg.nvdaCompat"] = nvdaCompat
 
 	# Load the real trackingHealth helper into the package namespace.
 	spec_health = importlib.util.spec_from_file_location(
-		"vt_fm_pkg.trackingHealth",
+		"vt_fm_pkg.magnifier.trackingHealth",
 		ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/trackingHealth.py",
 	)
 	trackingHealth = importlib.util.module_from_spec(spec_health)
-	sys.modules["vt_fm_pkg.trackingHealth"] = trackingHealth
+	sys.modules["vt_fm_pkg.magnifier.trackingHealth"] = trackingHealth
 	spec_health.loader.exec_module(trackingHealth)
-	pkg.trackingHealth = trackingHealth
+	magPkg.trackingHealth = trackingHealth
 
 	try:
 		spec = importlib.util.spec_from_file_location(
-			"vt_fm_pkg.focusManager",
+			"vt_fm_pkg.magnifier.focusManager",
 			ROOT / "addon/globalPlugins/nvdaVisualTools/magnifier/focusManager.py",
 		)
 		module = importlib.util.module_from_spec(spec)
@@ -60,9 +67,14 @@ def _load_focus_manager():
 				sys.modules.pop(name, None)
 			else:
 				sys.modules[name] = old
-		sys.modules.pop("vt_fm_pkg.focusManager", None)
-		sys.modules.pop("vt_fm_pkg.trackingHealth", None)
-		sys.modules.pop("vt_fm_pkg", None)
+		for name in (
+			"vt_fm_pkg.magnifier.focusManager",
+			"vt_fm_pkg.magnifier.trackingHealth",
+			"vt_fm_pkg.magnifier",
+			"vt_fm_pkg.nvdaCompat",
+			"vt_fm_pkg",
+		):
+			sys.modules.pop(name, None)
 	return module
 
 

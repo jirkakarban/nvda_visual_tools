@@ -7,7 +7,6 @@ import addonHandler
 addonHandler.initTranslation()
 
 import ui  # noqa: E402
-import winUser  # noqa: E402
 import wx  # noqa: E402
 from logHandler import log  # noqa: E402
 
@@ -20,17 +19,21 @@ from .focusManager import FocusManager
 from .fullscreen import MagApi
 from .spotlight import OverviewManager
 
+winUser = nvdaCompat.winUser
+
 _MAX_CONSECUTIVE_ERRORS = 5
 
 
 class MagnifierController:
-	def __init__(self, settings=None):
+	def __init__(self, settings=None, onUnexpectedStop=None):
 		self.settings = settings or MagnifierSettings()
+		self._onUnexpectedStop = onUnexpectedStop
 		self._api = MagApi()
 		self._tracker = FocusManager(self.settings)
 		self._overview = OverviewManager(self.settings, self._setOverviewZoom, self._announce)
 		self._active = False
 		self._paused = False
+		self._shutdown = False
 		self._timer = None
 		self._curtainCheckTimer = None
 		self._curtainStopped = False
@@ -52,6 +55,17 @@ class MagnifierController:
 	def detectsWindowsMagnifier(self):
 		return self._api.detectsWindowsMagnifier()
 
+	def conflictStatus(self):
+		try:
+			if self.settings.conflictCheck in ("window", "all") and self._api.detectsWindowsMagnifier():
+				return "window"
+			if self.settings.conflictCheck in ("transform", "all") and self._api.detectsMagnifierTransform():
+				return "transform"
+		except Exception:
+			log.debugWarning("Visual Tools: conflict check failed", exc_info=True)
+			return "unknown"
+		return "none"
+
 	def refreshDisplay(self):
 		self._api.refreshDisplay()
 		if self._active and not self._paused:
@@ -65,7 +79,27 @@ class MagnifierController:
 		try:
 			ui.message(message)
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: could not announce magnifier message", exc_info=True)
+
+	def _clearLastError(self):
+		try:
+			if not getattr(self.settings, "lastError", ""):
+				return
+			self.settings.lastError = ""
+			save = getattr(self.settings, "save", None)
+			if save is not None:
+				save()
+		except Exception:
+			log.debugWarning("Visual Tools: could not clear magnifier last error", exc_info=True)
+
+	def _notifyUnexpectedStop(self):
+		callback = self._onUnexpectedStop
+		if callback is None:
+			return
+		try:
+			callback()
+		except Exception:
+			log.debugWarning("Visual Tools: unexpected-stop notification failed", exc_info=True)
 
 	def _setOverviewZoom(self, zoom):
 		self._overviewZoom = None if zoom >= self.settings.zoomLevel else zoom
@@ -125,6 +159,7 @@ class MagnifierController:
 				_("The magnifier could not start."),
 			) from error
 		self._schedule()
+		self._clearLastError()
 		log.info(
 			"Visual Tools magnifier started: zoom=%s mode=%s filter=%s",
 			self.settings.zoomLevel,
@@ -156,15 +191,51 @@ class MagnifierController:
 		self._tracker.reset()
 		if persist:
 			self.settings.enabled = False
+			try:
+				if getattr(self.settings, "lastError", ""):
+					self.settings.lastError = ""
+			except Exception:
+				log.debugWarning("Visual Tools: could not clear magnifier last error", exc_info=True)
 			self.settings.save()
 		log.info("Visual Tools magnifier stopped (persist=%s)", persist)
+
+	def shutdown(self):
+		"""Permanently stop for plugin termination without changing settings or auto-restarting.
+
+		If Screen Curtain owns the shared Magnification API state, leave it untouched and keep a
+		lightweight timer that only balances our preserved initialization after the curtain
+		clears. Unlike the normal curtain recovery path, the timer must never restart the
+		magnifier on a terminated/unloaded plugin.
+		"""
+		wasActive = self._active
+		self._shutdown = True
+		self._stopTimer()
+		self._overview.cancel()
+		self._overviewZoom = None
+		self._active = False
+		self._paused = False
+		self._tracker.reset()
+		if nvdaCompat.screenCurtainEnabled():
+			self._curtainStopped = bool(getattr(self._api, "initialized", True))
+			if self._curtainStopped:
+				self._scheduleCurtainCheck()
+			else:
+				self._cancelCurtainCheck()
+		else:
+			self._cancelCurtainCheck()
+			if self._curtainStopped:
+				self._api.releasePreservedInitialization()
+			elif wasActive or getattr(self._api, "initialized", False):
+				self._api.reset()
+			self._curtainStopped = False
+		log.info("Visual Tools magnifier shut down")
 
 	def _stopTimer(self):
 		if self._timer is not None:
 			try:
 				self._timer.Stop()
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not stop magnifier timer", exc_info=True)
 			self._timer = None
 
 	def _cancelCurtainCheck(self):
@@ -172,7 +243,7 @@ class MagnifierController:
 			try:
 				self._curtainCheckTimer.Stop()
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not stop curtain check timer", exc_info=True)
 			self._curtainCheckTimer = None
 
 	def _scheduleCurtainCheck(self):
@@ -193,7 +264,7 @@ class MagnifierController:
 		# Release our outstanding initialization before starting a fresh session.
 		self._api.releasePreservedInitialization()
 		self._curtainStopped = False
-		if not self.settings.enabled:
+		if self._shutdown or not self.settings.enabled:
 			return
 		try:
 			self.start()
@@ -230,7 +301,7 @@ class MagnifierController:
 			self._errors = 0
 		except Exception:
 			self._errors += 1
-			log.debugWarning("Visual Tools magnifier update failed", exc_info=True)
+			self._log.log("transform", "Visual Tools magnifier update failed", exc_info=True)
 			if self._errors >= _MAX_CONSECUTIVE_ERRORS:
 				self.stop(persist=False)
 				# Translators: The magnifier stopped after repeated errors.
@@ -239,6 +310,7 @@ class MagnifierController:
 				# could contain application content or paths.
 				self.settings.lastError = message
 				self.settings.save()
+				self._notifyUnexpectedStop()
 				self._announce(message)
 				return
 		self._schedule()
@@ -430,5 +502,9 @@ class MagnifierController:
 		if not self._active:
 			return
 		self._paused = False
-		self._applyTransform()
-		self._schedule()
+		try:
+			self._applyTransform()
+		except Exception:
+			log.debugWarning("Visual Tools: could not reapply magnifier transform after resume", exc_info=True)
+		finally:
+			self._schedule()

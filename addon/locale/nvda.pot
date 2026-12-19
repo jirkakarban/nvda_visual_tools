@@ -254,9 +254,13 @@ msgstr ""
 msgid "Any"
 msgstr ""
 
+# Translators: Shown when the rule editor reaches its safety limit.
 #, python-brace-format
 msgid "The maximum number of outline rules is {count}."
-msgstr ""
+msgid_plural "The maximum number of outline rules is {count}."
+msgstr[0] ""
+msgstr[1] ""
+
 
 msgid "Outline rule limit"
 msgstr ""
@@ -395,4 +399,76 @@ msgid "Entire screen overview"
 msgstr ""
 
 msgid "Back to normal view"
+msgstr ""
+
+# Translators: The built-in magnifier was re-enabled while the add-on magnifier is active.
+msgid "Built-in magnifier disabled because Visual Tools magnifier is active."
+msgstr ""
+
+# Translators: The built-in visual highlight was re-enabled while add-on highlighting is active.
+msgid "Built-in Visual Highlight disabled because Visual Tools highlighting is active."
+msgstr ""
+
+# Translators: The built-in magnifier could not be restored.
+msgid "The built-in magnifier could not be restored."
+msgstr ""
+
+# Translators: The built-in visual highlight could not be restored.
+msgid "The built-in Visual Highlight could not be restored."
+msgstr ""
+
+# Translators: Conflict check status when it could not be determined.
+msgid "Could not determine"
+msgstr ""
+
+# Translators: Label for the highlight outline style in the highlighter panel and rule dialog.
+msgctxt "outline style"
+msgid "Style"
+msgstr ""
+
+# Translators: Label for the highlight outline margin in the highlighter panel and rule dialog.
+msgctxt "outline style"
+msgid "Margin (px)"
+msgstr ""
+
+# Translators: Shown in the rule list when no role or application filter is set.
+msgctxt "outline rule"
+msgid "Any"
+msgstr ""
+
+# Translators: Announced when applying magnifier settings fails unexpectedly.
+msgid "The magnifier settings could not be applied."
+msgstr ""
+
+# Translators: Conflict check status when no conflicting magnifier was detected.
+msgid "None"
+msgstr ""
+
+# Translators: Conflict check status when the Windows Magnifier window is detected.
+msgid "Windows Magnifier detected"
+msgstr ""
+
+# Translators: Conflict check status when a non-neutral magnifier transform is detected.
+msgid "Another magnifier transform detected"
+msgstr ""
+
+# Translators: Magnifier diagnostics; {active}, {error} and {conflict} are status values.
+msgid "Active: {active}\nLast error: {error}\nConflict check: {conflict}"
+msgstr ""
+
+# Translators: Announced when applying highlighter settings fails unexpectedly.
+msgid "The highlighter settings could not be applied."
+msgstr ""
+
+# Translators: Label for the enabled checkbox in the outline rule dialog.
+msgctxt "outline rule"
+msgid "Enabled"
+msgstr ""
+
+# Translators: Announced when the user requests another magnifier view while the add-on magnifier is active.
+msgid "Visual Tools supports the full-screen view only; disable the Visual Tools magnifier to use other built-in views."
+msgstr ""
+
+# Translators: Warning shown in the color field when the outline color equals the reserved transparency key.
+msgid "Pure magenta #FF00FF is reserved for transparency. Outlines using it are drawn slightly shifted."
 msgstr ""

@@ -1,5 +1,6 @@
 """Behavior tests for the highlight overlay window mapping and margin clipping."""
 
+import builtins
 import importlib.util
 import sys
 import types
@@ -73,6 +74,7 @@ class _Pen(_Ctx):
 
 def _load_window_module():
 	stub_names = (
+		"addonHandler",
 		"winGDI",
 		"winUser",
 		"locationHelper",
@@ -136,6 +138,9 @@ def _load_window_module():
 		def windowProc(self, hwnd, msg, wParam, lParam):
 			return None
 
+	addonHandler = types.ModuleType("addonHandler")
+	addonHandler.initTranslation = lambda: None
+	sys.modules["addonHandler"] = addonHandler
 	windowUtils.CustomWindow = CustomWindow
 
 	sys.modules["winGDI"] = winGDI
@@ -149,10 +154,15 @@ def _load_window_module():
 	compat = types.ModuleType("vt_hw_pkg.nvdaCompat")
 	compat.gdipClear = lambda *args: None
 	compat.gdipSetSmoothingModeNone = lambda *args: None
+	compat.winGDI = winGDI
+	compat.winUser = winUser
+	compat.CustomWindow = CustomWindow
 	sys.modules["vt_hw_pkg"] = pkg
 	sys.modules["vt_hw_pkg.nvdaCompat"] = compat
 	pkg.nvdaCompat = compat
 
+	oldUnderscore = getattr(builtins, "_", None)
+	builtins._ = lambda value: value
 	try:
 		spec = importlib.util.spec_from_file_location(
 			"vt_hw_pkg.highlightWindow",
@@ -162,6 +172,10 @@ def _load_window_module():
 		sys.modules[spec.name] = module
 		spec.loader.exec_module(module)
 	finally:
+		if oldUnderscore is None:
+			del builtins._
+		else:
+			builtins._ = oldUnderscore
 		for name, old in saved.items():
 			if old is None:
 				sys.modules.pop(name, None)

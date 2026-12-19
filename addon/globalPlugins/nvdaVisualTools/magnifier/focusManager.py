@@ -5,10 +5,12 @@ from collections import namedtuple
 
 import api
 import textInfos
-import winUser
 from logHandler import log
 
+from .. import nvdaCompat
 from .trackingHealth import TrackingHealth
+
+winUser = nvdaCompat.winUser
 
 Point = namedtuple("Point", ("x", "y"))
 

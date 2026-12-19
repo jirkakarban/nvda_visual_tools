@@ -12,41 +12,101 @@ def onInstall():
 	pass
 
 
+def _setNestedValue(target, path, value):
+	node = target
+	for key in path[:-1]:
+		try:
+			node = node[key]
+		except (KeyError, TypeError):
+			node[key] = {}
+			node = node[key]
+	node[path[-1]] = value
+
+
+def _restoreBuiltInsFromSection(section, target):
+	if not section or not hasattr(section, "get"):
+		return
+	coordinator = section.get("coordinator")
+	if not coordinator or not hasattr(coordinator, "get"):
+		return
+	legacySuppress = _toBool(coordinator.get("suppressBuiltIn"), False)
+	suppressMagnifier = _toBool(
+		coordinator.get("suppressMagnifier"),
+		legacySuppress,
+	)
+	suppressHighlighter = _toBool(
+		coordinator.get("suppressHighlighter"),
+		legacySuppress,
+	)
+	if suppressMagnifier:
+		snapshot = _snapshotBool(coordinator.get("builtInMagnifierSnapshot"))
+		if snapshot is None:
+			log.warning(
+				"Visual Tools: missing magnifier snapshot on uninstall; preserving current built-in value",
+			)
+		else:
+			try:
+				_setNestedValue(target, ("magnifier", "enabled"), snapshot)
+			except Exception:
+				log.error(
+					"Visual Tools: failed to restore built-in magnifier on uninstall",
+					exc_info=True,
+				)
+	if suppressHighlighter:
+		snapshot = _snapshotBool(coordinator.get("builtInHighlighterSnapshot"))
+		if snapshot is None:
+			log.warning(
+				"Visual Tools: missing highlighter snapshot on uninstall; preserving current built-in value",
+			)
+		else:
+			try:
+				_setNestedValue(target, ("vision", "NVDAHighlighter", "enabled"), snapshot)
+			except Exception:
+				log.error(
+					"Visual Tools: failed to restore built-in highlighter on uninstall",
+					exc_info=True,
+				)
+
+
 def onUninstall():
 	try:
-		section = config.conf.get("nvdaVisualTools")
-		if not section:
-			return
-		coordinator = section.get("coordinator")
-		if not coordinator or not hasattr(coordinator, "get"):
-			_removeAddonConfig()
-			return
-		legacySuppress = _toBool(coordinator.get("suppressBuiltIn"), False)
-		suppressMagnifier = _toBool(
-			coordinator.get("suppressMagnifier"),
-			legacySuppress,
-		)
-		suppressHighlighter = _toBool(
-			coordinator.get("suppressHighlighter"),
-			legacySuppress,
-		)
-		if suppressMagnifier:
-			config.conf["magnifier"]["enabled"] = _toBool(
-				coordinator.get("builtInMagnifierSnapshot"),
-				False,
-			)
-		if suppressHighlighter:
-			try:
-				config.conf["vision"]["NVDAHighlighter"]["enabled"] = _toBool(
-					coordinator.get("builtInHighlighterSnapshot"),
-					False,
-				)
-			except Exception:
-				pass
+		conf = config.conf
+		profiles = getattr(conf, "profiles", None)
+		if profiles is not None:
+			# Restore every loaded profile from its own suppression snapshot. Non-active
+			# profiles may still hold the post-save in-memory suppressed value, so only
+			# restoring the active profile before deleting the snapshot would persist a
+			# disabled built-in setting for those profiles.
+			for profile in profiles:
+				try:
+					_restoreBuiltInsFromSection(profile.get("nvdaVisualTools"), profile)
+				except Exception:
+					log.error(
+						"Visual Tools: uninstall restore failed for a configuration profile",
+						exc_info=True,
+					)
+		else:
+			_restoreBuiltInsFromSection(conf.get("nvdaVisualTools"), conf)
 		_removeAddonConfig()
 		log.info("Visual Tools: restored built-in features on uninstall")
 	except Exception:
 		log.error("Visual Tools: uninstall restore failed", exc_info=True)
+		try:
+			_removeAddonConfig()
+		except Exception:
+			log.debugWarning("Visual Tools: uninstall config cleanup failed", exc_info=True)
+
+
+def _snapshotBool(value):
+	if isinstance(value, bool):
+		return value
+	if isinstance(value, str):
+		normalized = value.strip().lower()
+		if normalized in ("true", "1", "yes", "on"):
+			return True
+		if normalized in ("false", "0", "no", "off", ""):
+			return False
+	return None
 
 
 def _removeAddonConfig():
@@ -73,6 +133,10 @@ def _removeAddonConfig():
 					name = getattr(profile, "name", None)
 					if name and dirtyProfiles is not None:
 						dirtyProfiles.add(name)
+					elif name:
+						log.debugWarning(
+							"Visual Tools: active profile internals unavailable during uninstall",
+						)
 			spec = getattr(conf, "spec", None)
 			if spec is not None and "nvdaVisualTools" in spec:
 				del spec["nvdaVisualTools"]
@@ -88,13 +152,16 @@ def _removeAddonConfig():
 				try:
 					conf["nvdaVisualTools"] = {}
 				except Exception:
-					pass
+					log.error(
+						"Visual Tools: could not clear add-on config section on uninstall",
+						exc_info=True,
+					)
 	except Exception:
 		log.debugWarning("Visual Tools: could not remove add-on config section completely", exc_info=True)
 	try:
 		conf.save()
 	except Exception:
-		pass
+		log.error("Visual Tools: could not save configuration after uninstall cleanup", exc_info=True)
 
 
 def _toBool(value, default=False):

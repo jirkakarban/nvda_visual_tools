@@ -149,6 +149,8 @@ def _load_provider_module():
 	visionUtil = SimpleNamespace(getContextRect=lambda context, obj=None: None)
 	nvdaCompat.visionUtil = visionUtil
 	nvdaCompat.screenCurtainEnabled = lambda: False
+	nvdaCompat.winUser = winUser
+	nvdaCompat.winGDI = winGDI
 	shared = types.ModuleType("globalPlugins.nvdaVisualTools.shared")
 	shared.readValue = lambda path, default=None: default
 	shared.toBool = lambda value, default=False: default if value is None else bool(value)
@@ -234,12 +236,16 @@ class FakeTarget:
 def _make_provider():
 	provider = object.__new__(module.VisionEnhancementProvider)
 	provider._window = FakeWindow()
-	provider._ready = threading.Event()
 	provider._thread = None
+	provider._threadDone = True
+	provider._failed = False
+	provider._terminated = False
+	provider._windowShown = True
 	provider._extensionPoints = None
 	provider._items = {}
 	provider._visibleRects = {}
 	provider._clipRects = {}
+	provider._windowHidden = {}
 	provider._targets = {}
 	provider._defaultStyle = objectTypes.Style()
 	provider._rules = []
@@ -284,12 +290,13 @@ class ClipTests(unittest.TestCase):
 		provider = _make_provider()
 		target = FakeTarget()
 		rect = FakeRect(100, 50, 300, 200)
-		visible, clip, resolved = provider._clipRectToViewport(
+		visible, clip, resolved, windowHidden = provider._clipRectToViewport(
 			FakeContext.FOCUS,
 			rect,
 			target=target,
 		)
 		self.assertIs(resolved, target)
+		self.assertFalse(windowHidden)
 		self.assertEqual(clip, FakeRect(200, 100, 700, 500))
 		self.assertEqual(visible, FakeRect(200, 100, 300, 200))
 
@@ -298,46 +305,50 @@ class ClipTests(unittest.TestCase):
 		parent = FakeTarget(windowHandle=0, parent=None)
 		parent.location = FakeRect(250, 150, 400, 450)
 		target = FakeTarget(parent=parent)
-		visible, clip, _ = provider._clipRectToViewport(
+		visible, clip, _, windowHidden = provider._clipRectToViewport(
 			FakeContext.FOCUS,
 			FakeRect(100, 50, 300, 200),
 			target=target,
 		)
+		self.assertFalse(windowHidden)
 		self.assertEqual(clip, FakeRect(250, 150, 400, 450))
 		self.assertEqual(visible, FakeRect(250, 150, 300, 200))
 
 	def test_completely_hidden_window_clips_everything(self):
 		provider = _make_provider()
 		winUserStub.isWindowVisible = lambda hwnd: False
-		visible, clip, _ = provider._clipRectToViewport(
+		visible, clip, _, windowHidden = provider._clipRectToViewport(
 			FakeContext.FOCUS,
 			FakeRect(100, 50, 300, 200),
 			target=FakeTarget(),
 		)
 		self.assertIsNone(visible)
 		self.assertIsNone(clip)
+		self.assertTrue(windowHidden)
 
 	def test_missing_window_geometry_does_not_clip(self):
 		provider = _make_provider()
 		rect = FakeRect(100, 50, 300, 200)
-		visible, clip, _ = provider._clipRectToViewport(
+		visible, clip, _, windowHidden = provider._clipRectToViewport(
 			FakeContext.FOCUS,
 			rect,
 			target=FakeTarget(windowHandle=0),
 		)
 		self.assertIs(visible, rect)
 		self.assertIsNone(clip)
+		self.assertFalse(windowHidden)
 
 	def test_zero_sized_client_area_clips_everything(self):
 		provider = _make_provider()
 		winUserStub.getClientRect = lambda hwnd: FakeRect(0, 0, 0, 0)
-		visible, clip, _ = provider._clipRectToViewport(
+		visible, clip, _, windowHidden = provider._clipRectToViewport(
 			FakeContext.FOCUS,
 			FakeRect(100, 50, 300, 200),
 			target=FakeTarget(),
 		)
 		self.assertIsNone(visible)
 		self.assertIsNone(clip)
+		self.assertTrue(windowHidden)
 
 
 class RenderAndPollTests(unittest.TestCase):
@@ -374,7 +385,55 @@ class RenderAndPollTests(unittest.TestCase):
 		provider._setItem(FakeContext.FOCUS, FakeRect(250, 150, 350, 250), FakeTarget())
 		self.assertIn(FakeContext.FOCUS, provider._items)
 		self.assertIsNone(provider._visibleRects[FakeContext.FOCUS])
+		self.assertTrue(provider._windowHidden[FakeContext.FOCUS])
 		self.assertEqual(provider._window.updates[-1], [])
+
+	def test_previously_hidden_window_redraws_immediately_when_visible(self):
+		provider = _make_provider()
+		target = FakeTarget()
+		rect = FakeRect(250, 150, 350, 250)
+		winUserStub.isWindowVisible = lambda hwnd: False
+		nvdaCompatStub.visionUtil.getContextRect = lambda context, obj=None: rect
+		provider._setItem(FakeContext.NAVIGATOR, rect, target)
+		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+		self.assertIsNone(provider._visibleRects[FakeContext.NAVIGATOR])
+		self.assertTrue(provider._windowHidden[FakeContext.NAVIGATOR])
+		self.assertEqual(provider._window.updates[-1], [])
+
+		calls = []
+		original = provider._clipRectToViewport
+
+		def wrapped(*args, **kwargs):
+			calls.append((args, kwargs))
+			return original(*args, **kwargs)
+
+		provider._clipRectToViewport = wrapped
+		# Still hidden: stationary fast poll skips the expensive clip walk.
+		provider._refreshPositions(clipDue=False)
+		self.assertEqual(calls, [])
+
+		# Window becomes visible without the object's rectangle moving: the next fast poll
+		# notices the visible client area and re-clips immediately.
+		winUserStub.isWindowVisible = lambda hwnd: True
+		provider._refreshPositions(clipDue=False)
+		self.assertEqual(len(calls), 1)
+		self.assertEqual(provider._visibleRects[FakeContext.NAVIGATOR], rect)
+		self.assertFalse(provider._windowHidden[FakeContext.NAVIGATOR])
+		self.assertTrue(provider._window.updates[-1])
+
+	def test_zero_sized_visible_window_does_not_force_clip_walk_every_tick(self):
+		provider = _make_provider()
+		target = FakeTarget()
+		rect = FakeRect(250, 150, 350, 250)
+		winUserStub.getClientRect = lambda hwnd: FakeRect(0, 0, 0, 0)
+		nvdaCompatStub.visionUtil.getContextRect = lambda context, obj=None: rect
+		provider._setItem(FakeContext.NAVIGATOR, rect, target)
+		self.assertTrue(provider._windowHidden[FakeContext.NAVIGATOR])
+		calls = []
+		original = provider._clipRectToViewport
+		provider._clipRectToViewport = lambda *a, **k: calls.append(1) or original(*a, **k)
+		provider._refreshPositions(clipDue=False)
+		self.assertEqual(calls, [])
 
 	def test_polling_skips_clip_walk_when_stationary_and_rechecks_periodically(self):
 		provider = _make_provider()
@@ -409,6 +468,21 @@ class RenderAndPollTests(unittest.TestCase):
 		provider._refreshPositions(clipDue=False)
 		self.assertEqual(len(calls), 2)
 		self.assertEqual(provider._items[FakeContext.NAVIGATOR][0], moved)
+
+	def test_suspended_or_curtain_hidden_provider_does_not_update_overlay(self):
+		provider = _make_provider()
+		provider._setItem(FakeContext.FOCUS, FakeRect(250, 150, 350, 250), FakeTarget())
+		self.assertEqual(len(provider._window.updates), 1)
+		provider._suspended = True
+		provider._setItem(FakeContext.FOCUS, FakeRect(260, 160, 360, 260), FakeTarget())
+		self.assertEqual(len(provider._window.updates), 1)
+		provider._suspended = False
+		provider._curtainHidden = True
+		provider._render()
+		self.assertEqual(len(provider._window.updates), 1)
+		provider._curtainHidden = False
+		provider._render()
+		self.assertEqual(len(provider._window.updates), 2)
 
 	def test_polling_removes_context_when_rect_disappears(self):
 		provider = _make_provider()
@@ -468,8 +542,65 @@ class CaretSuppressionTests(unittest.TestCase):
 
 
 class StartupTests(unittest.TestCase):
-	def test_startup_wait_is_generous(self):
-		self.assertGreaterEqual(module._STARTUP_TIMEOUT_SECONDS, 3.0)
+	def test_startup_does_not_block_on_event_wait(self):
+		source = (
+			ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
+		).read_text(encoding="utf-8")
+		self.assertNotIn("self._ready.wait(", source)
+		self.assertNotIn("thread.join(", source)
+		self.assertIn("isShutdownComplete", source)
+
+	def test_shutdown_completion_is_published_after_gdiplus_release(self):
+		provider = object.__new__(module.VisionEnhancementProvider)
+		oldOwner = module._gdiPlusTokenOwner
+		oldTerminate = getattr(nvdaCompatStub, "gdiPlusTerminate", None)
+		order = []
+
+		def fakeTerminate():
+			order.append(("terminate", provider._threadDone))
+
+		provider._window = None
+		provider._threadDone = False
+		provider._failed = False
+		provider._terminated = True
+		provider._ownsGdiPlus = True
+		module._gdiPlusTokenOwner = provider
+		nvdaCompatStub.gdiPlusTerminate = fakeTerminate
+		try:
+			provider._run()
+		finally:
+			module._gdiPlusTokenOwner = oldOwner
+			if oldTerminate is None:
+				del nvdaCompatStub.gdiPlusTerminate
+			else:
+				nvdaCompatStub.gdiPlusTerminate = oldTerminate
+		self.assertEqual(order, [("terminate", False)])
+		self.assertTrue(provider._threadDone)
+		self.assertFalse(provider._ownsGdiPlus)
+
+	def test_gdiplus_release_skips_terminate_after_ownership_handoff(self):
+		oldOwner = module._gdiPlusTokenOwner
+		oldTerminate = getattr(nvdaCompatStub, "gdiPlusTerminate", None)
+		calls = []
+		nvdaCompatStub.gdiPlusTerminate = lambda: calls.append(1)
+		first = object.__new__(module.VisionEnhancementProvider)
+		second = object.__new__(module.VisionEnhancementProvider)
+		first._ownsGdiPlus = True
+		second._ownsGdiPlus = True
+		module._gdiPlusTokenOwner = second
+		try:
+			first._releaseGdiPlus()
+			self.assertEqual(calls, [])
+			self.assertFalse(first._ownsGdiPlus)
+			second._releaseGdiPlus()
+			self.assertEqual(calls, [1])
+			self.assertFalse(second._ownsGdiPlus)
+		finally:
+			module._gdiPlusTokenOwner = oldOwner
+			if oldTerminate is None:
+				del nvdaCompatStub.gdiPlusTerminate
+			else:
+				nvdaCompatStub.gdiPlusTerminate = oldTerminate
 
 
 if __name__ == "__main__":

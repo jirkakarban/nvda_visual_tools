@@ -3,6 +3,7 @@
 Run from the repo root:  python -m unittest discover -s tests
 """
 
+import importlib.util
 import unittest
 from pathlib import Path
 
@@ -10,8 +11,6 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def _load(name, relativePath):
-	import importlib.util
-
 	spec = importlib.util.spec_from_file_location(name, ROOT / relativePath)
 	module = importlib.util.module_from_spec(spec)
 	spec.loader.exec_module(module)

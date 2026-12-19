@@ -25,16 +25,91 @@ COORDINATOR_PATH = ("nvdaVisualTools", "coordinator")
 class Coordinator:
 	def __init__(self):
 		self.settings = MagnifierSettings()
-		self.magnifier = MagnifierController(self.settings)
+		self.magnifier = MagnifierController(
+			self.settings,
+			onUnexpectedStop=self._onMagnifierUnexpectedStop,
+		)
 		self._suppressMagnifier = False
 		self._snapshotMagnifier = None
 		self._suppressHighlighter = False
 		self._snapshotHighlighter = None
+		self._magnifierSnapshots = {}
+		self._highlighterSnapshots = {}
+		self._activeProfileKey = self._currentProfileKey()
+		self._magnifierManualRequest = False
+		self._highlighterManualRequest = False
+		self._magnifierSuppressedAnnounced = False
+		self._highlighterSuppressedAnnounced = False
 		self._saveGuardRegistered = False
 		self._secureDesktopRegistered = False
 		self._profileSwitchRegistered = False
 		self._displayChangeRegistered = False
 		self._highlighterCheckTimer = None
+		self._highlighterRestoreSerial = 0
+		self._terminated = False
+
+	@staticmethod
+	def _currentProfileKey():
+		try:
+			profiles = getattr(config.conf, "profiles", None)
+			if profiles:
+				return id(profiles[-1])
+		except Exception:
+			log.debugWarning("Visual Tools: could not determine the active configuration profile", exc_info=True)
+		return None
+
+	def _rememberMagnifierSnapshot(self, value):
+		self._snapshotMagnifier = bool(value)
+		self._magnifierSnapshots[self._activeProfileKey] = self._snapshotMagnifier
+
+	def _rememberHighlighterSnapshot(self, value):
+		self._snapshotHighlighter = bool(value)
+		self._highlighterSnapshots[self._activeProfileKey] = self._snapshotHighlighter
+
+	@staticmethod
+	def _readStoredSnapshot(key):
+		raw = shared.readValue(COORDINATOR_PATH + (key,), None)
+		if raw is None:
+			return None
+		if isinstance(raw, bool):
+			return raw
+		if isinstance(raw, str):
+			normalized = raw.strip().lower()
+			if normalized in ("true", "1", "yes", "on"):
+				return True
+			if normalized in ("false", "0", "no", "off", ""):
+				return False
+		return None
+
+	def _announceBuiltInSuppressed(self, feature):
+		if feature == "magnifier":
+			if self._magnifierSuppressedAnnounced:
+				return
+			self._magnifierSuppressedAnnounced = True
+			# Translators: The built-in magnifier was re-enabled while the add-on magnifier is active.
+			message = _("Built-in magnifier disabled because Visual Tools magnifier is active.")
+		else:
+			if self._highlighterSuppressedAnnounced:
+				return
+			self._highlighterSuppressedAnnounced = True
+			# Translators: The built-in visual highlight was re-enabled while add-on highlighting is active.
+			message = _("Built-in Visual Highlight disabled because Visual Tools highlighting is active.")
+		try:
+			ui.message(message)
+		except Exception:
+			log.debugWarning("Visual Tools: could not announce built-in suppression", exc_info=True)
+
+	def _announceRestoreFailure(self, feature):
+		try:
+			if feature == "magnifier":
+				# Translators: The built-in magnifier could not be restored.
+				message = _("The built-in magnifier could not be restored.")
+			else:
+				# Translators: The built-in visual highlight could not be restored.
+				message = _("The built-in Visual Highlight could not be restored.")
+			ui.message(message)
+		except Exception:
+			log.debugWarning("Visual Tools: could not announce restore failure", exc_info=True)
 
 	# --- lifecycle -------------------------------------------------------------------------
 
@@ -53,6 +128,10 @@ class Coordinator:
 		highlighterEnabled = self._addonHighlighterEnabled()
 		if not magnifierEnabled and not highlighterEnabled:
 			return
+		self._activeProfileKey = self._currentProfileKey()
+		# Register the guard before stopping/terminating built-ins or writing their config,
+		# so any intermediate save during takeover still persists the original values.
+		self._registerSaveGuard()
 		legacySuppress = shared.toBool(
 			shared.readValue(COORDINATOR_PATH + ("suppressBuiltIn",), False),
 		)
@@ -69,24 +148,37 @@ class Coordinator:
 			),
 		)
 		if magnifierEnabled:
-			self._snapshotMagnifier = (
-				shared.toBool(shared.readValue(COORDINATOR_PATH + ("builtInMagnifierSnapshot",), False))
+			storedSnapshot = (
+				self._readStoredSnapshot("builtInMagnifierSnapshot")
 				if storedSuppressMagnifier
-				else self._builtInMagnifierEnabled()
+				else None
 			)
-			self._stopActiveBuiltInMagnifier()
-			config.conf["magnifier"]["enabled"] = False
+			self._rememberMagnifierSnapshot(
+				storedSnapshot
+				if storedSnapshot is not None
+				else self._builtInMagnifierEnabled(),
+			)
 			self._suppressMagnifier = True
+			# Register before stopping the built-in so any save triggered by its toggle
+			# persists the original value via the save guard.
+			self._registerSaveGuard()
+			config.conf["magnifier"]["enabled"] = False
+			self._stopActiveBuiltInMagnifier()
 		if highlighterEnabled:
-			self._snapshotHighlighter = (
-				shared.toBool(shared.readValue(COORDINATOR_PATH + ("builtInHighlighterSnapshot",), False))
+			storedSnapshot = (
+				self._readStoredSnapshot("builtInHighlighterSnapshot")
 				if storedSuppressHighlighter
-				else self._builtInHighlighterEnabled()
+				else None
 			)
-			self._terminateActiveBuiltInHighlighter()
-			config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+			self._rememberHighlighterSnapshot(
+				storedSnapshot
+				if storedSnapshot is not None
+				else self._builtInHighlighterEnabled(),
+			)
 			self._suppressHighlighter = True
-		self._registerSaveGuard()
+			self._registerSaveGuard()
+			config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+			self._terminateActiveBuiltInHighlighter()
 		self._writeSnapshot()
 		log.info(
 			"Visual Tools: startup suppression magnifier=%s(%s) highlighter=%s(%s)",
@@ -98,31 +190,79 @@ class Coordinator:
 
 	def postStartup(self):
 		"""Runs after the core event loop starts; safe to touch wx/GUI and the Magnification API."""
+		if self._terminated:
+			return
 		log.info("Visual Tools: post-startup (enabled=%s)", self.settings.enabled)
 		if self.settings.enabled and not self.magnifier.isActive:
 			self._startMagnifier()
 		# The vision framework initializes providers from a queued postGuiInit action.
-		self._highlighterCheckTimer = wx.CallLater(1500, self._checkHighlighterStart)
+		self._scheduleHighlighterCheck()
 
-	def onPluginTerminate(self):
+	def _scheduleHighlighterCheck(self, delay=1500):
+		if self._terminated:
+			return
 		if self._highlighterCheckTimer is not None:
 			try:
 				self._highlighterCheckTimer.Stop()
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not stop highlighter check timer", exc_info=True)
+			self._highlighterCheckTimer = None
+		try:
+			self._highlighterCheckTimer = wx.CallLater(delay, self._checkHighlighterStart)
+		except Exception:
+			self._highlighterCheckTimer = None
+			log.debugWarning("Visual Tools: could not schedule highlighter check", exc_info=True)
+
+	def onPluginTerminate(self):
+		self._terminated = True
+		self._highlighterRestoreSerial += 1
+		if self._highlighterCheckTimer is not None:
+			try:
+				self._highlighterCheckTimer.Stop()
+			except Exception:
+				log.debugWarning("Visual Tools: could not stop highlighter check timer", exc_info=True)
 			self._highlighterCheckTimer = None
 		try:
 			self._terminateAddonHighlighter()
-			self.magnifier.stop(persist=False)
-		finally:
+			self.magnifier.shutdown()
+		except Exception:
+			log.error("Visual Tools: plugin termination cleanup failed", exc_info=True)
+		try:
 			self._restoreBuiltInMagnifier(start=False)
+		except Exception:
+			log.error("Visual Tools: restore magnifier on terminate failed", exc_info=True)
+		try:
 			self._restoreBuiltInHighlighter(start=False)
-			self._unregisterSaveGuard()
-			self._unregisterSecureDesktop()
-			self._unregisterProfileSwitch()
-			self._unregisterDisplayChange()
+		except Exception:
+			log.error("Visual Tools: restore highlighter on terminate failed", exc_info=True)
+		for unregister in (
+			self._unregisterSaveGuard,
+			self._unregisterSecureDesktop,
+			self._unregisterProfileSwitch,
+			self._unregisterDisplayChange,
+		):
+			try:
+				unregister()
+			except Exception:
+				log.debugWarning("Visual Tools: hook unregister failed", exc_info=True)
 
 	# --- magnifier user intent -------------------------------------------------------------
+
+	def _clearMagnifierLastError(self):
+		try:
+			if not self.settings.lastError:
+				return
+			self.settings.lastError = ""
+			self.settings.save()
+		except Exception:
+			log.debugWarning("Visual Tools: could not clear magnifier last error", exc_info=True)
+
+	def _onMagnifierUnexpectedStop(self):
+		"""Restore the built-in magnifier when the add-on stops itself after repeated errors."""
+		if not self._suppressMagnifier:
+			return
+		self._restoreBuiltInMagnifier(start=True, persist=True)
+		log.warning("Visual Tools magnifier stopped unexpectedly; built-in magnifier restored")
 
 	def setMagnifierEnabled(self, enabled):
 		if enabled:
@@ -138,12 +278,15 @@ class Coordinator:
 		else:
 			if not self.magnifier.isActive:
 				if self._suppressMagnifier:
-					self._restoreBuiltInMagnifier(start=True)
+					self._restoreBuiltInMagnifier(start=True, persist=True)
 				self.settings.enabled = False
+				if getattr(self.settings, "lastError", ""):
+					self.settings.lastError = ""
 				self.settings.save()
 				return
 			self.magnifier.stop(persist=True)
-			self._restoreBuiltInMagnifier(start=True)
+			self._restoreBuiltInMagnifier(start=True, persist=True)
+			self._clearMagnifierLastError()
 			# Translators: Announced when the Visual Tools magnifier is disabled.
 			ui.message(_("Visual Tools magnifier disabled"))
 
@@ -159,7 +302,7 @@ class Coordinator:
 			self.settings.lastError = error.message
 			self.settings.save()
 			log.warning("Visual Tools magnifier start failed: %s", error.message)
-			self._restoreBuiltInMagnifier(start=True)
+			self._restoreBuiltInMagnifier(start=True, persist=True)
 			ui.message(error.message)
 		except Exception:
 			log.error("Visual Tools magnifier failed to start", exc_info=True)
@@ -169,47 +312,69 @@ class Coordinator:
 			message = _("The magnifier could not start.")
 			self.settings.lastError = message
 			self.settings.save()
-			self._restoreBuiltInMagnifier(start=True)
+			self._restoreBuiltInMagnifier(start=True, persist=True)
 			ui.message(message)
 		else:
+			self._clearMagnifierLastError()
 			# Translators: Announced when the Visual Tools magnifier starts.
 			ui.message(_("Visual Tools magnifier enabled"))
 
 	# --- built-in suppression --------------------------------------------------------------
 
 	def _takeOverMagnifier(self):
+		self._activeProfileKey = self._currentProfileKey()
 		if self._suppressMagnifier:
 			self._stopActiveBuiltInMagnifier()
 			return
-		if self._storedSuppress("suppressMagnifier"):
-			# Preserve the original snapshot across a crash/restart.
-			self._snapshotMagnifier = shared.toBool(
-				shared.readValue(COORDINATOR_PATH + ("builtInMagnifierSnapshot",), False),
-			)
-		else:
-			self._snapshotMagnifier = self._builtInMagnifierEnabled()
-		self._stopActiveBuiltInMagnifier()
-		config.conf["magnifier"]["enabled"] = False
-		self._suppressMagnifier = True
+		storedSnapshot = (
+			self._readStoredSnapshot("builtInMagnifierSnapshot")
+			if self._storedSuppress("suppressMagnifier")
+			else None
+		)
+		self._rememberMagnifierSnapshot(
+			storedSnapshot if storedSnapshot is not None else self._builtInMagnifierEnabled(),
+		)
 		self._registerSaveGuard()
+		self._suppressMagnifier = True
+		config.conf["magnifier"]["enabled"] = False
+		self._stopActiveBuiltInMagnifier()
 		self._writeSnapshot()
 		log.info("Visual Tools: built-in magnifier suppressed (snapshot=%s)", self._snapshotMagnifier)
 
-	def _restoreBuiltInMagnifier(self, start):
-		if self._snapshotMagnifier is None:
+	def _restoreBuiltInMagnifier(self, start, target=None, persist=False):
+		if self._snapshotMagnifier is None and target is None:
 			return
-		config.conf["magnifier"]["enabled"] = self._snapshotMagnifier
+		if target is None:
+			target = self._snapshotMagnifier
+			# Respect a built-in value the user changed while suppression was active.
+			if self._suppressMagnifier and self._builtInMagnifierEnabled():
+				target = True
+		target = bool(target)
 		wasSuppressed = self._suppressMagnifier
 		self._suppressMagnifier = False
-		if start and wasSuppressed and self._snapshotMagnifier:
+		self._snapshotMagnifier = target
+		self._magnifierSnapshots.pop(self._activeProfileKey, None)
+		config.conf["magnifier"]["enabled"] = target
+		active = self._builtInMagnificationActive()
+		if not target:
+			if active:
+				self._stopActiveBuiltInMagnifier()
+		elif start and not active:
 			if self.magnifier.detectsWindowsMagnifier():
-				log.info("Visual Tools: Windows Magnifier is running; not starting the built-in magnifier")
+				log.warning("Visual Tools: Windows Magnifier is running; not starting the built-in magnifier")
+				self._announceRestoreFailure("magnifier")
 			else:
 				try:
 					globalCommands.commands.script_toggleMagnifier(None)
 				except Exception:
-					log.debugWarning("Visual Tools: could not restore the built-in magnifier", exc_info=True)
-		self._writeSnapshot()
+					log.error("Visual Tools: could not restore the built-in magnifier", exc_info=True)
+					self._announceRestoreFailure("magnifier")
+				else:
+					if not self._builtInMagnificationActive():
+						log.warning("Visual Tools: built-in magnifier did not start after restore")
+		self._writeSnapshot(forceSave=persist)
+		if wasSuppressed:
+			log.info("Visual Tools: built-in magnifier suppression cleared")
 
 	@staticmethod
 	def _builtInMagnifierEnabled():
@@ -262,15 +427,19 @@ class Coordinator:
 
 	@classmethod
 	def _terminateAddonHighlighter(cls):
+		"""Terminate the add-on provider and return its previous instance for shutdown polling."""
 		try:
 			import vision
 
 			if "nvdaVisualToolsHighlighter" not in cls._activeHighlighterIds():
-				return
+				return None
 			info = vision.handler.getProviderInfo("nvdaVisualToolsHighlighter")
+			instance = vision.handler.getProviderInstance(info)
 			vision.handler.terminateProvider(info, saveSettings=False)
+			return instance
 		except Exception:
 			log.debugWarning("Visual Tools: could not terminate the add-on highlighter", exc_info=True)
+			return None
 
 	@staticmethod
 	def _activeHighlighterInstance():
@@ -284,54 +453,128 @@ class Coordinator:
 
 	def _checkHighlighterStart(self):
 		"""Post-start configured-vs-active check (DESIGN.md 6.7)."""
-		if not self._suppressHighlighter:
+		self._highlighterCheckTimer = None
+		if self._terminated or not self._suppressHighlighter:
 			return
 		active = self._activeHighlighterIds()
 		if "nvdaVisualToolsHighlighter" in active:
+			instance = self._activeHighlighterInstance()
+			if instance is not None and (
+				getattr(instance, "startupFailed", False)
+				or getattr(instance, "isShutdownComplete", False)
+			):
+				log.warning("Visual Tools: add-on highlighter thread failed; restoring the built-in")
+				self._restoreBuiltInHighlighter(start=True, persist=True)
+				# Translators: The add-on highlighter did not start; the built-in was restored.
+				ui.message(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
+				return
 			if "NVDAHighlighter" in active:
 				# Strict exclusivity: the two highlighter instances share one GDI+ token.
 				log.warning("Visual Tools: both highlighters are active; stopping the built-in")
 				self._terminateActiveBuiltInHighlighter()
 			return
 		log.warning("Visual Tools: add-on highlighter did not start; restoring the built-in")
-		self._restoreBuiltInHighlighter(start=True)
+		self._restoreBuiltInHighlighter(start=True, persist=True)
 		# Translators: The add-on highlighter did not start; the built-in was restored.
 		ui.message(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
 
-	def _restoreBuiltInHighlighter(self, start):
-		if self._snapshotHighlighter is None:
+	def _startBuiltInHighlighterWhenStopped(self, instance, attempt=0, serial=None):
+		"""Initialize the built-in highlighter only after the add-on window thread released GDI+."""
+		if self._terminated:
+			return
+		if serial is None:
+			serial = self._highlighterRestoreSerial
+		if serial != self._highlighterRestoreSerial:
+			return
+		shutdownComplete = True
+		if instance is not None:
+			try:
+				shutdownComplete = getattr(instance, "isShutdownComplete", True)
+				if callable(shutdownComplete):
+					shutdownComplete = shutdownComplete()
+			except Exception:
+				shutdownComplete = True
+		if not shutdownComplete:
+			if attempt < 200:
+				try:
+					wx.CallLater(
+						10,
+						lambda: self._startBuiltInHighlighterWhenStopped(
+							instance,
+							attempt + 1,
+							serial,
+						),
+					)
+				except Exception:
+					log.error("Visual Tools: could not schedule built-in highlighter restore", exc_info=True)
+					self._announceRestoreFailure("highlighter")
+			else:
+				log.error("Visual Tools: add-on highlighter thread did not finish shutdown; built-in not started")
+				self._announceRestoreFailure("highlighter")
+			return
+		try:
+			import vision
+
+			if "NVDAHighlighter" not in self._activeHighlighterIds():
+				info = vision.handler.getProviderInfo("NVDAHighlighter")
+				vision.handler.initializeProvider(info)
+				if "NVDAHighlighter" not in self._activeHighlighterIds():
+					log.warning("Visual Tools: built-in highlighter did not start after restore")
+		except Exception:
+			log.error("Visual Tools: could not restore the built-in highlighter", exc_info=True)
+			self._announceRestoreFailure("highlighter")
+
+	def _restoreBuiltInHighlighter(self, start, previousInstance=None, target=None, persist=False):
+		if self._snapshotHighlighter is None and target is None:
 			return
 		# Strict GDI+ ordering: the add-on instance must be gone before the built-in starts.
-		self._terminateAddonHighlighter()
-		config.conf["vision"]["NVDAHighlighter"]["enabled"] = self._snapshotHighlighter
+		stoppedInstance = self._terminateAddonHighlighter()
+		if previousInstance is None:
+			previousInstance = stoppedInstance
+		if target is None:
+			target = self._snapshotHighlighter
+			# Respect a built-in value the user changed while suppression was active.
+			if self._suppressHighlighter and self._builtInHighlighterEnabled():
+				target = True
+		target = bool(target)
 		wasSuppressed = self._suppressHighlighter
 		self._suppressHighlighter = False
-		if start and wasSuppressed and self._snapshotHighlighter:
-			try:
-				import vision
-
-				if "NVDAHighlighter" not in self._activeHighlighterIds():
-					info = vision.handler.getProviderInfo("NVDAHighlighter")
-					vision.handler.initializeProvider(info)
-			except Exception:
-				log.debugWarning("Visual Tools: could not restore the built-in highlighter", exc_info=True)
-		self._writeSnapshot()
+		self._snapshotHighlighter = target
+		self._highlighterSnapshots.pop(self._activeProfileKey, None)
+		self._highlighterRestoreSerial += 1
+		if target:
+			config.conf["vision"]["NVDAHighlighter"]["enabled"] = True
+			if start:
+				self._startBuiltInHighlighterWhenStopped(
+					previousInstance,
+					0,
+					self._highlighterRestoreSerial,
+				)
+		else:
+			self._terminateActiveBuiltInHighlighter()
+			config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+		self._writeSnapshot(forceSave=persist)
+		if wasSuppressed:
+			log.info("Visual Tools: built-in highlighter suppression cleared")
 
 	# --- runtime highlighter control (settings panel) ---------------------------------------
 
 	def setHighlighterEnabled(self, enabled, providerControl):
 		"""Enable/disable the add-on provider through the vision panel, preserving exclusivity."""
 		if enabled:
+			# Cancel any pending deferred built-in restore before starting the add-on provider.
+			self._highlighterRestoreSerial += 1
+			self._activeProfileKey = self._currentProfileKey()
 			if providerControl.getProviderInstance() is not None:
 				if "NVDAHighlighter" in self._activeHighlighterIds():
 					self._terminateActiveBuiltInHighlighter()
 				return True
 			if not self._suppressHighlighter:
-				self._snapshotHighlighter = self._builtInHighlighterEnabled()
-				self._terminateActiveBuiltInHighlighter()
-				config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
-				self._suppressHighlighter = True
+				self._rememberHighlighterSnapshot(self._builtInHighlighterEnabled())
 				self._registerSaveGuard()
+				self._suppressHighlighter = True
+				config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+				self._terminateActiveBuiltInHighlighter()
 				self._writeSnapshot()
 			try:
 				ok = providerControl.startProvider()
@@ -339,11 +582,16 @@ class Coordinator:
 				log.error("Visual Tools: could not start the highlighter provider", exc_info=True)
 				ok = False
 			if not ok:
-				self._restoreBuiltInHighlighter(start=True)
+				self._restoreBuiltInHighlighter(start=True, persist=True)
 				# Translators: The add-on highlighter did not start; the built-in was restored.
 				ui.message(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
+			else:
+				# Catch an asynchronous paint-thread failure even when provider construction
+				# itself returned successfully.
+				self._scheduleHighlighterCheck()
 			return ok
-		if providerControl.getProviderInstance() is not None:
+		previousInstance = providerControl.getProviderInstance()
+		if previousInstance is not None:
 			try:
 				if not providerControl.terminateProvider():
 					log.warning("Visual Tools: highlighter provider termination failed")
@@ -351,7 +599,11 @@ class Coordinator:
 			except Exception:
 				log.error("Visual Tools: could not terminate the highlighter provider", exc_info=True)
 				return False
-		self._restoreBuiltInHighlighter(start=True)
+		self._restoreBuiltInHighlighter(
+			start=True,
+			previousInstance=previousInstance,
+			persist=True,
+		)
 		return True
 
 	def restoreBuiltInFeatures(self):
@@ -360,6 +612,11 @@ class Coordinator:
 		though the settings panel shows the add-on features as unchecked."""
 		try:
 			self.settings.enabled = False
+			try:
+				if self.settings.lastError:
+					self.settings.lastError = ""
+			except Exception:
+				log.debugWarning("Visual Tools: could not clear magnifier last error", exc_info=True)
 			config.conf["vision"]["nvdaVisualToolsHighlighter"]["enabled"] = False
 		except Exception:
 			log.debugWarning("Visual Tools: could not persist disabled state on restore", exc_info=True)
@@ -370,14 +627,14 @@ class Coordinator:
 		except Exception:
 			log.error("Visual Tools: restore magnifier failed", exc_info=True)
 		try:
-			self._terminateAddonHighlighter()
-			self._restoreBuiltInHighlighter(start=True)
+			previousInstance = self._terminateAddonHighlighter()
+			self._restoreBuiltInHighlighter(start=True, previousInstance=previousInstance)
 		except Exception:
 			log.error("Visual Tools: restore highlighter failed", exc_info=True)
 		try:
 			config.conf.save()
 		except Exception:
-			pass
+			log.error("Visual Tools: could not save config after restoring built-in features", exc_info=True)
 		# Translators: Announced when the user restores the built-in magnifier and highlighter.
 		ui.message(_("Built-in magnifier and highlight restored."))
 
@@ -397,60 +654,96 @@ class Coordinator:
 			return
 		config.pre_configSave.register(self._onPreSave)
 		config.post_configSave.register(self._onPostSave)
+		config.post_configReset.register(self._onConfigReset)
 		self._saveGuardRegistered = True
 
 	def _unregisterSaveGuard(self):
 		if not self._saveGuardRegistered:
 			return
-		try:
-			config.pre_configSave.unregister(self._onPreSave)
-			config.post_configSave.unregister(self._onPostSave)
-		except Exception:
-			pass
+		for event, handler in (
+			(config.pre_configSave, self._onPreSave),
+			(config.post_configSave, self._onPostSave),
+			(config.post_configReset, self._onConfigReset),
+		):
+			try:
+				event.unregister(handler)
+			except Exception:
+				log.debugWarning("Visual Tools: could not unregister config guard", exc_info=True)
 		self._saveGuardRegistered = False
 
 	def _onPreSave(self):
 		if self._suppressMagnifier and self._snapshotMagnifier is not None:
+			if self._builtInMagnifierEnabled():
+				self._magnifierManualRequest = True
+				self._rememberMagnifierSnapshot(True)
 			config.conf["magnifier"]["enabled"] = self._snapshotMagnifier
 		if self._suppressHighlighter and self._snapshotHighlighter is not None:
+			if self._builtInHighlighterEnabled():
+				self._highlighterManualRequest = True
+				self._rememberHighlighterSnapshot(True)
 			config.conf["vision"]["NVDAHighlighter"]["enabled"] = self._snapshotHighlighter
+		if self._suppressMagnifier or self._suppressHighlighter:
+			# Keep the persisted snapshot keys in sync with a manual built-in re-enable made
+			# while suppression is active so a restart remembers the user's latest choice.
+			self._writeSnapshotFields()
 
 	def _onPostSave(self):
 		if self._suppressMagnifier:
 			config.conf["magnifier"]["enabled"] = False
+			if self._magnifierManualRequest:
+				self._magnifierManualRequest = False
+				self._stopActiveBuiltInMagnifier()
+				self._announceBuiltInSuppressed("magnifier")
 		if self._suppressHighlighter:
 			config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+			if self._highlighterManualRequest:
+				self._highlighterManualRequest = False
+				self._terminateActiveBuiltInHighlighter()
+				self._announceBuiltInSuppressed("highlighter")
+
+	def _onConfigReset(self, factoryDefaults=False):
+		log.info("Visual Tools: configuration reset; reconciling built-in suppression")
+		# Config.reset() replaces all profile objects; drop session snapshot keys so stale
+		# object ids can never match new profiles.
+		self._magnifierSnapshots.clear()
+		self._highlighterSnapshots.clear()
+		self._magnifierManualRequest = False
+		self._highlighterManualRequest = False
+		self._onProfileSwitch(None)
 
 	# --- persisted snapshot / repair -------------------------------------------------------
 
-	def _writeSnapshot(self):
+	def _writeSnapshotFields(self):
+		shared.writeValue(
+			COORDINATOR_PATH + ("builtInMagnifierSnapshot",),
+			bool(self._snapshotMagnifier),
+		)
+		shared.writeValue(
+			COORDINATOR_PATH + ("builtInHighlighterSnapshot",),
+			bool(self._snapshotHighlighter),
+		)
+		shared.writeValue(
+			COORDINATOR_PATH + ("suppressMagnifier",),
+			bool(self._suppressMagnifier),
+		)
+		shared.writeValue(
+			COORDINATOR_PATH + ("suppressHighlighter",),
+			bool(self._suppressHighlighter),
+		)
+		# Legacy flag kept for downgrades; restore logic uses the per-feature flags.
+		shared.writeValue(
+			COORDINATOR_PATH + ("suppressBuiltIn",),
+			bool(self._suppressMagnifier or self._suppressHighlighter),
+		)
+
+	def _writeSnapshot(self, forceSave=False):
 		try:
-			shared.writeValue(
-				COORDINATOR_PATH + ("builtInMagnifierSnapshot",),
-				bool(self._snapshotMagnifier),
-			)
-			shared.writeValue(
-				COORDINATOR_PATH + ("builtInHighlighterSnapshot",),
-				bool(self._snapshotHighlighter),
-			)
-			shared.writeValue(
-				COORDINATOR_PATH + ("suppressMagnifier",),
-				bool(self._suppressMagnifier),
-			)
-			shared.writeValue(
-				COORDINATOR_PATH + ("suppressHighlighter",),
-				bool(self._suppressHighlighter),
-			)
-			# Legacy flag kept for downgrades; restore logic uses the per-feature flags.
-			shared.writeValue(
-				COORDINATOR_PATH + ("suppressBuiltIn",),
-				bool(self._suppressMagnifier or self._suppressHighlighter),
-			)
+			self._writeSnapshotFields()
 			shared.writeValue(
 				COORDINATOR_PATH + ("snapshotTimestamp",),
 				datetime.datetime.now().isoformat(timespec="seconds"),
 			)
-			if self._suppressMagnifier or self._suppressHighlighter:
+			if forceSave or self._suppressMagnifier or self._suppressHighlighter:
 				config.conf.save()
 		except Exception:
 			log.debugWarning("Visual Tools: could not write coordinator snapshot", exc_info=True)
@@ -460,21 +753,29 @@ class Coordinator:
 		try:
 			repaired = False
 			if self._storedSuppress("suppressMagnifier") and not self.settings.enabled:
-				config.conf["magnifier"]["enabled"] = shared.toBool(
-					shared.readValue(COORDINATOR_PATH + ("builtInMagnifierSnapshot",), False),
-				)
+				snapshot = self._readStoredSnapshot("builtInMagnifierSnapshot")
+				if snapshot is not None:
+					config.conf["magnifier"]["enabled"] = snapshot
+				else:
+					log.warning(
+						"Visual Tools: stale magnifier snapshot missing; preserving current built-in value",
+					)
 				shared.writeValue(COORDINATOR_PATH + ("suppressMagnifier",), False)
 				repaired = True
 			if self._storedSuppress("suppressHighlighter") and not self._addonHighlighterEnabled():
-				try:
-					config.conf["vision"]["NVDAHighlighter"]["enabled"] = shared.toBool(
-						shared.readValue(
-							COORDINATOR_PATH + ("builtInHighlighterSnapshot",),
-							False,
-						),
+				snapshot = self._readStoredSnapshot("builtInHighlighterSnapshot")
+				if snapshot is not None:
+					try:
+						config.conf["vision"]["NVDAHighlighter"]["enabled"] = snapshot
+					except Exception:
+						log.debugWarning(
+							"Visual Tools: could not repair built-in highlighter config",
+							exc_info=True,
+						)
+				else:
+					log.warning(
+						"Visual Tools: stale highlighter snapshot missing; preserving current built-in value",
 					)
-				except Exception:
-					pass
 				shared.writeValue(COORDINATOR_PATH + ("suppressHighlighter",), False)
 				repaired = True
 			if repaired:
@@ -485,7 +786,7 @@ class Coordinator:
 				try:
 					config.conf.save()
 				except Exception:
-					pass
+					log.error("Visual Tools: could not save repaired configuration", exc_info=True)
 				log.info("Visual Tools: repaired stale built-in suppression")
 		except Exception:
 			log.debugWarning("Visual Tools: stale snapshot repair failed", exc_info=True)
@@ -493,13 +794,16 @@ class Coordinator:
 	# --- secure desktop --------------------------------------------------------------------
 
 	def _registerSecureDesktop(self):
-		if self._secureDesktopRegistered or nvdaCompat.secureDesktop is None:
+		if self._secureDesktopRegistered:
+			return
+		if nvdaCompat.secureDesktop is None:
+			log.warning("Visual Tools: secure desktop hook unavailable; input transform remapping disabled")
 			return
 		try:
 			nvdaCompat.secureDesktop.post_secureDesktopStateChange.register(self._onSecureDesktop)
 			self._secureDesktopRegistered = True
 		except Exception:
-			log.debugWarning("Visual Tools: secure desktop hook failed", exc_info=True)
+			log.error("Visual Tools: secure desktop hook failed", exc_info=True)
 
 	def _unregisterSecureDesktop(self):
 		if not self._secureDesktopRegistered:
@@ -507,25 +811,31 @@ class Coordinator:
 		try:
 			nvdaCompat.secureDesktop.post_secureDesktopStateChange.unregister(self._onSecureDesktop)
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: could not unregister secure desktop hook", exc_info=True)
 		self._secureDesktopRegistered = False
 
 	def _onSecureDesktop(self, isSecureDesktop):
 		instance = self._activeHighlighterInstance()
 		if isSecureDesktop:
-			self.magnifier.pause()
+			try:
+				self.magnifier.pause()
+			except Exception:
+				log.error("Visual Tools: could not pause magnifier for secure desktop", exc_info=True)
 			if instance is not None and hasattr(instance, "suspend"):
 				try:
 					instance.suspend()
 				except Exception:
-					log.debugWarning("Visual Tools: could not suspend the highlighter", exc_info=True)
+					log.error("Visual Tools: could not suspend the highlighter", exc_info=True)
 		else:
-			self.magnifier.resume()
+			try:
+				self.magnifier.resume()
+			except Exception:
+				log.error("Visual Tools: could not resume magnifier after secure desktop", exc_info=True)
 			if instance is not None and hasattr(instance, "resume"):
 				try:
 					instance.resume()
 				except Exception:
-					log.debugWarning("Visual Tools: could not resume the highlighter", exc_info=True)
+					log.error("Visual Tools: could not resume the highlighter", exc_info=True)
 
 	# --- display changes -------------------------------------------------------------------
 
@@ -544,7 +854,7 @@ class Coordinator:
 		try:
 			nvdaCompat.preHandleWindowMessage.unregister(self._onWindowMessage)
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: could not unregister display-change hook", exc_info=True)
 		self._displayChangeRegistered = False
 
 	def _onWindowMessage(self, msg, wParam, lParam):
@@ -571,38 +881,157 @@ class Coordinator:
 		try:
 			config.post_configProfileSwitch.unregister(self._onProfileSwitch)
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: could not unregister profile switch hook", exc_info=True)
 		self._profileSwitchRegistered = False
 
+	def _resolveSnapshot(self, feature, snapshots, current):
+		"""Return the stored snapshot for the active profile, preferring session memory."""
+		key = self._activeProfileKey
+		if key in snapshots:
+			return snapshots[key]
+		stored = None
+		if feature == "magnifier":
+			if self._storedSuppress("suppressMagnifier"):
+				stored = self._readStoredSnapshot("builtInMagnifierSnapshot")
+		elif self._storedSuppress("suppressHighlighter"):
+			stored = self._readStoredSnapshot("builtInHighlighterSnapshot")
+		if stored is not None:
+			return stored
+		return current()
+
 	def _onProfileSwitch(self, prevConf=None):
-		"""Keep suppression aligned with the newly active profile before the vision handler syncs."""
+		"""Keep per-profile suppression aligned with the newly active profile before vision syncs."""
 		try:
+			# Any pending deferred built-in restore belongs to the previous profile.
+			self._highlighterRestoreSerial += 1
+			newKey = self._currentProfileKey()
+			oldKey = self._activeProfileKey
+			self._activeProfileKey = newKey
 			magnifierEnabled = self.settings.enabled
 			if magnifierEnabled:
-				if not self._suppressMagnifier:
-					self._snapshotMagnifier = self._builtInMagnifierEnabled()
-					self._registerSaveGuard()
+				if not self._suppressMagnifier or newKey != oldKey or newKey not in self._magnifierSnapshots:
+					if newKey != oldKey and newKey in self._magnifierSnapshots:
+						snapshot = self._magnifierSnapshots[newKey]
+					elif self._suppressMagnifier and newKey == oldKey:
+						snapshot = self._snapshotMagnifier
+					else:
+						snapshot = self._resolveSnapshot(
+							"magnifier",
+							self._magnifierSnapshots,
+							self._builtInMagnifierEnabled,
+						)
+					self._rememberMagnifierSnapshot(snapshot)
+				self._registerSaveGuard()
 				self._suppressMagnifier = True
-				self._stopActiveBuiltInMagnifier()
 				config.conf["magnifier"]["enabled"] = False
+				self._stopActiveBuiltInMagnifier()
 				if not self.magnifier.isActive:
 					self._startMagnifier()
-			elif self._suppressMagnifier:
-				if self.magnifier.isActive:
-					self.magnifier.stop(persist=False)
-				self._restoreBuiltInMagnifier(start=True)
+			else:
+				hadSnapshot = newKey in self._magnifierSnapshots or self._storedSuppress("suppressMagnifier")
+				target = self._resolveSnapshot(
+					"magnifier",
+					self._magnifierSnapshots,
+					self._builtInMagnifierEnabled,
+				)
+				if self._suppressMagnifier or self.magnifier.isActive or hadSnapshot:
+					if self.magnifier.isActive:
+						self.magnifier.stop(persist=False)
+					self._restoreBuiltInMagnifier(start=True, target=target, persist=False)
 			highlighterEnabled = self._addonHighlighterEnabled()
 			if highlighterEnabled:
-				if not self._suppressHighlighter:
-					self._snapshotHighlighter = self._builtInHighlighterEnabled()
-					self._registerSaveGuard()
+				if not self._suppressHighlighter or newKey != oldKey or newKey not in self._highlighterSnapshots:
+					if newKey != oldKey and newKey in self._highlighterSnapshots:
+						snapshot = self._highlighterSnapshots[newKey]
+					elif self._suppressHighlighter and newKey == oldKey:
+						snapshot = self._snapshotHighlighter
+					else:
+						snapshot = self._resolveSnapshot(
+							"highlighter",
+							self._highlighterSnapshots,
+							self._builtInHighlighterEnabled,
+						)
+					self._rememberHighlighterSnapshot(snapshot)
+				self._registerSaveGuard()
 				self._suppressHighlighter = True
-				self._terminateActiveBuiltInHighlighter()
 				config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
-			elif self._suppressHighlighter:
-				self._terminateAddonHighlighter()
-				config.conf["vision"]["NVDAHighlighter"]["enabled"] = self._snapshotHighlighter or False
-				self._suppressHighlighter = False
+				self._terminateActiveBuiltInHighlighter()
+				self._scheduleHighlighterCheck()
+			else:
+				hadSnapshot = newKey in self._highlighterSnapshots or self._storedSuppress("suppressHighlighter")
+				target = self._resolveSnapshot(
+					"highlighter",
+					self._highlighterSnapshots,
+					self._builtInHighlighterEnabled,
+				)
+				addonActive = "nvdaVisualToolsHighlighter" in self._activeHighlighterIds()
+				if self._suppressHighlighter or addonActive or hadSnapshot:
+					previousInstance = self._terminateAddonHighlighter()
+					self._highlighterSnapshots.pop(newKey, None)
+					self._snapshotHighlighter = bool(target)
+					serial = self._highlighterRestoreSerial
+					shutdownComplete = True
+					if previousInstance is not None:
+						try:
+							shutdownComplete = getattr(previousInstance, "isShutdownComplete", True)
+							if callable(shutdownComplete):
+								shutdownComplete = shutdownComplete()
+						except Exception:
+							shutdownComplete = True
+					if target and not shutdownComplete:
+						# Keep suppression/config off until the add-on window thread releases GDI+;
+						# the vision handler runs after this hook and must not start the built-in yet.
+						self._suppressHighlighter = True
+						config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+						self._scheduleDeferredHighlighterRestore(previousInstance, serial)
+					else:
+						self._suppressHighlighter = False
+						if target:
+							config.conf["vision"]["NVDAHighlighter"]["enabled"] = True
+						else:
+							self._terminateActiveBuiltInHighlighter()
+							config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
 			self._writeSnapshot()
 		except Exception:
 			log.debugWarning("Visual Tools: profile switch handling failed", exc_info=True)
+
+	def _scheduleDeferredHighlighterRestore(self, instance, serial, attempt=0):
+		if self._terminated or serial != self._highlighterRestoreSerial:
+			return
+		shutdownComplete = True
+		if instance is not None:
+			try:
+				shutdownComplete = getattr(instance, "isShutdownComplete", True)
+				if callable(shutdownComplete):
+					shutdownComplete = shutdownComplete()
+			except Exception:
+				shutdownComplete = True
+		if not shutdownComplete:
+			if attempt < 200:
+				try:
+					wx.CallLater(
+						10,
+						lambda: self._scheduleDeferredHighlighterRestore(
+							instance,
+							serial,
+							attempt + 1,
+						),
+					)
+				except Exception:
+					log.error(
+						"Visual Tools: could not schedule deferred highlighter restore",
+						exc_info=True,
+					)
+					self._announceRestoreFailure("highlighter")
+			else:
+				log.error(
+					"Visual Tools: add-on highlighter thread did not finish shutdown; built-in not started",
+				)
+				self._announceRestoreFailure("highlighter")
+			return
+		self._highlighterRestoreSerial += 1
+		serial = self._highlighterRestoreSerial
+		self._suppressHighlighter = False
+		config.conf["vision"]["NVDAHighlighter"]["enabled"] = True
+		self._startBuiltInHighlighterWhenStopped(None, 0, serial)
+		self._writeSnapshot()

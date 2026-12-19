@@ -95,15 +95,23 @@ class FakeMagnifierSettings:
 		self._configModule.conf.save()
 
 
+class FakeMagnifierStartError(Exception):
+	def __init__(self, message):
+		super().__init__(message)
+		self.message = message
+
+
 class FakeMagnifierController:
 	failStart = False
 	failWithGeneric = False
 
-	def __init__(self, settings):
+	def __init__(self, settings, onUnexpectedStop=None):
 		self.settings = settings
+		self._onUnexpectedStop = onUnexpectedStop
 		self.isActive = False
 		self.startCalls = 0
 		self.stopCalls = []
+		self.shutdownCalls = 0
 		self.paused = 0
 		self.resumed = 0
 		self.detectCalls = 0
@@ -113,9 +121,7 @@ class FakeMagnifierController:
 	def start(self):
 		self.startCalls += 1
 		if type(self).failStart:
-			from vt_coord_error import MagnifierStartError  # replaced below at load time
-
-			raise MagnifierStartError("cannot start")
+			raise FakeMagnifierStartError("cannot start")
 		if type(self).failWithGeneric:
 			raise RuntimeError("raw exception with C:\\secret\\path")
 		self.isActive = True
@@ -126,6 +132,15 @@ class FakeMagnifierController:
 		if persist:
 			self.settings.enabled = False
 			self.settings.save()
+
+	def shutdown(self):
+		self.shutdownCalls += 1
+		self.isActive = False
+
+	def simulateUnexpectedStop(self):
+		self.isActive = False
+		if self._onUnexpectedStop is not None:
+			self._onUnexpectedStop()
 
 	def detectsWindowsMagnifier(self):
 		self.detectCalls += 1
@@ -225,6 +240,7 @@ def _load_coordinator():
 	configModule.pre_configSave = FakeEvent()
 	configModule.post_configSave = FakeEvent()
 	configModule.post_configProfileSwitch = FakeEvent()
+	configModule.post_configReset = FakeEvent()
 	configModule.conf = FakeConf({}, configModule)
 
 	globalCommands = types.ModuleType("globalCommands")
@@ -233,6 +249,9 @@ def _load_coordinator():
 	class FakeCommands:
 		def script_toggleMagnifier(self, gesture):
 			globalCommands.toggleCalls.append(gesture)
+			mag = getattr(globalCommands, "magnification", None)
+			if mag is not None:
+				mag.effectActive = not mag.effectActive
 
 	globalCommands.commands = FakeCommands()
 
@@ -280,22 +299,14 @@ def _load_coordinator():
 
 	nvdaCompat.WindowMessage = WindowMessage
 	nvdaCompat.magnification = FakeMagnification()
+	globalCommands.magnification = nvdaCompat.magnification
 	nvdaCompat.screenCurtainEnabled = lambda: False
-
-	class MagnifierStartError(Exception):
-		def __init__(self, message):
-			super().__init__(message)
-			self.message = message
-
-	# The lazy import inside FakeMagnifierController.start is replaced by the real
-	# exception class once loaded; keep a module-level hook instead.
-	pkg.__dict__["_MagnifierStartError"] = MagnifierStartError
 
 	base = types.ModuleType("vt_coord_pkg.magnifier.base")
 	base.MagnifierController = FakeMagnifierController
 	magConfig = types.ModuleType("vt_coord_pkg.magnifier.config")
 	errorHandling = types.ModuleType("vt_coord_pkg.magnifier.errorHandling")
-	errorHandling.MagnifierStartError = MagnifierStartError
+	errorHandling.MagnifierStartError = FakeMagnifierStartError
 
 	shared = types.ModuleType("vt_coord_pkg.shared")
 	# Replace the placeholder with the real shared.py module.
@@ -324,11 +335,6 @@ def _load_coordinator():
 		magConfig.MagnifierSettings = RealSettings
 		spec_shared.loader.exec_module(shared)
 		pkg.shared = shared
-
-		# Make the error class imported lazily by the test controller point at the real one.
-		errorModule = types.ModuleType("vt_coord_error")
-		errorModule.MagnifierStartError = MagnifierStartError
-		sys.modules["vt_coord_error"] = errorModule
 
 		pkg.nvdaCompat = nvdaCompat
 		magPkg.base = base
@@ -363,7 +369,6 @@ def _load_coordinator():
 			"vt_coord_pkg.shared",
 			"vt_coord_pkg.nvdaCompat",
 			"vt_coord_pkg",
-			"vt_coord_error",
 		):
 			sys.modules.pop(name, None)
 
@@ -413,6 +418,7 @@ class CoordinatorTestCase(unittest.TestCase):
 		configModule.pre_configSave = FakeEvent()
 		configModule.post_configSave = FakeEvent()
 		configModule.post_configProfileSwitch = FakeEvent()
+		configModule.post_configReset = FakeEvent()
 		globalCommands.toggleCalls.clear()
 		uiModule.messages.clear()
 		wxModule.timers.clear()
@@ -496,6 +502,146 @@ class StartupAndSuppressionTests(CoordinatorTestCase):
 		for saved in conf.savedSnapshots:
 			self.assertIs(saved["magnifier"]["enabled"], True)
 		self.assertIn("Visual Tools magnifier disabled", uiModule.messages)
+		self.assertIs(
+			conf.savedSnapshots[-1]["nvdaVisualTools"]["coordinator"]["suppressMagnifier"],
+			False,
+		)
+
+	def test_save_guard_registered_before_builtin_stop_during_takeover(self):
+		conf = self._install_config(
+			_base_config(addonMagnifier=True, builtinMagnifier=True),
+		)
+		coordinator = coordinatorModule.Coordinator()
+		original = globalCommands.commands.script_toggleMagnifier
+
+		def togglingAndSaving(gesture):
+			original(gesture)
+			configModule.conf.save()
+
+		globalCommands.commands.script_toggleMagnifier = togglingAndSaving
+		try:
+			coordinator.onPluginInit()
+		finally:
+			globalCommands.commands.script_toggleMagnifier = original
+		self.assertTrue(conf.savedSnapshots)
+		# The guard must already restore the original built-in value when the built-in
+		# stop path happens to save during takeover.
+		for saved in conf.savedSnapshots:
+			self.assertIs(saved["magnifier"]["enabled"], True)
+
+	def test_manual_builtin_reenable_is_suppressed_announced_once_and_remembered(self):
+		conf = self._install_config(
+			_base_config(addonMagnifier=True, builtinMagnifier=True),
+		)
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		self.assertFalse(nvdaCompatModule.magnification.effectActive)
+		uiModule.messages.clear()
+		globalCommands.toggleCalls.clear()
+
+		# Simulate the user enabling the built-in magnifier while the add-on is active.
+		conf["magnifier"]["enabled"] = True
+		nvdaCompatModule.magnification.effectActive = True
+		conf.save()
+		self.assertIs(conf["magnifier"]["enabled"], False)
+		self.assertFalse(nvdaCompatModule.magnification.effectActive)
+		self.assertIs(coordinator._snapshotMagnifier, True)
+		self.assertEqual(globalCommands.toggleCalls, [None])
+		self.assertEqual(
+			uiModule.messages.count(
+				"Built-in magnifier disabled because Visual Tools magnifier is active.",
+			),
+			1,
+		)
+
+		# A second manual attempt is still suppressed but not announced again this session.
+		conf["magnifier"]["enabled"] = True
+		nvdaCompatModule.magnification.effectActive = True
+		conf.save()
+		self.assertIs(conf["magnifier"]["enabled"], False)
+		self.assertEqual(
+			uiModule.messages.count(
+				"Built-in magnifier disabled because Visual Tools magnifier is active.",
+			),
+			1,
+		)
+
+		# Disabling the add-on now respects the latest built-in choice (enabled).
+		coordinator.setMagnifierEnabled(False)
+		self.assertIs(conf["magnifier"]["enabled"], True)
+		self.assertTrue(nvdaCompatModule.magnification.effectActive)
+
+	def test_manual_builtin_reenable_persists_updated_snapshot_for_restart(self):
+		conf = self._install_config(
+			_base_config(addonMagnifier=True, builtinMagnifier=False),
+		)
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		self.assertIs(coordinator._snapshotMagnifier, False)
+		# The user turns the built-in magnifier on while the add-on owns the session.
+		conf["magnifier"]["enabled"] = True
+		nvdaCompatModule.magnification.effectActive = True
+		conf.save()
+		self.assertIs(conf["magnifier"]["enabled"], False)
+		self.assertIs(coordinator._snapshotMagnifier, True)
+		savedState = conf.savedSnapshots[-1]["nvdaVisualTools"]["coordinator"]
+		self.assertIs(savedState["builtInMagnifierSnapshot"], True)
+		self.assertIs(savedState["suppressMagnifier"], True)
+		self.assertIs(conf.savedSnapshots[-1]["magnifier"]["enabled"], True)
+
+		# Disabling the add-on restores the user's latest built-in choice.
+		coordinator.setMagnifierEnabled(False)
+		self.assertIs(conf["magnifier"]["enabled"], True)
+
+	def test_manual_highlighter_reenable_is_suppressed_and_persisted(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=True, builtinHighlighter=True),
+		)
+		visionModule.handler.reset()
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		uiModule.messages.clear()
+		# User re-enables the built-in highlighter in NVDA settings during suppression.
+		conf["vision"]["NVDAHighlighter"]["enabled"] = True
+		visionModule.handler.activeIds.append("NVDAHighlighter")
+		conf.save()
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
+		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
+		savedState = conf.savedSnapshots[-1]["nvdaVisualTools"]["coordinator"]
+		self.assertIs(savedState["builtInHighlighterSnapshot"], True)
+		self.assertEqual(
+			uiModule.messages.count(
+				"Built-in Visual Highlight disabled because Visual Tools highlighting is active.",
+			),
+			1,
+		)
+
+	def test_post_config_reset_hook_is_registered_and_unregistered(self):
+		conf = self._install_config(
+			_base_config(addonMagnifier=True, builtinMagnifier=True),
+		)
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		conf.save()
+		self.assertIn(coordinator._onConfigReset, configModule.post_configReset.handlers)
+		coordinator.onPluginTerminate()
+		self.assertNotIn(coordinator._onConfigReset, configModule.post_configReset.handlers)
+
+	def test_stale_snapshot_repair_preserves_builtin_if_snapshot_missing(self):
+		conf = self._install_config(
+			_base_config(
+				addonMagnifier=False,
+				builtinMagnifier=True,
+				coordinator={"suppressMagnifier": True},
+			),
+		)
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		self.assertIs(conf["magnifier"]["enabled"], True)
+		self.assertIs(
+			conf["nvdaVisualTools"]["coordinator"]["suppressMagnifier"],
+			False,
+		)
 
 	def test_stale_snapshot_is_repaired_before_startup_takeover(self):
 		conf = self._install_config(
@@ -536,6 +682,44 @@ class StartupAndSuppressionTests(CoordinatorTestCase):
 		self.assertFalse(coordinator._suppressMagnifier)
 		self.assertIn("The magnifier could not start.", uiModule.messages)
 
+	def test_unexpected_stop_callback_restores_builtin_and_keeps_intent(self):
+		conf = self._install_config(
+			_base_config(addonMagnifier=True, builtinMagnifier=True),
+		)
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		coordinator.postStartup()
+		self.assertTrue(coordinator.magnifier.isActive)
+		coordinator.settings.lastError = "The magnifier stopped because of repeated errors."
+		globalCommands.toggleCalls.clear()
+
+		coordinator.magnifier.simulateUnexpectedStop()
+
+		self.assertFalse(coordinator.magnifier.isActive)
+		self.assertFalse(coordinator._suppressMagnifier)
+		self.assertIs(conf["magnifier"]["enabled"], True)
+		self.assertTrue(coordinator.settings.enabled)
+		self.assertEqual(globalCommands.toggleCalls, [None])
+		self.assertEqual(
+			coordinator.settings.lastError,
+			"The magnifier stopped because of repeated errors.",
+		)
+
+	def test_successful_start_and_disable_clear_stale_last_error(self):
+		conf = self._install_config(_base_config(builtinMagnifier=False))
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		coordinator.settings.lastError = "old error"
+		coordinator.setMagnifierEnabled(True)
+		self.assertTrue(coordinator.magnifier.isActive)
+		self.assertEqual(coordinator.settings.lastError, "")
+
+		coordinator.settings.lastError = "old error again"
+		coordinator.setMagnifierEnabled(False)
+		self.assertFalse(coordinator.magnifier.isActive)
+		self.assertEqual(coordinator.settings.lastError, "")
+		self.assertIs(conf["magnifier"]["enabled"], False)
+
 	def test_post_startup_starts_configured_magnifier_and_schedules_check(self):
 		conf = self._install_config(_base_config(addonMagnifier=True))
 		coordinator = coordinatorModule.Coordinator()
@@ -557,12 +741,89 @@ class StartupAndSuppressionTests(CoordinatorTestCase):
 		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], True)
 		self.assertFalse(coordinator._suppressMagnifier)
 		self.assertFalse(coordinator._suppressHighlighter)
-		self.assertEqual(coordinator.magnifier.stopCalls, [False])
+		self.assertEqual(coordinator.magnifier.shutdownCalls, 1)
 		# save guard unregistered
 		self.assertNotIn(coordinator._onPreSave, configModule.pre_configSave.handlers)
 
 
 class ProfileSwitchTests(CoordinatorTestCase):
+	def test_profile_switch_keeps_per_profile_snapshots(self):
+		conf = self._install_config(
+			_base_config(addonMagnifier=True, builtinMagnifier=True),
+		)
+		profileA = object()
+		profileB = object()
+		conf.profiles = [profileA]
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		self.assertTrue(coordinator._suppressMagnifier)
+		self.assertTrue(coordinator._snapshotMagnifier)
+
+		# Switch to profile B where the add-on is enabled but the built-in is originally off.
+		conf.profiles = [profileA, profileB]
+		conf["nvdaVisualTools"]["magnifier"]["enabled"] = True
+		conf["magnifier"]["enabled"] = False
+		# In a real config each profile has its own coordinator section; profile B has
+		# never suppressed the built-in.
+		conf["nvdaVisualTools"]["coordinator"]["suppressMagnifier"] = False
+		coordinator._onProfileSwitch(None)
+		self.assertTrue(coordinator._suppressMagnifier)
+		self.assertIs(coordinator._snapshotMagnifier, False)
+		self.assertIs(conf["magnifier"]["enabled"], False)
+
+		# Disabling the add-on in profile B restores B's original False, not A's snapshot.
+		conf["nvdaVisualTools"]["magnifier"]["enabled"] = False
+		coordinator._onProfileSwitch(None)
+		self.assertFalse(coordinator._suppressMagnifier)
+		self.assertIs(conf["magnifier"]["enabled"], False)
+
+		# Switch back to profile A (add-on still enabled there): A's snapshot True is reused.
+		conf.profiles = [profileA]
+		conf["nvdaVisualTools"]["magnifier"]["enabled"] = True
+		conf["magnifier"]["enabled"] = False
+		coordinator._onProfileSwitch(None)
+		self.assertTrue(coordinator._suppressMagnifier)
+		self.assertIs(coordinator._snapshotMagnifier, True)
+		conf["nvdaVisualTools"]["magnifier"]["enabled"] = False
+		coordinator._onProfileSwitch(None)
+		self.assertFalse(coordinator._suppressMagnifier)
+		self.assertIs(conf["magnifier"]["enabled"], True)
+
+	def test_profile_switch_restores_persisted_snapshot_when_session_memory_is_empty(self):
+		conf = self._install_config(
+			_base_config(
+				addonMagnifier=False,
+				addonHighlighter=False,
+				builtinMagnifier=False,
+				builtinHighlighter=False,
+			),
+		)
+		profileA = object()
+		profileB = object()
+		conf.profiles = [profileA]
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		# Simulate switching to profile B that was suppressed in an earlier NVDA session:
+		# its config still has the original snapshot (True) and suppression flags.
+		conf.profiles = [profileA, profileB]
+		conf["nvdaVisualTools"]["magnifier"]["enabled"] = True
+		conf["vision"]["nvdaVisualToolsHighlighter"]["enabled"] = True
+		conf["magnifier"]["enabled"] = False
+		conf["vision"]["NVDAHighlighter"]["enabled"] = False
+		conf["nvdaVisualTools"]["coordinator"].update(
+			{
+				"suppressMagnifier": True,
+				"builtInMagnifierSnapshot": True,
+				"suppressHighlighter": True,
+				"builtInHighlighterSnapshot": True,
+			},
+		)
+		coordinator._onProfileSwitch(None)
+		self.assertTrue(coordinator._suppressMagnifier)
+		self.assertIs(coordinator._snapshotMagnifier, True)
+		self.assertTrue(coordinator._suppressHighlighter)
+		self.assertIs(coordinator._snapshotHighlighter, True)
+
 	def test_profile_switch_activates_and_restores_both_features(self):
 		conf = self._install_config(
 			_base_config(
@@ -683,6 +944,85 @@ class HighlighterRuntimeTests(CoordinatorTestCase):
 		self.assertIs(conf["vision"]["nvdaVisualToolsHighlighter"]["enabled"], False)
 		self.assertFalse(coordinator._suppressMagnifier)
 		self.assertFalse(coordinator._suppressHighlighter)
+
+	def test_runtime_disable_defers_builtin_until_provider_shutdown_completes(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=False, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(activeIds=["NVDAHighlighter"], instances=["NVDAHighlighter"])
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		control = _FakeProviderControl(visionModule)
+		self.assertTrue(coordinator.setHighlighterEnabled(True, control))
+		providerInstance = SimpleNamespace(
+			providerId="nvdaVisualToolsHighlighter",
+			refreshSettings=lambda: None,
+			isShutdownComplete=False,
+		)
+		visionModule.handler.instances["nvdaVisualToolsHighlighter"] = providerInstance
+		wxModule.timers.clear()
+		visionModule.handler.calls.clear()
+
+		self.assertTrue(coordinator.setHighlighterEnabled(False, control))
+		# Built-in must not be initialized while the add-on window thread still holds GDI+.
+		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
+		self.assertTrue(wxModule.timers)
+		providerInstance.isShutdownComplete = True
+		wxModule.timers[-1].callback()
+		self.assertIn("NVDAHighlighter", visionModule.handler.activeIds)
+		self.assertIn(("initialize", "NVDAHighlighter"), visionModule.handler.calls)
+		self.assertFalse(coordinator._suppressHighlighter)
+
+	def test_runtime_enable_schedules_async_thread_failure_check(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=False, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(activeIds=["NVDAHighlighter"], instances=["NVDAHighlighter"])
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		control = _FakeProviderControl(visionModule)
+		wxModule.timers.clear()
+		self.assertTrue(coordinator.setHighlighterEnabled(True, control))
+		self.assertTrue(wxModule.timers)
+		self.assertEqual(wxModule.timers[-1].delay, 1500)
+		# The provider returned from startProvider, but its paint thread failed later.
+		visionModule.handler.instances["nvdaVisualToolsHighlighter"].startupFailed = True
+		wxModule.timers[-1].callback()
+		self.assertFalse(coordinator._suppressHighlighter)
+		self.assertIn("NVDAHighlighter", visionModule.handler.activeIds)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], True)
+		self.assertIn(
+			"Visual Tools highlighting could not start; built-in Visual Highlight restored.",
+			uiModule.messages,
+		)
+
+	def test_runtime_enable_cancels_pending_deferred_builtin_restore(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=False, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(activeIds=["NVDAHighlighter"], instances=["NVDAHighlighter"])
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		control = _FakeProviderControl(visionModule)
+		self.assertTrue(coordinator.setHighlighterEnabled(True, control))
+		providerInstance = SimpleNamespace(
+			providerId="nvdaVisualToolsHighlighter",
+			refreshSettings=lambda: None,
+			isShutdownComplete=False,
+		)
+		visionModule.handler.instances["nvdaVisualToolsHighlighter"] = providerInstance
+		wxModule.timers.clear()
+		visionModule.handler.calls.clear()
+		self.assertTrue(coordinator.setHighlighterEnabled(False, control))
+		pendingCallback = wxModule.timers[-1].callback
+		# Re-enable the add-on highlighter before the old thread signals shutdown completion.
+		providerInstance.isShutdownComplete = True
+		self.assertTrue(coordinator.setHighlighterEnabled(True, control))
+		pendingCallback()
+		self.assertTrue(coordinator._suppressHighlighter)
+		self.assertIn("nvdaVisualToolsHighlighter", visionModule.handler.activeIds)
+		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
 
 	def test_secure_desktop_and_display_change_hooks(self):
 		self._install_config(_base_config(addonMagnifier=True, addonHighlighter=True))

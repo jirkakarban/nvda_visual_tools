@@ -10,6 +10,7 @@ from logHandler import log
 
 magnification = None
 winGDI = None
+winUser = None
 windowUtils = None
 visionUtil = None
 systemUtils = None
@@ -17,6 +18,8 @@ secureDesktop = None
 screenCurtainModule = None
 preHandleWindowMessage = None
 WindowMessage = None
+CustomWindow = None
+_screenCurtainUnavailableWarned = False
 
 try:
 	from winBindings import magnification  # noqa: PLC0415
@@ -29,7 +32,14 @@ except Exception:
 	log.debugWarning("Visual Tools: winGDI unavailable", exc_info=True)
 
 try:
+	import winUser  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: winUser unavailable", exc_info=True)
+
+try:
 	import windowUtils  # noqa: PLC0415
+
+	CustomWindow = getattr(windowUtils, "CustomWindow", None)
 except Exception:
 	log.debugWarning("Visual Tools: windowUtils unavailable", exc_info=True)
 
@@ -133,7 +143,10 @@ def magnificationAvailable():
 def magSetFullscreenTransform(magLevel, xOffset, yOffset):
 	moduleFunction = getattr(magnification, "MagSetFullscreenTransform", None) if magnification is not None else None
 	if moduleFunction is not None:
-		return moduleFunction(magLevel, xOffset, yOffset)
+		result = moduleFunction(magLevel, xOffset, yOffset)
+		if result is False or result == 0:
+			raise ctypes.WinError(ctypes.get_last_error())
+		return result
 	function = _requireMagnificationFunction(None, _dllMagSetFullscreenTransform, "MagSetFullscreenTransform")
 	if not function(float(magLevel), int(xOffset), int(yOffset)):
 		raise ctypes.WinError(ctypes.get_last_error())
@@ -143,7 +156,10 @@ def magSetFullscreenTransform(magLevel, xOffset, yOffset):
 def magSetInputTransform(enabled, source, destination):
 	moduleFunction = getattr(magnification, "MagSetInputTransform", None) if magnification is not None else None
 	if moduleFunction is not None:
-		return moduleFunction(enabled, source, destination)
+		result = moduleFunction(enabled, source, destination)
+		if result is False or result == 0:
+			raise ctypes.WinError(ctypes.get_last_error())
+		return result
 	function = _requireMagnificationFunction(None, _dllMagSetInputTransform, "MagSetInputTransform")
 	if not function(int(bool(enabled)), source, destination):
 		raise ctypes.WinError(ctypes.get_last_error())
@@ -157,14 +173,40 @@ def hasUiAccess():
 		return False
 
 
+def gdiPlusAvailable():
+	return winGDI is not None and hasattr(winGDI, "gdiPlusInitialize")
+
+
+def gdiPlusTokenActive():
+	return winGDI is not None and bool(getattr(winGDI, "gdipToken", None))
+
+
+def gdiPlusInitialize():
+	if not gdiPlusAvailable():
+		raise RuntimeError("GDI+ bindings are unavailable")
+	return winGDI.gdiPlusInitialize()
+
+
+def gdiPlusTerminate():
+	if not gdiPlusAvailable():
+		return
+	return winGDI.gdiPlusTerminate()
+
+
 def screenCurtainEnabled():
-	# If the module exists but its state cannot be read, fail closed: do not start
-	# or keep a magnifier over a privacy curtain.
+	# Fail closed if the privacy module itself cannot be imported or its state cannot be read:
+	# never let the magnifier/overlay run over an unknown Screen Curtain state.
+	global _screenCurtainUnavailableWarned
 	if screenCurtainModule is None:
-		return False
+		if not _screenCurtainUnavailableWarned:
+			_screenCurtainUnavailableWarned = True
+			log.warning("Visual Tools: screenCurtain module unavailable; treating Screen Curtain as active")
+		return True
 	try:
 		curtain = screenCurtainModule.screenCurtain
 		if curtain is None:
+			# Module loaded but no controller instance exists (feature not initialized), so it
+			# cannot currently be active; access errors on an instance still fail closed below.
 			return False
 		return bool(curtain.enabled)
 	except Exception:
