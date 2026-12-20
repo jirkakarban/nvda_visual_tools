@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Pure-logic tests for the magnifier (no NVDA imports).
 
 Run from the repo root:  python -m unittest discover -s tests

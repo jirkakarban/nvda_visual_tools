@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 <#
 .SYNOPSIS
   M0-T9 uninstall/disable check: prove a suppressed session never persists a disabled built-in

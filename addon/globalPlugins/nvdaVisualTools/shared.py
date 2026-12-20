@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Shared constants and configuration helpers for NVDA Visual Tools.
 
 This module must not import the vision provider or the global-plugin package itself; the provider

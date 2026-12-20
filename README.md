@@ -19,6 +19,8 @@ Post-v1 reading modes A/C/B are designed but not implemented. Design and approva
 | M5 release | **in progress** (docs, catalog, bundle, audit #2; manual matrix/Store pending) |
 | M6–M10 reading modes A→C→B | **designed, not started** (`docs/ASSISTIVE_READING_MODES_DESIGN.md`) |
 
+See `CHANGELOG.md` for notable changes.
+
 ## Layout
 
 Standard NVDA add-on layout (NV Access `AddonTemplate` convention): everything that ships in the

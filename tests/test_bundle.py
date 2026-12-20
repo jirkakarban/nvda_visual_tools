@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Release bundle build checks.
 
 Builds the real .nvda-addon with tools/build.ps1 into a temporary directory and verifies that

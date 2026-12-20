@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Object-type rules and style resolution (pure logic; no NVDA imports).
 
 Config values arrive as strings (M0 finding #52), so every field is parsed defensively.

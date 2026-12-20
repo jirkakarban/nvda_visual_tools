@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Click-through layered window that draws per-object outlines (DESIGN.md 6.5, 17.3)."""
 
 import ctypes

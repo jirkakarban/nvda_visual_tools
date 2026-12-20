@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Tests for uninstall restoration, using lightweight NVDA module stubs."""
 
 import importlib.util

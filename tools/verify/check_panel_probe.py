@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Validate JSON emitted by tools/verify/panel_probe against the expected UI structure/strings."""
 
 import argparse

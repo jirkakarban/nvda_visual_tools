@@ -2,25 +2,34 @@ name: CI
 
 on:
   push:
+    branches: [master]
+    tags: ["v*"]
   pull_request:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-and-build:
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - name: Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
 
       - name: Install gettext
+        shell: powershell
         run: |
           choco install gettext -y --no-progress
           refreshenv
@@ -37,8 +46,20 @@ jobs:
           $env:Path = "$env:Path;" + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
 
+      - name: Verify built bundle
+        shell: powershell
+        run: |
+          $bundles = @(Get-ChildItem -LiteralPath . -Filter "nvdaVisualTools-*.nvda-addon" -File)
+          if ($bundles.Count -ne 1) {
+            throw "Expected exactly one built add-on bundle, found $($bundles.Count)"
+          }
+          "Built bundle: $($bundles[0].Name) ($($bundles[0].Length) bytes)"
+
       - name: Upload bundle
-        uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: nvdaVisualTools
+          name: nvdaVisualTools-${{ github.sha }}
           path: nvdaVisualTools-*.nvda-addon
+          if-no-files-found: error
+          retention-days: 30

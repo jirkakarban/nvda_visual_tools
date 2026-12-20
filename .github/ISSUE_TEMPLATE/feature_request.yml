@@ -1,0 +1,48 @@
+name: Feature request
+description: Suggest an improvement or new capability for Visual Tools.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for sharing an idea. Do not include screen content, document text, or other
+        private information. Check the documented scope and limitations in the add-on help and
+        `docs/M5_REPORT.md` before requesting post-v1 features.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow or accessibility barrier would this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Describe any workarounds or other approaches.
+    validations:
+      required: false
+  - type: input
+    id: nvda_version
+    attributes:
+      label: NVDA version (optional)
+      placeholder: "2026.3.2"
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues for a similar request.
+          required: true
+        - label: I removed or avoided private/screen content from this report.
+          required: true

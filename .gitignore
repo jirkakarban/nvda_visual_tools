@@ -6,5 +6,12 @@ __pycache__/
 .vscode/
 .idea/
 *.zip
+*.log
+*.bundle
+*.swp
+.venv/
+.pytest_cache/
+.DS_Store
+Thumbs.db
 build/
 dist/

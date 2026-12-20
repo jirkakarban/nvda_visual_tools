@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Behavior tests for magnifier settings, overview state, and the Magnification API wrapper."""
 
 import builtins

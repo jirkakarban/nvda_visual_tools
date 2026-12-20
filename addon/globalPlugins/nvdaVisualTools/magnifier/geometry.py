@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Pure geometry for the full-screen magnifier (no NVDA imports; unit-testable)."""
 
 

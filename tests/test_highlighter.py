@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Behavior tests for highlighter provider clipping, polling cache, and suppression."""
 
 import builtins

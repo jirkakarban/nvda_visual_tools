@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/jirkakarban/nvda_visual_tools/security/advisories/new
+    about: Report suspected vulnerabilities privately as described in SECURITY.md. Do not open a public issue.
+  - name: Contributing guide
+    url: https://github.com/jirkakarban/nvda_visual_tools/blob/master/CONTRIBUTING.md
+    about: Build, test, and contribution guidelines.

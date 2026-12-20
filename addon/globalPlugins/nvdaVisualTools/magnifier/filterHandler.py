@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Full-screen color-effect matrices for the Magnification API."""
 
 NORMAL = (

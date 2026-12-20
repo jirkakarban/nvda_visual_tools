@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Public-API tracking for the full-screen magnifier (focus/caret, review, navigator, mouse)."""
 
 import time

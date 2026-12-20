@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Tests for shared config helpers, using lightweight NVDA module stubs."""
 
 import builtins

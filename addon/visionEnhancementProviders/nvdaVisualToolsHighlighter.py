@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 # NVDA Visual Tools outline highlighter provider.
 # Public-API implementation of per-object-type outlines (DESIGN.md 6). Replaces the M0 stub in M3.
 

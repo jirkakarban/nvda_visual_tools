@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 <#
 .SYNOPSIS
   Log-privacy audit: verify the add-on never writes application content to NVDA's log or config.

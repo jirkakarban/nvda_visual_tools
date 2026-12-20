@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 <#
 .SYNOPSIS
   M0 compatibility-spike runner (throwaway dev tooling; not part of the add-on bundle).

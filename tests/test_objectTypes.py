@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Pure tests for the object-type rule engine."""
 
 import importlib.util

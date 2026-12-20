@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Full-screen magnifier controller (public APIs only)."""
 
 import time

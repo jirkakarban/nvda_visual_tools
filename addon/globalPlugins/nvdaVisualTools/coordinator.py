@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Session-scoped coordination between the add-on magnifier and NVDA's built-in features."""
 
 import datetime

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Test-only WinForms window used by the log-privacy audit. Its title and label contain unique
 # markers so the audit can prove the window was really focused and no marker leaked to the log.
 param(

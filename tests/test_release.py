@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Static release checks: manifest, catalog headers, license, and forbidden constructs."""
 
 import ast

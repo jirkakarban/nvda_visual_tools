@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Pure tracking-unavailable state (no NVDA imports; unit-testable)."""
 
 #: Announce once after all enabled tracking sources have failed for this long.

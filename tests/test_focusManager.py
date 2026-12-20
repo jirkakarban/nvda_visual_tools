@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Behavior tests for magnifier tracking source selection and priorities."""
 
 import importlib.util

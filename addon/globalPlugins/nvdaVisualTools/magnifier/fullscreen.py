@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Thin wrapper over the public Windows Magnification API (no NVDA `_magnifier` import)."""
 
 import ctypes

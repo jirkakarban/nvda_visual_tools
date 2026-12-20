@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Restore built-in Vision features when the add-on is uninstalled (DESIGN.md 7.8)."""
 
 import addonHandler

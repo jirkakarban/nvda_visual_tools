@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Shared helpers for the live NVDA verification scripts (dev tooling; never bundled).
 
 function Assert-NvdaExecutable {

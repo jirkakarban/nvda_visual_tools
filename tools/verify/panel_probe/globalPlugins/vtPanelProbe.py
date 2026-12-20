@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 # Test-only NVDA global plugin: constructs the Visual Tools settings panels inside a live NVDA
 # process and writes a JSON report for tools/verify/panel-probe.ps1. Never bundled.
 

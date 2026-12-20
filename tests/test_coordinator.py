@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """State-machine tests for the coordinator (suppression, save guard, profiles, restore)."""
 
 import builtins

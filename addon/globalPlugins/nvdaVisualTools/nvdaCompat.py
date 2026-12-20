@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Isolated imports of the public NVDA/OS surface used by the add-on.
 
 Every symbol here is public (no leading underscore) on NVDA 2026.1-2026.3.2. Import failures are recorded

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Behavior tests for magnifier lifecycle: unexpected-stop notification and shutdown."""
 
 import builtins

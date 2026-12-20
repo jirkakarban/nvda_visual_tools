@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 <#
 .SYNOPSIS
   M1 magnifier runner (dev tooling; not bundled). Starts NVDA with an isolated config, waits, quits,

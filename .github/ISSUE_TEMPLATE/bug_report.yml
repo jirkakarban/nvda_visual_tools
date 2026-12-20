@@ -1,0 +1,82 @@
+name: Bug report
+description: Report a reproducible problem with Visual Tools.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy:** Do not paste screen content, document text, window titles, clipboard data,
+        speech output, or logs containing application content. Use synthetic or minimal examples.
+        Report suspected security vulnerabilities privately as described in `SECURITY.md`.
+  - type: input
+    id: addon_version
+    attributes:
+      label: Add-on version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: nvda_version
+    attributes:
+      label: NVDA version
+      placeholder: "2026.3.2"
+    validations:
+      required: true
+  - type: input
+    id: windows_environment
+    attributes:
+      label: Windows version, display scaling, and monitor layout
+      placeholder: "Windows 11 25H2, 125%, single 1920x1080 display"
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected feature
+      options:
+        - Visual Tools magnifier
+        - Outline highlighter
+        - Settings panel or rule editor
+        - Installation, uninstall, or Add-on Store
+        - Documentation or localization
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Describe the smallest reliable sequence of actions.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics or additional context
+      description: Optional privacy-safe diagnostics. Do not include application content or personal data.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues for a similar report.
+          required: true
+        - label: I removed or avoided private/screen content from this report.
+          required: true
+        - label: This report does not describe a security vulnerability.
+          required: true

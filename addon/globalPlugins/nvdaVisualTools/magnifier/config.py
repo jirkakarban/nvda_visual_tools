@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Add-on magnifier settings (DESIGN.md 8.1)."""
 
 import config

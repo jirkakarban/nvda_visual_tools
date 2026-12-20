@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Settings panels for the add-on (DESIGN.md 9.1).
 
 The magnifier lives in a dedicated "Visual Tools" category. The highlighter panel is returned by

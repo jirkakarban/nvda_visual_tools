@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 # NVDA Visual Tools add-on.
 # Full-screen magnifier implementation on public Windows/NVDA APIs (no `_magnifier` fork).
 

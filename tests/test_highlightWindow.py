@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Behavior tests for the highlight overlay window mapping and margin clipping."""
 
 import builtins

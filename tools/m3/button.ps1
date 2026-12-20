@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 Add-Type @"

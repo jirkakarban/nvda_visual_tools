@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Screen overview (zoom to 1.0, temporary)."""
 
 import wx
