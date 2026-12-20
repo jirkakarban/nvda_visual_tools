@@ -33,6 +33,15 @@ foreach ($item in @("manifest.ini", "globalPlugins", "visionEnhancementProviders
 # Compile the Czech catalog into the staged add-on so localized strings are loaded by NVDA.
 $msgfmt = "C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe"
 if (-not (Test-Path -LiteralPath $msgfmt)) {
+  $msgfmt = $null
+  foreach ($candidate in @(
+    "C:\Program Files\gettext-iconv\bin\msgfmt.exe",
+    "C:\Program Files (x86)\gettext-iconv\bin\msgfmt.exe"
+  )) {
+    if (Test-Path -LiteralPath $candidate) { $msgfmt = $candidate; break }
+  }
+}
+if (-not $msgfmt) {
   $msgfmt = (Get-Command msgfmt.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 }
 if (-not $msgfmt) { throw "msgfmt.exe not found (needed to stage the Czech catalog)" }

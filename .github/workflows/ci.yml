@@ -5,6 +5,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test-and-build:
     runs-on: windows-latest
@@ -23,12 +26,15 @@ jobs:
           refreshenv
 
       - name: Run unit and release checks
-        run: python -m unittest discover -s tests -v
+        shell: powershell
+        run: |
+          $env:Path = "$env:Path;" + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+          python -m unittest discover -s tests -v
 
       - name: Build clean add-on bundle
         shell: powershell
         run: |
-          $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+          $env:Path = "$env:Path;" + [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/build.ps1
 
       - name: Upload bundle
