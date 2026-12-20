@@ -509,6 +509,25 @@ class MagApiTests(unittest.TestCase):
 		nvdaCompatStub.magnifierTransform = lambda: None
 		self.assertFalse(api.detectsMagnifierTransform())
 
+	def test_refresh_display_updates_size_and_reapplies_transform(self):
+		api = _ready_api()
+		api.setTransform(200, 100, 50, 960, 540)
+		self.assertEqual(len(MAG_STATE["transformCalls"]), 1)
+		api._readDisplaySize = lambda: (2560, 1440)
+		api.refreshDisplay()
+		self.assertEqual(api.displaySize, (2560, 1440))
+		self.assertIsNone(api._lastTransform)
+		api.setTransform(200, 100, 50, 960, 540)
+		self.assertEqual(len(MAG_STATE["transformCalls"]), 2)
+		self.assertEqual(MAG_STATE["transformCalls"][-1], (2.0, 100, 50))
+
+	def test_refresh_display_before_initialize_is_noop(self):
+		api = fullscreen.MagApi()
+		api._readDisplaySize = lambda: (2560, 1440)
+		api.refreshDisplay()
+		self.assertEqual(api.displaySize, (0, 0))
+		self.assertFalse(api.initialized)
+
 
 if __name__ == "__main__":
 	unittest.main()

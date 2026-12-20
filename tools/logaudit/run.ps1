@@ -4,8 +4,8 @@
 
 .DESCRIPTION
   Stages the add-on from addon/ into an isolated configuration, starts NVDA at the most verbose
-  log level, opens Notepad on a document whose title and body contain unique markers, focuses the
-  window, changes focus a few times, quits NVDA, and then checks the log.
+  log level, opens a dedicated WinForms fixture whose title and body contain unique markers,
+  focuses the window, changes focus a few times, quits NVDA, and then checks the log.
 
   Pass criteria:
     * no marker appears in any add-on log line ("Visual Tools ...");
@@ -22,17 +22,21 @@
 #>
 param(
   [string]$Repo = "",
-  [int]$WaitSeconds = 10
+  [int]$WaitSeconds = 10,
+  [string]$NvdaExe = "C:\Program Files\NVDA\nvda.exe"
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "..\verify\common.ps1")
+Assert-NvdaExecutable $NvdaExe
 if (-not $Repo) { $Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }
-$nvdaExe = "C:\Program Files\NVDA\nvda.exe"
+$nvdaExe = $NvdaExe
 $root = Join-Path $env:TEMP "opencode\nvda-logaudit"
 $cfg = Join-Path $root "config"
 $suffix = -join ((48..57) + (97..122) | Get-Random -Count 8 | ForEach-Object { [char]$_ })
 $markerTitle = "SECRETMARK_TITLE_$suffix"
 $markerBody = "SECRETMARK_BODY_$suffix"
-$secretFile = Join-Path $root "$markerTitle.txt"
+$handleFile = Join-Path $root "fixture-handle.txt"
+$fixtureScript = Join-Path $PSScriptRoot "fixture.ps1"
 $log = Join-Path $cfg "nvda.log"
 $script:failures = 0
 function Fail([string]$Message) {
@@ -48,11 +52,12 @@ function Stop-Nvda {
   Get-Process nvda -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 }
 
-Get-CimInstance Win32_Process -Filter "Name='notepad.exe'" |
-  Where-Object { $_.CommandLine -like "*SECRETMARK_TITLE*" } |
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+  Where-Object { $_.CommandLine -like "*logaudit*fixture.ps1*" } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Stop-Nvda
 Start-Sleep -Seconds 2
+Remove-Item -LiteralPath $handleFile -Force -ErrorAction SilentlyContinue
 
 if (Test-Path $cfg) { Remove-Item $cfg -Recurse -Force }
 New-Item -ItemType Directory -Force (Join-Path $cfg "addons\nvdaVisualTools") | Out-Null
@@ -101,7 +106,6 @@ enabled = False
 		suppressBuiltIn = False
 "@
 Set-Content -Path (Join-Path $cfg "nvda.ini") -Value $ini -Encoding UTF8
-Set-Content -Path $secretFile -Value "$markerBody confidential salary 424242" -Encoding UTF8
 if (Test-Path $log) { Remove-Item $log -Force }
 
 # -l 10 is the most verbose level ("debug, unredacted"); speech text appears in this log, so
@@ -145,32 +149,43 @@ function Get-ForegroundTitle {
   return [LogAuditWin32]::Title([LogAuditWin32]::GetForegroundWindow())
 }
 
-$np = Start-Process -FilePath "notepad.exe" -ArgumentList "`"$secretFile`"" -PassThru
-for ($i = 0; $i -lt 20; $i++) {
+$fixtureProc = Start-Process -FilePath powershell -ArgumentList @(
+  "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $fixtureScript,
+  "-Title", $markerTitle, "-Body", $markerBody, "-HandleFile", $handleFile
+) -PassThru
+$fixtureHwnd = [IntPtr]::Zero
+for ($i = 0; $i -lt 40 -and $fixtureHwnd -eq [IntPtr]::Zero; $i++) {
   Start-Sleep -Milliseconds 500
-  $np.Refresh()
-  if ($np.MainWindowHandle -ne [IntPtr]::Zero) { break }
+  if (Test-Path -LiteralPath $handleFile) {
+    $rawHandle = (Get-Content -LiteralPath $handleFile -Raw).Trim()
+    if ($rawHandle) { $fixtureHwnd = [IntPtr][int64]$rawHandle }
+  }
 }
+"fixture window handle: $fixtureHwnd"
 $focused = $false
-for ($i = 0; $i -lt 10; $i++) {
-  [void][LogAuditWin32]::ForceFocus($np.MainWindowHandle)
-  Start-Sleep -Milliseconds 700
-  if ((Get-ForegroundTitle) -like "*$markerTitle*") { $focused = $true; break }
+if ($fixtureHwnd -ne [IntPtr]::Zero) {
+  for ($i = 0; $i -lt 10; $i++) {
+    [void][LogAuditWin32]::ForceFocus($fixtureHwnd)
+    Start-Sleep -Milliseconds 700
+    if ((Get-ForegroundTitle) -like "*$markerTitle*") { $focused = $true; break }
+  }
 }
 "target window focused: $focused ($(Get-ForegroundTitle))"
 if ($focused) {
   Start-Sleep -Seconds 4
-  # Second focus change: show the desktop, then return to the document.
+  # Second focus change: show the desktop, then return to the fixture window.
   (New-Object -ComObject Shell.Application).ToggleDesktop()
   Start-Sleep -Seconds 2
-  [void][LogAuditWin32]::ForceFocus($np.MainWindowHandle)
+  [void][LogAuditWin32]::ForceFocus($fixtureHwnd)
   Start-Sleep -Seconds 3
 }
 
 Stop-Nvda
-if ($np -and -not $np.HasExited) { Stop-Process -Id $np.Id -Force -ErrorAction SilentlyContinue }
-# Remove the marker document; only the audit log is kept for inspection.
-Remove-Item $secretFile -Force -ErrorAction SilentlyContinue
+if ($fixtureProc -and -not $fixtureProc.HasExited) { Stop-Process -Id $fixtureProc.Id -Force -ErrorAction SilentlyContinue }
+Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
+  Where-Object { $_.CommandLine -like "*logaudit*fixture.ps1*" } |
+  ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Remove-Item -LiteralPath $handleFile -Force -ErrorAction SilentlyContinue
 
 if (-not (Test-Path $log)) { throw "NVDA did not write $log" }
 $addonLines = @(Select-String -Path $log -Pattern "Visual Tools")
@@ -193,6 +208,12 @@ if (-not ($addonLines | Where-Object { $_.Line -match "highlight contexts=.*FOCU
   Fail "positive control missing: the add-on did not log a FOCUS highlight during the test"
 }
 if ($addonLines.Count -eq 0) { Fail "no add-on log lines found (features did not start?)" }
+$logProblems = @(Get-AddonLogProblems -LogPath $log)
+if ($logProblems.Count -gt 0) {
+  foreach ($problem in $logProblems) {
+    Fail "add-on warning/error in log: $problem"
+  }
+}
 if ($coreMarkers.Count -gt 0) {
   "--- marker lines from NVDA core (expected at verbose level, outside the add-on) ---"
   $coreMarkers | Select-Object -First 5 | ForEach-Object { $_.Line.Trim().Substring(0, [Math]::Min(150, $_.Line.Trim().Length)) }

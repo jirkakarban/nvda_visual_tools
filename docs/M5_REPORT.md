@@ -37,6 +37,32 @@ walkthrough before Store submission.
 > Status: **release candidate**. Code and bundle are complete; the remaining items are manual
 > environment tests that cannot be automated on this single machine (see the matrix).
 
+## Automated verification suite (2026-12-20)
+
+Environment: Windows 11 Pro 25H2, 125% scaling, single 1920×1080 display, installed NVDA 2026.3.2.
+Added automated coverage and a single entry point for regression runs when new features are added:
+
+- `tests/test_bundle.py` builds the real bundle into a temp directory and checks required runtime
+  files, license/help files, compiled Czech catalog, manifest metadata, excluded development files,
+  and version-mismatch rejection.
+- Negative-coordinate/multi-monitor geometry tests cover the highlighter overlay bounds, mapping,
+  clipping, virtual-origin crossing, off-screen rects and display removal; magnifier geometry tests
+  cover high-DPI resolutions, zoom extremes, off-screen tracking and primary-display clamping;
+  `MagApi` tests cover display-size refresh and transform reapplication.
+- `tools/verify/run.ps1` runs unit/static/release checks plus live NVDA checks with an isolated
+  config: log privacy audit (now uses a dedicated WinForms fixture instead of Notepad so an
+  existing Notepad window cannot break it), M1 scenarios, M3 scenarios with pixel color checks,
+  default red outline, click-through, follow, restart persistence, stale-snapshot repair,
+  simulated uninstall restore, Windows Magnifier conflict refusal, and live English/Czech
+  settings panel + rule dialog construction (`panel-probe.ps1`). `-NvdaExe` selects installed,
+  portable or older NVDA; `-IncludeSoak` adds the optional soak/CPU check.
+- All 164 unit tests pass (`python -m unittest discover -s tests`); the live suite passed 21/21 on
+  2026-12-20 and the complete `tools/verify/run.ps1` run passed 23/23 steps (unit/static plus
+  live; see `-SkipUnit` and `-SkipLive` for partial runs).
+  Remaining non-automated items are unchanged: physical dual-monitor/mixed-DPI rendering,
+  150/200% DPI live rendering, real UAC/secure-desktop interaction, real Add-on Manager GUI
+  install/uninstall, unavailable third-party apps, and native Czech proofreading.
+
 ## Post-review integration re-test (2026-12-14)
 
 Environment: Windows 11 Pro 25H2 (10.0.26200), 125% scaling, single 1920×1080 display, NVDA

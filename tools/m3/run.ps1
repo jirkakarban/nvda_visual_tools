@@ -9,14 +9,20 @@ param(
   [int]$WaitSeconds = 12,
   [switch]$Fresh,
   [switch]$KeepRunning,
-  [int]$LogLevel = 10
+  [int]$LogLevel = 10,
+  [string]$NvdaExe = "C:\Program Files\NVDA\nvda.exe"
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path (Split-Path $PSScriptRoot -Parent) "verify\common.ps1")
+Assert-NvdaExecutable $NvdaExe
+$script:failures = New-Object System.Collections.Generic.List[string]
+$script:followPassed = $false
+$script:clickThroughPassed = $false
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $root = Join-Path $env:TEMP "opencode\nvda-m3"
 $cfg = Join-Path $root "config-$Scenario"
 $log = Join-Path $cfg "nvda.log"
-$nvdaExe = "C:\Program Files\NVDA\nvda.exe"
+$nvdaExe = $NvdaExe
 
 function Stop-Nvda {
   if (Get-Process nvda -ErrorAction SilentlyContinue) {
@@ -149,13 +155,17 @@ foreach ($item in @("manifest.ini", "globalPlugins", "visionEnhancementProviders
 }
 Remove-Item (Join-Path $cfg "m3-fail-provider") -ErrorAction SilentlyContinue
 if (Test-Path $log) { Remove-Item $log -Force }
+# Always start with clean fixture result files; stale files from an earlier scenario must not
+# affect screenshots or focus checks.
+foreach ($staleFile in @("buttonrect.txt", "windowhandle.txt")) {
+  Remove-Item (Join-Path $root $staleFile) -ErrorAction SilentlyContinue
+}
+Remove-Item (Join-Path $PSScriptRoot "clicked.txt") -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $PSScriptRoot "mousedown.txt") -ErrorAction SilentlyContinue
 
 "=== M3 scenario $Scenario ==="
 $target = $null
-if ($Scenario -in @("suppress")) {
-  $target = Start-Process notepad -PassThru
-  Start-Sleep -Seconds 3
-} elseif ($Scenario -in @("rules", "contexts", "follow", "none")) {
+if ($Scenario -in @("suppress", "rules", "contexts", "follow", "none")) {
   Remove-Item (Join-Path $env:TEMP "opencode\nvda-m3\buttonrect.txt") -ErrorAction SilentlyContinue
   Remove-Item (Join-Path $env:TEMP "opencode\nvda-m3\windowhandle.txt") -ErrorAction SilentlyContinue
   $target = Start-Process powershell -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $PSScriptRoot "button.ps1")) -PassThru
@@ -237,6 +247,7 @@ try {
       $expectedTop = $buttonRect.Y - 8
       if ($before.Blue -eq 0 -or [math]::Abs($before.BlueLeft - $expectedLeft) -gt 12 -or [math]::Abs($before.BlueTop - $expectedTop) -gt 12) {
         "follow SKIPPED: target window is not focused (outline at $($before.BlueLeft),$($before.BlueTop), expected $expectedLeft,$expectedTop)"
+        $script:failures.Add("follow skipped: target window is not focused")
       } else {
       $handle = [IntPtr]::Zero
       $handleFile = Join-Path $env:TEMP "opencode\nvda-m3\windowhandle.txt"
@@ -265,19 +276,58 @@ try {
         $deltaY = $after.BlueTop - $before.BlueTop
         if ([math]::Abs($deltaX - $dx) -le 4 -and [math]::Abs($deltaY - $dy) -le 4) {
           "follow PASS: dx=$deltaX dy=$deltaY"
+          $script:followPassed = $true
         } else {
           "follow FAILED: dx=$deltaX dy=$deltaY (expected $dx,$dy)"
+          $script:failures.Add("follow failed: dx=$deltaX dy=$deltaY (expected $dx,$dy)")
         }
       } else {
         "follow FAILED: outline missing before=$($before.Blue) after=$($after.Blue)"
+        $script:failures.Add("follow failed: outline missing before=$($before.Blue) after=$($after.Blue)")
       }
       }
     }
   } else {
     "button rect file missing; skipped color checks"
+    if ($Scenario -in @("rules", "contexts", "follow", "none")) {
+      $script:failures.Add("fixture button rectangle file missing; color checks did not run")
+    }
   }
 } catch {
   "screenshot failed: $($_.Exception.Message)"
+  $script:failures.Add("screenshot/color check failed: $($_.Exception.Message)")
+}
+
+if ($Scenario -eq "suppress" -and $buttonRect) {
+  if (-not ("VtMouse" -as [type])) {
+    Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class VtMouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y);
+    mouse_event(0x0002, 0, 0, 0, UIntPtr.Zero);
+    mouse_event(0x0004, 0, 0, 0, UIntPtr.Zero);
+  }
+}
+"@
+  }
+  $clickedPath = Join-Path $PSScriptRoot "clicked.txt"
+  Remove-Item $clickedPath -ErrorAction SilentlyContinue
+  $clickX = $buttonRect.X + [int]($buttonRect.W / 2)
+  $clickY = $buttonRect.Y + [int]($buttonRect.H / 2)
+  [VtMouse]::Click($clickX, $clickY)
+  for ($i = 0; $i -lt 10 -and -not (Test-Path -LiteralPath $clickedPath); $i++) {
+    Start-Sleep -Milliseconds 200
+  }
+  if (Test-Path -LiteralPath $clickedPath) {
+    "click-through PASS: underlying button received click at $clickX,$clickY"
+    $script:clickThroughPassed = $true
+  } else {
+    "click-through FAILED: click at $clickX,$clickY did not reach the underlying button"
+  }
 }
 
 if (-not $KeepRunning) { Stop-Nvda }
@@ -288,9 +338,79 @@ if ($target) {
 Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
   Where-Object { $_.CommandLine -like "*button.ps1*" } |
   ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+Remove-Item (Join-Path $PSScriptRoot "clicked.txt") -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $PSScriptRoot "mousedown.txt") -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $root "buttonrect.txt") -ErrorAction SilentlyContinue
+Remove-Item (Join-Path $root "windowhandle.txt") -ErrorAction SilentlyContinue
 
 "--- Visual Tools / provider / errors ---"
 Select-String -Path $log -Pattern "Visual Tools|nvdaVisualToolsHighlighter|ERROR - external|Traceback" | Select-Object -First 40 | ForEach-Object { $_.Line.Trim() }
 "--- config after exit ---"
-$ini = Get-Content (Join-Path $cfg "nvda.ini") -Raw
+$ini = if (Test-Path (Join-Path $cfg "nvda.ini")) { Get-Content (Join-Path $cfg "nvda.ini") -Raw } else { "" }
 [regex]::Matches($ini, "(?ms)\[\[(NVDAHighlighter|nvdaVisualToolsHighlighter)\]\]\s*\r?\n\s*enabled = \w+") | ForEach-Object { $_.Value }
+
+if (-not $KeepRunning) {
+  $logText = if (Test-Path $log) { Get-Content -LiteralPath $log -Raw -Encoding UTF8 } else { "" }
+  $builtinMatch = [regex]::Match($ini, "(?ms)\[\[NVDAHighlighter\]\]\s*\r?\n\s*enabled = (\w+)")
+  $addonMatch = [regex]::Match($ini, "(?ms)\[\[nvdaVisualToolsHighlighter\]\]\s*\r?\n\s*enabled = (\w+)")
+  $builtinEnabled = $builtinMatch.Success -and $builtinMatch.Groups[1].Value -eq "True"
+  $addonEnabled = $addonMatch.Success -and $addonMatch.Groups[1].Value -eq "True"
+  if (-not $builtinMatch.Success) { $script:failures.Add("built-in NVDAHighlighter enabled value missing from config") }
+  if (-not $addonMatch.Success) { $script:failures.Add("add-on highlighter enabled value missing from config") }
+
+  if ($Scenario -in @("suppress", "rules", "contexts", "follow")) {
+    if (-not ($builtinEnabled -and $addonEnabled)) {
+      $script:failures.Add("expected both highlighters enabled in config after exit (builtin=$builtinEnabled addon=$addonEnabled)")
+    }
+    if ($logText -notmatch "Visual Tools: starting highlighter provider") {
+      $script:failures.Add("add-on highlighter provider did not start")
+    }
+    if ($logText -notmatch "Visual Tools: built-in highlighter suppression cleared") {
+      $script:failures.Add("built-in highlighter suppression was not cleared on exit")
+    }
+  } elseif ($Scenario -eq "off") {
+    if (-not $builtinEnabled -or $addonEnabled) {
+      $script:failures.Add("expected built-in enabled and add-on disabled after exit (builtin=$builtinEnabled addon=$addonEnabled)")
+    }
+    if ($logText -match "Visual Tools: starting highlighter provider") {
+      $script:failures.Add("add-on highlighter provider started while disabled")
+    }
+  } elseif ($Scenario -eq "none") {
+    if ($builtinEnabled -or $addonEnabled) {
+      $script:failures.Add("expected both highlighters disabled after exit (builtin=$builtinEnabled addon=$addonEnabled)")
+    }
+    if ($logText -match "Visual Tools: starting highlighter provider") {
+      $script:failures.Add("add-on highlighter provider started while disabled")
+    }
+  }
+
+  if ($buttonRect) {
+    if ($Scenario -eq "suppress") {
+      if (-not ($before.Red -gt 0 -and $before.Green -eq 0 -and $before.Blue -eq 0)) {
+        $script:failures.Add("suppress: expected red default outline (red=$($before.Red) green=$($before.Green) blue=$($before.Blue))")
+      }
+      if (-not $script:clickThroughPassed) {
+        $script:failures.Add("suppress: click-through check failed")
+      }
+    } elseif ($Scenario -eq "rules") {
+      if (-not ($before.Green -gt 0 -and $before.Red -eq 0)) {
+        $script:failures.Add("rules: expected green button rule outline (red=$($before.Red) green=$($before.Green))")
+      }
+    } elseif ($Scenario -eq "contexts") {
+      if (-not ($before.Blue -gt 0 -and $before.Red -eq 0 -and $before.Green -eq 0)) {
+        $script:failures.Add("contexts: expected blue focus outline (red=$($before.Red) green=$($before.Green) blue=$($before.Blue))")
+      }
+    } elseif ($Scenario -eq "follow") {
+      if (-not $script:followPassed) {
+        $script:failures.Add("follow: outline did not follow the moved window")
+      }
+    } elseif ($Scenario -eq "none") {
+      if (-not ($before.Red -eq 0 -and $before.Green -eq 0 -and $before.Blue -eq 0)) {
+        $script:failures.Add("none: unexpected highlight colors appeared (red=$($before.Red) green=$($before.Green) blue=$($before.Blue))")
+      }
+    }
+  }
+  [void](Assert-NvdaLogClean -LogPath $log -Failures $script:failures -Label "m3/$Scenario")
+  $passed = Write-VerifySummary -Failures $script:failures -Name "M3 scenario $Scenario"
+  if (-not $passed) { exit 1 }
+}

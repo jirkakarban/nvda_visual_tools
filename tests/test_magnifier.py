@@ -55,6 +55,47 @@ class GeometryTests(unittest.TestCase):
 		self.assertEqual(geometry.edgeSourceRect("right", 960, 540, 1920, 1080), (960, 0, 960, 540))
 		self.assertEqual(geometry.edgeSourceRect("bottom", 960, 540, 1920, 1080), (0, 540, 960, 540))
 
+	def test_offscreen_center_clamps_to_primary_display(self):
+		# Coordinates on a secondary monitor outside the primary display must not produce
+		# a source rectangle outside the primary display bounds.
+		self.assertEqual(geometry.centerSourceRect(-500, -400, 1920, 1080, 200), (0, 0, 960, 540))
+		self.assertEqual(geometry.centerSourceRect(3000, 2000, 1920, 1080, 200), (960, 540, 960, 540))
+
+	def test_source_rect_stays_within_display_for_scaling_resolutions(self):
+		for displayWidth, displayHeight in ((1920, 1080), (2560, 1440), (2880, 1800), (3840, 2160)):
+			for zoom in (100, 125, 150, 175, 200, 250, 333, 500, 1000, 5000):
+				left, top, width, height = geometry.centerSourceRect(
+					displayWidth // 2,
+					displayHeight // 2,
+					displayWidth,
+					displayHeight,
+					zoom,
+				)
+				self.assertGreaterEqual(width, 1)
+				self.assertGreaterEqual(height, 1)
+				self.assertLessEqual(width, displayWidth)
+				self.assertLessEqual(height, displayHeight)
+				self.assertGreaterEqual(left, 0)
+				self.assertGreaterEqual(top, 0)
+				self.assertLessEqual(left + width, displayWidth)
+				self.assertLessEqual(top + height, displayHeight)
+
+	def test_pan_and_edge_clamp_at_high_dpi_dimensions(self):
+		left, top, width, height = geometry.panSourceRect(100, 100, 1440, 900, 2880, 1800, 100, 100)
+		self.assertEqual((left, top), (1440, 900))
+		left, top, _, _ = geometry.panSourceRect(0, 0, 1440, 900, 2880, 1800, -100, -100)
+		self.assertEqual((left, top), (0, 0))
+		self.assertEqual(geometry.edgeSourceRect("right", 1440, 900, 2880, 1800), (1440, 0, 1440, 900))
+		self.assertEqual(geometry.edgeSourceRect("bottom", 1440, 900, 2880, 1800), (0, 900, 1440, 900))
+
+	def test_relative_tracking_with_offscreen_pointer_clamps(self):
+		for mouseX, mouseY in ((-200, -100), (2500, 1500)):
+			left, top, width, height = geometry.relativeSourceRect(mouseX, mouseY, 1920, 1080, 200)
+			self.assertGreaterEqual(left, 0)
+			self.assertGreaterEqual(top, 0)
+			self.assertLessEqual(left + width, 1920)
+			self.assertLessEqual(top + height, 1080)
+
 
 class FilterTests(unittest.TestCase):
 	def test_matrices_are_5x5(self):

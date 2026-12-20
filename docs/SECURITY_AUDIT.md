@@ -102,9 +102,9 @@ text, control values, clipboard, speech) to NVDA's log or to its configuration.
 
 **Method.** (1) Every logging call in the shipped tree (`addon/`) was inventoried and classified;
 (2) `tools/logaudit/run.ps1` stages the add-on in an isolated config, starts NVDA at the most
-verbose level (`-l 10`, "debug, unredacted"), focuses a Notepad document whose title and body
-contain unique markers (`SECRETMARK_*`, a salary-like number, "confidential"), changes focus, and
-then checks the log and config for the markers.
+verbose level (`-l 10`, "debug, unredacted"), shows a dedicated WinForms fixture window whose title
+and body contain unique markers (`SECRETMARK_*`), changes focus, and then checks the log and config
+for the markers.
 
 **Inventory (what the add-on logs).**
 
@@ -157,7 +157,7 @@ contain application titles/text from core, and NVDA 2026 exposes "debug (redacte
 this exposure and logs nothing that would need redaction. Configuration stores only user-authored
 rule filters (`appName`, `windowClassName`) and feature settings — never screen content.
 
-**Reproduce:** `powershell -File tools\logaudit\run.ps1` (exits non-zero on failure).
+**Reproduce:** `powershell -NoProfile -ExecutionPolicy Bypass -File tools\logaudit\run.ps1` (exits non-zero on failure).
 
 ## Post-review delta (2026-12-19)
 

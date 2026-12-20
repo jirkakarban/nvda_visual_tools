@@ -456,7 +456,7 @@ msgstr "Okraj (px)"
 # Translators: Shown in the rule list when no role or application filter is set.
 msgctxt "outline rule"
 msgid "Any"
-msgstr "Jakýkoli"
+msgstr "Jakákoli"
 
 # Translators: Announced when applying magnifier settings fails unexpectedly.
 msgid "The magnifier settings could not be applied."

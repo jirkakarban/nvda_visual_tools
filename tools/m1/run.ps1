@@ -5,7 +5,7 @@
 #>
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet("start", "start-relative", "start-filter", "start-250", "off", "soak", "fuzz", "idle", "curtain")]
+  [ValidateSet("start", "start-relative", "start-filter", "start-250", "off", "soak", "fuzz", "idle", "curtain", "conflict")]
   [string]$Scenario,
   [int]$WaitSeconds = 12,
   [int]$SoakSeconds = 0,
@@ -13,14 +13,20 @@ param(
   [switch]$KeepConfig,
   [switch]$KeepRunning,
   [string]$Lang = "en",
-  [int]$LogLevel = 20
+  [int]$LogLevel = 20,
+  [string]$NvdaExe = "C:\Program Files\NVDA\nvda.exe",
+  [double]$MaxSoakCpuPercent = 15.0
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path (Split-Path $PSScriptRoot -Parent) "verify\common.ps1")
+Assert-NvdaExecutable $NvdaExe
+$script:failures = New-Object System.Collections.Generic.List[string]
+$script:soakCpuPercent = $null
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $root = Join-Path $env:TEMP "opencode\nvda-m1"
 $cfg = Join-Path $root "config-$Scenario"
 $log = Join-Path $cfg "nvda.log"
-$nvdaExe = "C:\Program Files\NVDA\nvda.exe"
+$nvdaExe = $NvdaExe
 
 function Stop-Nvda {
   if (Get-Process nvda -ErrorAction SilentlyContinue) {
@@ -135,8 +141,29 @@ while ((Get-Date) -lt $deadline) {
 }
 Start-Sleep -Seconds 4
 if ($SoakSeconds -gt 0) {
-  "soaking for $SoakSeconds s"
-  Start-Sleep -Seconds $SoakSeconds
+  # Let startup/tracking settle, then measure steady-state NVDA CPU while soaking.
+  Start-Sleep -Seconds 3
+  $soakProcess = Get-Process -Name nvda -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($null -eq $soakProcess) {
+    $script:failures.Add("soak: NVDA process is not running")
+  } else {
+    $soakProcess.Refresh()
+    $cpuStart = $soakProcess.TotalProcessorTime
+    $timeStart = Get-Date
+    "soaking for $SoakSeconds s"
+    Start-Sleep -Seconds $SoakSeconds
+    $soakProcess.Refresh()
+    if ($soakProcess.HasExited) {
+      $script:failures.Add("soak: NVDA exited during the soak period")
+    } else {
+      $cpuEnd = $soakProcess.TotalProcessorTime
+      $elapsed = ((Get-Date) - $timeStart).TotalSeconds
+      if ($elapsed -gt 0) {
+        $script:soakCpuPercent = (($cpuEnd - $cpuStart).TotalSeconds / $elapsed) * 100.0
+        "soak CPU: {0:N2}% of one core over {1:N1}s (limit {2:N1}%)" -f $script:soakCpuPercent, $elapsed, $MaxSoakCpuPercent
+      }
+    }
+  }
 }
 if (-not $KeepRunning) { Stop-Nvda }
 Start-Sleep -Seconds 2
@@ -146,5 +173,78 @@ if (Test-Path $log) {
   Select-String -Path $log -Pattern "Visual Tools|Traceback|ERROR - external:globalPlugins.nvdaVisualTools" | ForEach-Object { $_.Line.Trim() }
 } else { "NO LOG FILE" }
 "--- config after exit ---"
-$ini = Get-Content (Join-Path $cfg "nvda.ini") -Raw
+$ini = if (Test-Path (Join-Path $cfg "nvda.ini")) { Get-Content (Join-Path $cfg "nvda.ini") -Raw } else { "" }
 [regex]::Match($ini, "(?ms)^\[magnifier\]\s*\r?\n\s*enabled = \w+").Value
+
+if (-not $KeepRunning) {
+  $logText = if (Test-Path $log) { Get-Content -LiteralPath $log -Raw -Encoding UTF8 } else { "" }
+  $allowPatterns = @()
+  $expectedStarted = @{
+    "start" = "Visual Tools magnifier started: zoom=200 mode=center filter=normal"
+    "start-relative" = "Visual Tools magnifier started: zoom=200 mode=relative filter=normal"
+    "start-filter" = "Visual Tools magnifier started: zoom=200 mode=center filter=inverted"
+    "start-250" = "Visual Tools magnifier started: zoom=250 mode=center filter=normal"
+    "fuzz" = "Visual Tools magnifier started: zoom=200 mode=center filter=normal"
+    "soak" = "Visual Tools magnifier started: zoom=200 mode=center filter=normal"
+  }
+  if ($expectedStarted.ContainsKey($Scenario)) {
+    if ($logText -notmatch [regex]::Escape($expectedStarted[$Scenario])) {
+      $script:failures.Add("missing expected start log: $($expectedStarted[$Scenario])")
+    }
+    if ($logText -notmatch "Visual Tools: built-in magnifier suppression cleared") {
+      $script:failures.Add("built-in magnifier suppression was not cleared on exit")
+    }
+    if ($ini -notmatch "(?ms)^\[magnifier\]\s*\r?\n\s*enabled = True") {
+      $script:failures.Add("built-in magnifier config was not preserved as enabled")
+    }
+    if ($logText -notmatch "Visual Tools: MagInitialize OK") {
+      $script:failures.Add("expected MagInitialize log missing")
+    }
+  } elseif ($Scenario -eq "off") {
+    if ($logText -match "Visual Tools magnifier started:") {
+      $script:failures.Add("add-on magnifier started while disabled")
+    }
+    if ($ini -notmatch "(?ms)^\[magnifier\]\s*\r?\n\s*enabled = True") {
+      $script:failures.Add("built-in magnifier config should remain enabled when add-on magnifier is off")
+    }
+  } elseif ($Scenario -eq "idle") {
+    if ($logText -match "Visual Tools magnifier started:") {
+      $script:failures.Add("magnifier started while both features are disabled")
+    }
+    if ($ini -notmatch "(?ms)^\[magnifier\]\s*\r?\n\s*enabled = False") {
+      $script:failures.Add("built-in magnifier config should remain disabled")
+    }
+  } elseif ($Scenario -eq "curtain") {
+    $allowPatterns += "Cannot start the magnifier while the screen curtain is active"
+    if ($logText -notmatch "Visual Tools magnifier start failed: Cannot start the magnifier while the screen curtain is active") {
+      $script:failures.Add("missing expected screen-curtain start refusal")
+    }
+    if ($logText -match "Visual Tools magnifier started:") {
+      $script:failures.Add("magnifier started while Screen Curtain is active")
+    }
+    if ($ini -notmatch "(?ms)^\[magnifier\]\s*\r?\n\s*enabled = True") {
+      $script:failures.Add("built-in magnifier config was not restored under Screen Curtain")
+    }
+  } elseif ($Scenario -eq "conflict") {
+    $allowPatterns += "Cannot start the magnifier\. Another magnifier application may already be running\."
+    $allowPatterns += "Windows Magnifier is running; not starting the built-in magnifier"
+    if ($logText -notmatch "Visual Tools magnifier start failed: Cannot start the magnifier\. Another magnifier application may already be running\.") {
+      $script:failures.Add("missing expected Windows Magnifier conflict refusal")
+    }
+    if ($logText -match "Visual Tools magnifier started:") {
+      $script:failures.Add("magnifier started while Windows Magnifier is running")
+    }
+    if ($logText -match "Visual Tools: MagInitialize OK") {
+      $script:failures.Add("magnification API was initialized while Windows Magnifier is running")
+    }
+    if ($ini -notmatch "(?ms)^\[magnifier\]\s*\r?\n\s*enabled = True") {
+      $script:failures.Add("built-in magnifier config was not restored after conflict")
+    }
+  }
+  if ($null -ne $script:soakCpuPercent -and $script:soakCpuPercent -gt $MaxSoakCpuPercent) {
+    $script:failures.Add(("soak CPU {0:N2}% of one core exceeds limit {1:N1}%" -f $script:soakCpuPercent, $MaxSoakCpuPercent))
+  }
+  [void](Assert-NvdaLogClean -LogPath $log -Failures $script:failures -AllowPatterns $allowPatterns -Label "m1/$Scenario")
+  $passed = Write-VerifySummary -Failures $script:failures -Name "M1 scenario $Scenario"
+  if (-not $passed) { exit 1 }
+}

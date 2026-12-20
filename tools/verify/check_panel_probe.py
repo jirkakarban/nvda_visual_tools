@@ -1,0 +1,244 @@
+"""Validate JSON emitted by tools/verify/panel_probe against the expected UI structure/strings."""
+
+import argparse
+import ast
+import json
+import re
+import sys
+from pathlib import Path
+
+
+def parse_po(path):
+	entries = {}
+	text = Path(path).read_text(encoding="utf-8")
+	for block in re.split(r"\n\s*\n", text):
+		ctx = None
+		msgid = None
+		msgstr = None
+		key = None
+		parts = []
+
+		def flush():
+			nonlocal ctx, msgid, msgstr, key, parts
+			if key is None:
+				return
+			value = "".join(ast.literal_eval(part) for part in parts)
+			if key == "ctx":
+				ctx = value
+			elif key == "msgid":
+				msgid = value
+			elif key == "msgstr":
+				msgstr = value
+			key = None
+			parts = []
+
+		for raw in block.splitlines():
+			line = raw.strip()
+			if not line or line.startswith("#"):
+				continue
+			if line.startswith("msgctxt "):
+				flush()
+				key = "ctx"
+				parts = [line[len("msgctxt ") :]]
+			elif line.startswith("msgid "):
+				flush()
+				key = "msgid"
+				parts = [line[len("msgid ") :]]
+			elif line.startswith("msgstr "):
+				flush()
+				key = "msgstr"
+				parts = [line[len("msgstr ") :]]
+			elif line.startswith('"'):
+				parts.append(line)
+		flush()
+		if msgid:
+			entries[(ctx, msgid)] = msgstr or ""
+	return entries
+
+
+def translate(po, msgid, context=None):
+	value = po.get((context, msgid))
+	if value is None:
+		value = po.get((None, msgid))
+	if value is None:
+		raise KeyError(f"msgid not found in catalog: {msgid!r} context={context!r}")
+	return value
+
+
+def normalize(text):
+	# wx StaticText.Wrap() inserts newlines between words; collapse all whitespace.
+	return re.sub(r"\s+", " ", (text or "").replace("&", "")).strip()
+
+
+def require_text(texts, expected, where, failures):
+	normalized = [normalize(text) for text in texts]
+	want = normalize(expected)
+	if not any(want in item for item in normalized):
+		failures.append(f"{where}: missing UI text {expected!r}")
+	if any("\ufffd" in item for item in texts):
+		failures.append(f"{where}: replacement character found (broken encoding)")
+
+
+def main():
+	parser = argparse.ArgumentParser()
+	parser.add_argument("--result", required=True)
+	parser.add_argument("--lang", choices=("en", "cs"), required=True)
+	parser.add_argument("--po", required=True)
+	args = parser.parse_args()
+	po = parse_po(args.po)
+	failures = []
+	resultPath = Path(args.result)
+	if not resultPath.is_file():
+		print("FAIL: panel probe result file missing")
+		return 1
+	try:
+		data = json.loads(resultPath.read_text(encoding="utf-8"))
+	except Exception as error:
+		print(f"FAIL: invalid panel probe JSON: {error}")
+		return 1
+	if not data.get("ok"):
+		for error in data.get("errors", []):
+			print("FAIL: probe error:\n" + error)
+		if not data.get("errors"):
+			print("FAIL: probe reported ok=false")
+		return 1
+
+	def expected(msgid, context=None):
+		if args.lang == "en":
+			return msgid
+		return translate(po, msgid, context)
+
+	if not data.get("coordinatorAvailable"):
+		failures.append("coordinator was not available in the live NVDA session")
+
+	visual = data.get("visualToolsPanel") or {}
+	if visual.get("class") != "VisualToolsSettingsPanel":
+		failures.append(f"wrong Visual Tools panel class: {visual.get('class')!r}")
+	if normalize(visual.get("title")) != normalize(expected("Visual Tools")):
+		failures.append(f"unexpected Visual Tools panel title: {visual.get('title')!r}")
+	for name, present in (visual.get("hasControls") or {}).items():
+		if not present:
+			failures.append(f"Visual Tools panel missing control: {name}")
+	visualTexts = visual.get("texts") or []
+	for msgid, context in (
+		("&Enable Visual Tools magnifier", None),
+		("Magnifier", None),
+		("Tracking", None),
+		("Advanced", None),
+		("Restore built-in magnifier and highlight", None),
+		("Diagnostics", None),
+		("Zoom level (percent)", None),
+		("Color filter", None),
+		("Follow mouse", None),
+		("Follow system focus and caret", None),
+		("Follow review cursor", None),
+		("Follow navigator object", None),
+		("Prefer the caret over the focus rectangle", None),
+		("Tracking mode", None),
+		("Update interval (ms)", None),
+		("Overview idle time (ms)", None),
+		("Conflict check", None),
+		("Announce tracking failures", None),
+		("Only the full-screen magnifier view is available in Visual Tools.", None),
+		("Outline highlighting is configured under Settings → Vision → Visual Tools Highlight.", None),
+	):
+		require_text(visualTexts, expected(msgid, context), "Visual Tools panel", failures)
+	diagTemplate = expected("Active: {active}\nLast error: {error}\nConflict check: {conflict}")
+	expectedDiag = diagTemplate.format(
+		active=expected("no"),
+		error=expected("none"),
+		conflict=expected("None"),
+	)
+	if normalize(visual.get("diagnosticsLabel")) != normalize(expectedDiag):
+		failures.append(
+			f"unexpected diagnostics label: {visual.get('diagnosticsLabel')!r} (expected {expectedDiag!r})",
+		)
+	if normalize(visual.get("diagnosticsName")) != normalize(expected("Diagnostics")):
+		failures.append(f"diagnostics accessible name mismatch: {visual.get('diagnosticsName')!r}")
+	if visual.get("zoomRange") != [100, 5000]:
+		failures.append(f"unexpected zoom range: {visual.get('zoomRange')!r}")
+	if visual.get("zoomValue") != 200:
+		failures.append(f"unexpected default zoom value: {visual.get('zoomValue')!r}")
+	for key, count in (("filterChoices", 3), ("modeChoices", 2), ("conflictChoices", 3)):
+		choices = visual.get(key) or []
+		if len(choices) != count or any(not str(c).strip() for c in choices):
+			failures.append(f"unexpected {key}: {choices!r}")
+
+	highlighter = data.get("highlighterPanel") or {}
+	if highlighter.get("class") != "HighlighterSettingsPanel":
+		failures.append(f"wrong highlighter panel class: {highlighter.get('class')!r}")
+	if normalize(highlighter.get("title")) != normalize(expected("Visual Tools Highlight")):
+		failures.append(f"unexpected highlighter panel title: {highlighter.get('title')!r}")
+	for name, present in (highlighter.get("hasControls") or {}).items():
+		if not present:
+			failures.append(f"highlighter panel missing control: {name}")
+	highTexts = highlighter.get("texts") or []
+	for msgid, context in (
+		("&Enable outline highlighting", None),
+		("Default outline", None),
+		("Behavior", None),
+		("Rules", None),
+		("Color (#RRGGBB)", None),
+		("Width (px)", None),
+		("Style", "outline style"),
+		("Margin (px)", "outline style"),
+		("Hide extra caret outline in editable fields", None),
+		("Selected color", None),
+		("Choose…", None),
+	):
+		require_text(highTexts, expected(msgid, context), "highlighter panel", failures)
+	if normalize(highlighter.get("ruleListName")) != normalize(expected("Outline rules")):
+		failures.append(f"rule list accessible name mismatch: {highlighter.get('ruleListName')!r}")
+	if highlighter.get("rulesLoadFailed"):
+		failures.append("highlighter rule list failed to load in clean config")
+	buttons = [normalize(label) for label in (highlighter.get("buttonLabels") or [])]
+	expectedButtons = [normalize(expected("&Add")), normalize(expected("&Edit")), normalize(expected("&Remove"))]
+	if buttons != expectedButtons:
+		failures.append(f"unexpected rule button labels: {buttons!r}, expected {expectedButtons!r}")
+	if highlighter.get("colorValue") != "#FF0000":
+		failures.append(f"unexpected default color field value: {highlighter.get('colorValue')!r}")
+	if highlighter.get("widthRange") != [1, 20]:
+		failures.append(f"unexpected width range: {highlighter.get('widthRange')!r}")
+	if len(highlighter.get("styleChoices") or []) != 5:
+		failures.append(f"unexpected style choices: {highlighter.get('styleChoices')!r}")
+
+	dialog = data.get("ruleDialog") or {}
+	if normalize(dialog.get("title")) != normalize(expected("Outline rule")):
+		failures.append(f"unexpected rule dialog title: {dialog.get('title')!r}")
+	dialogTexts = dialog.get("texts") or []
+	for msgid, context in (
+		("Target", None),
+		("Role", None),
+		("Application", None),
+		("Window class", None),
+		("Color (#RRGGBB)", None),
+		("Width (px)", None),
+		("Style", "outline style"),
+		("Margin (px)", "outline style"),
+		("Priority", None),
+		("Enabled", "outline rule"),
+		("Selected color", None),
+	):
+		require_text(dialogTexts, expected(msgid, context), "rule dialog", failures)
+	defaults = dialog.get("defaults") or {}
+	if defaults.get("color") != "#FF0000":
+		failures.append(f"unexpected rule dialog default color: {defaults.get('color')!r}")
+	if defaults.get("priority") != 50:
+		failures.append(f"unexpected rule dialog default priority: {defaults.get('priority')!r}")
+	if not defaults.get("enabled"):
+		failures.append("rule dialog Enabled checkbox should default to checked")
+	if len(defaults.get("targetChoices") or []) != 6:
+		failures.append(f"unexpected target choices: {defaults.get('targetChoices')!r}")
+	if len(defaults.get("styleChoices") or []) != 5:
+		failures.append(f"unexpected dialog style choices: {defaults.get('styleChoices')!r}")
+
+	for failure in failures:
+		print("FAIL: " + failure)
+	if failures:
+		return 1
+	print(f"Panel probe ({args.lang}) PASS")
+	return 0
+
+
+if __name__ == "__main__":
+	sys.exit(main())

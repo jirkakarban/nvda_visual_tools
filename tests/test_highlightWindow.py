@@ -7,6 +7,7 @@ import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -201,6 +202,73 @@ def _window(bounds=FakeRect(0, 0, 1000, 1000)):
 	return window
 
 
+class VirtualRect(FakeRect):
+	"""Rect in screen coordinates that maps to client coordinates relative to a window origin."""
+
+	def __init__(self, left, top, right, bottom, originX=0, originY=0):
+		super().__init__(left, top, right, bottom)
+		self._originX = originX
+		self._originY = originY
+
+	def intersection(self, other):
+		left = max(self.left, other.left)
+		top = max(self.top, other.top)
+		right = min(self.right, other.right)
+		bottom = min(self.bottom, other.bottom)
+		if left > right or top > bottom:
+			return FakeRect(0, 0, 0, 0)
+		return VirtualRect(left, top, right, bottom, self._originX, self._originY)
+
+	def toClient(self, hwnd):
+		return FakeRect(
+			self.left - self._originX,
+			self.top - self._originY,
+			self.right - self._originX,
+			self.bottom - self._originY,
+		)
+
+
+class FakeUser32:
+	def __init__(self, metrics, visible=False):
+		self.metrics = metrics
+		self.visible = visible
+		self.showCalls = []
+		self.setWindowPosCalls = []
+		self.invalidateCalls = []
+
+	def GetSystemMetrics(self, index):
+		return self.metrics.get(index, 0)
+
+	def IsWindowVisible(self, hwnd):
+		return self.visible
+
+	def ShowWindow(self, hwnd, cmd):
+		self.showCalls.append(cmd)
+		if cmd == winUserStub.SW_SHOWNA:
+			self.visible = True
+		elif cmd == winUserStub.SW_HIDE:
+			self.visible = False
+		return True
+
+	def SetWindowPos(self, hwnd, insertAfter, x, y, width, height, flags):
+		self.setWindowPosCalls.append((hwnd, insertAfter, x, y, width, height, flags))
+		return True
+
+	def InvalidateRect(self, hwnd, rect, erase):
+		self.invalidateCalls.append((hwnd, rect, erase))
+		return True
+
+
+DUAL_LEFT_METRICS = {76: -1920, 77: 0, 78: 3840, 79: 1080}
+SINGLE_METRICS = {76: 0, 77: 0, 78: 1920, 79: 1080}
+
+
+def _relocate(window, user32):
+	fakeCtypes = SimpleNamespace(windll=SimpleNamespace(user32=user32))
+	with mock.patch.object(module, "ctypes", fakeCtypes):
+		window._updateLocation()
+
+
 class MapRectTests(unittest.TestCase):
 	def test_maps_and_expands_by_margin(self):
 		window = _window()
@@ -250,6 +318,95 @@ class MapRectTests(unittest.TestCase):
 		self.assertEqual(len(winGDIStub.drawCalls), 2)
 		self.assertEqual(winGDIStub.drawCalls[0][:4], (98, 98, 107, 107))
 		self.assertEqual(winGDIStub.drawCalls[1][:4], (5, 5, 20, 20))
+
+
+class VirtualScreenTests(unittest.TestCase):
+	def test_negative_origin_virtual_screen_sets_window_bounds(self):
+		window = _window(bounds=None)
+		user32 = FakeUser32(DUAL_LEFT_METRICS)
+		_relocate(window, user32)
+		self.assertEqual(
+			(window._bounds.left, window._bounds.top, window._bounds.right, window._bounds.bottom),
+			(-1920, 0, 1920, 1079),
+		)
+		self.assertEqual(user32.showCalls, [winUserStub.SW_HIDE])
+		self.assertEqual(
+			user32.setWindowPosCalls,
+			[(456, winUserStub.HWND_TOPMOST, -1920, 0, 3840, 1079, winUserStub.SWP_NOACTIVATE)],
+		)
+		self.assertEqual(len(user32.invalidateCalls), 1)
+
+	def test_visible_window_restores_visibility_after_relocation(self):
+		window = _window(bounds=None)
+		user32 = FakeUser32(DUAL_LEFT_METRICS, visible=True)
+		_relocate(window, user32)
+		self.assertEqual(user32.showCalls, [winUserStub.SW_HIDE, winUserStub.SW_SHOWNA])
+		self.assertTrue(user32.visible)
+
+	def test_zero_virtual_screen_keeps_previous_bounds(self):
+		window = _window(bounds=FakeRect(0, 0, 1000, 1000))
+		user32 = FakeUser32({76: 0, 77: 0, 78: 0, 79: 0})
+		_relocate(window, user32)
+		self.assertEqual(
+			(window._bounds.left, window._bounds.top, window._bounds.right, window._bounds.bottom),
+			(0, 0, 1000, 1000),
+		)
+		self.assertEqual(user32.setWindowPosCalls, [])
+
+	def test_secondary_monitor_rect_maps_relative_to_virtual_screen_origin(self):
+		window = _window(bounds=FakeRect(-1920, 0, 1920, 1079))
+		rect = VirtualRect(-1500, 100, -1200, 300, originX=-1920)
+		mapped = window._mapRect(rect, _STYLE, 1.0)
+		self.assertEqual(mapped[:5], (415, 95, 310, 210, 3))
+
+	def test_primary_monitor_rect_maps_after_negative_origin_secondary(self):
+		window = _window(bounds=FakeRect(-1920, 0, 1920, 1079))
+		rect = VirtualRect(100, 100, 200, 200, originX=-1920)
+		mapped = window._mapRect(rect, _STYLE, 1.0)
+		self.assertEqual(mapped[:5], (2015, 95, 110, 110, 3))
+
+	def test_rect_straddling_virtual_origin_is_preserved(self):
+		window = _window(bounds=FakeRect(-1920, 0, 1920, 1079))
+		rect = VirtualRect(-100, 100, 300, 200, originX=-1920)
+		mapped = window._mapRect(rect, _STYLE, 1.0)
+		self.assertIsNotNone(mapped)
+		self.assertEqual(mapped[:5], (1815, 95, 410, 110, 3))
+
+	def test_secondary_monitor_clip_is_applied_in_negative_coordinates(self):
+		window = _window(bounds=FakeRect(-1920, 0, 1920, 1079))
+		rect = VirtualRect(-1500, 100, -1200, 300, originX=-1920)
+		clip = VirtualRect(-1480, 120, -1180, 280, originX=-1920)
+		mapped = window._mapRect(rect, _STYLE, 1.0, clip)
+		self.assertEqual(mapped[:5], (440, 120, 285, 160, 3))
+
+	def test_rect_completely_outside_negative_virtual_screen_is_dropped(self):
+		window = _window(bounds=FakeRect(-1920, 0, 1920, 1079))
+		rect = VirtualRect(-3000, 100, -2500, 200, originX=-1920)
+		self.assertIsNone(window._mapRect(rect, _STYLE, 1.0))
+
+	def test_display_removal_drops_secondary_monitor_rects(self):
+		window = _window(bounds=None)
+		dual = FakeUser32(DUAL_LEFT_METRICS)
+		_relocate(window, dual)
+		rect = VirtualRect(-1500, 100, -1200, 300, originX=-1920)
+		self.assertIsNotNone(window._mapRect(rect, _STYLE, 1.0))
+		single = FakeUser32(SINGLE_METRICS)
+		_relocate(window, single)
+		self.assertEqual(
+			(window._bounds.left, window._bounds.top, window._bounds.right, window._bounds.bottom),
+			(0, 0, 1920, 1079),
+		)
+		self.assertIsNone(window._mapRect(rect, _STYLE, 1.0))
+		primary = VirtualRect(100, 100, 200, 200, originX=0)
+		self.assertEqual(window._mapRect(primary, _STYLE, 1.0)[:5], (95, 95, 110, 110, 3))
+
+	def test_object_touching_virtual_screen_edge_is_still_drawn(self):
+		window = _window(bounds=FakeRect(-1920, 0, 1920, 1079))
+		# The object touches the top edge of the virtual screen; the expanded margin may extend
+		# past the screen edge and is clipped by the window surface during painting.
+		rect = VirtualRect(-1500, 0, -1200, 100, originX=-1920)
+		mapped = window._mapRect(rect, _STYLE, 1.0)
+		self.assertEqual(mapped[:5], (415, -5, 310, 110, 3))
 
 
 class ColorTests(unittest.TestCase):

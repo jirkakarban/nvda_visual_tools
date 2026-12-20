@@ -71,12 +71,47 @@ files.
 Use the clean build script (compiles the Czech catalog and excludes tests/tools/`.po`/`.pot`/`.pyc`):
 
 ```powershell
-powershell -File tools\build.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Version 1.0.0
 ```
 
 The version defaults to `addon/manifest.ini`; `-Version` is optional but must match the manifest.
 The output is `nvdaVisualTools-<version>.nvda-addon` in the repo root. Everything outside `addon/`
 is automatically excluded except `COPYING.txt`, which is included when present.
+
+## Automated verification
+
+Fast unit/static/release checks (no NVDA required; includes a temporary bundle build and content
+check):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1 -SkipLive
+```
+
+Full regression suite with the installed NVDA (live scripts start NVDA with isolated temporary
+configs and stop any currently running NVDA process; save your work first):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1
+```
+
+Use a portable or different NVDA version by passing its executable, and add the optional soak test
+(30 minutes by default, or pass `-SoakSeconds` seconds):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1 -NvdaExe "D:\NVDA\nvda.exe"
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1 -IncludeSoak
+powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1 -IncludeSoak -SoakSeconds 300
+```
+
+The live suite covers the log-privacy audit, magnifier scenarios (`tools/m1`), highlighter
+scenarios with screenshot color checks, built-in suppression, rule/context/follow behavior and
+click-through (`tools/m3`), restart persistence and stale-snapshot repair, the isolated uninstall
+restore check, Windows Magnifier conflict refusal, and live construction of the settings panels and
+rule dialog in English and Czech (`tools/verify/panel-probe.ps1`). Per-step logs are saved under a
+timestamped directory in `%TEMP%\opencode\vt-verify-run-*`; the command exits non-zero if any step
+fails. Physical multi-monitor/DPI rendering, secure-desktop/UAC behavior, real Add-on Manager GUI
+install/uninstall, and native Czech proofreading still require the manual matrix in
+`docs/M5_REPORT.md`.
 
 ## Localization
 
@@ -85,8 +120,10 @@ English is the source language; Czech (`cs`) is required for all user-visible te
 - UI strings: `addonHandler.initTranslation()` + `addon/locale/cs/LC_MESSAGES/nvda.po` → `.mo`.
 - Add-on manager summary/description: `addon/locale/cs/manifest.ini`.
 - Help: `addon/doc/cs/readme.html` (English fallback `addon/doc/en/readme.html`).
-- Update catalogs: `powershell -File tools\update-translations.ps1`, then resolve any fuzzy entries.
-- Test with NVDA's interface language set to Czech (requires NVDA restart after changing language).
+- Update catalogs: `powershell -NoProfile -ExecutionPolicy Bypass -File tools\update-translations.ps1`, then resolve any fuzzy entries.
+- Use NVDA's interface language set to Czech (requires NVDA restart after changing language).
+- Live settings-panel/rule-dialog construction in English and Czech is checked by
+  `tools\verify\panel-probe.ps1` (included in the full verification run).
 
 ## License
 

@@ -5,15 +5,18 @@
 #>
 param(
   [string]$Scenario = "suppress-all",
-  [int]$WaitSeconds = 12
+  [int]$WaitSeconds = 12,
+  [string]$NvdaExe = "C:\Program Files\NVDA\nvda.exe"
 )
 $ErrorActionPreference = "Stop"
+. (Join-Path (Split-Path $PSScriptRoot -Parent) "verify\common.ps1")
+Assert-NvdaExecutable $NvdaExe
 $root = Join-Path $env:TEMP "opencode\nvda-m0"
 $cfg = Join-Path $root "config-$Scenario"
 $log = Join-Path $cfg "nvda.log"
-$nvdaExe = "C:\Program Files\NVDA\nvda.exe"
+$nvdaExe = $NvdaExe
 
-& (Join-Path $PSScriptRoot "run.ps1") -Scenario $Scenario -Fresh -WaitSeconds 15 | Out-Host
+& (Join-Path $PSScriptRoot "run.ps1") -Scenario $Scenario -Fresh -WaitSeconds 15 -NvdaExe $NvdaExe | Out-Host
 
 "--- config after suppressed session ---"
 $ini = Get-Content (Join-Path $cfg "nvda.ini") -Raw
@@ -44,4 +47,9 @@ if (Test-Path $log) {
 }
 
 $pass = (-not $addonLoaded) -and $initialized -and ($checks.Values -notcontains $false)
-"RESULT: " + $(if ($pass) { "PASS" } else { "FAIL" })
+if ($pass) {
+  "RESULT: PASS"
+} else {
+  "RESULT: FAIL"
+  exit 1
+}

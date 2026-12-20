@@ -19,15 +19,18 @@ param(
   [int]$SoakSeconds = 0,
   [switch]$KeepRunning,
   [switch]$Fresh,
-  [switch]$KeepConfig
+  [switch]$KeepConfig,
+  [string]$NvdaExe = "C:\Program Files\NVDA\nvda.exe"
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path (Split-Path $PSScriptRoot -Parent) "verify\common.ps1")
+Assert-NvdaExecutable $NvdaExe
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $root = Join-Path $env:TEMP "opencode\nvda-m0"
 $cfg = Join-Path $root "config-$Scenario"
 $log = Join-Path $cfg "nvda.log"
-$nvdaExe = "C:\Program Files\NVDA\nvda.exe"
+$nvdaExe = $NvdaExe
 
 function Stop-Nvda {
   if (Get-Process nvda -ErrorAction SilentlyContinue) {
