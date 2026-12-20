@@ -4,6 +4,9 @@ NVDA add-on providing a public-API full-screen magnifier and per-object outline 
 Post-v1 reading modes A/C/B are designed but not implemented. Design and approvals are in
 `docs/DESIGN.md`; execution evidence is in `docs/M0_REPORT.md` and `docs/SECURITY_AUDIT.md`.
 
+> **Disclaimer:** Visual Tools is an independent add-on and is not affiliated with or endorsed by
+> NV Access. The patent/IP notes in `docs/` are research notes, not legal advice.
+
 ## Status
 
 | Milestone | State |
@@ -127,9 +130,17 @@ English is the source language; Czech (`cs`) is required for all user-visible te
 
 ## License
 
+Copyright (C) 2026 Jiri Karban.
+
 GPL-2.0-or-later; see `COPYING.txt`. The license file is included in the built bundle.
+Third-party notices are in `THIRD_PARTY_NOTICES.md`; the development-only
+`.opencode/skills/nvda-addon-specialist/` folder includes MIT-licensed material and is not
+shipped in the add-on bundle.
 
 ## Security
+
+Please report suspected vulnerabilities privately as described in `SECURITY.md`; do not open a
+public issue for them.
 
 Binding security rules live in docs/DESIGN.md §17 (guardrail 7). Summary: no `eval`/`exec`/`pickle` on
 config data (JSON + schema validation only), no subprocess/network/telemetry/self-update code, no
@@ -146,6 +157,13 @@ Patent/IP: new features must avoid patented UX signatures and algorithms (RSVP/O
 line guidance, generated accessibility frames, media speech-mark pipelines, OCR, eye tracking).
 Design guardrail in `docs/DESIGN.md` §17.5; risk scan and safe/avoid lists in
 `docs/ASSISTIVE_READING_MODE_RESEARCH.md` §9 (not legal advice).
+
+## Contributing
+
+Contributions are accepted under GPL-2.0-or-later; by submitting a contribution you confirm that
+you have the right to license it under those terms. No CLA is required. See `CONTRIBUTING.md` for
+build/test commands, coding and localization rules, and third-party/AI attribution expectations.
+Participation is covered by `CODE_OF_CONDUCT.md`.
 
 ## Test
 

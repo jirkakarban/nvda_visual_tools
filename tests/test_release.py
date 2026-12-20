@@ -182,6 +182,45 @@ class ManifestTests(unittest.TestCase):
 	def test_gettext_template_exists(self):
 		self.assertTrue((ROOT / "addon/locale/nvda.pot").is_file())
 
+	def test_community_and_legal_files_exist(self):
+		for relative in (
+			"COPYING.txt",
+			"SECURITY.md",
+			"CONTRIBUTING.md",
+			"CODE_OF_CONDUCT.md",
+			"THIRD_PARTY_NOTICES.md",
+			".github/workflows/ci.yml",
+			".opencode/skills/nvda-addon-specialist/LICENSE",
+		):
+			self.assertTrue((ROOT / relative).is_file(), relative)
+
+	def test_third_party_skill_license_notice(self):
+		licenseText = (ROOT / ".opencode/skills/nvda-addon-specialist/LICENSE").read_text(
+			encoding="utf-8",
+		)
+		self.assertIn("MIT License", licenseText)
+		self.assertIn("Copyright (c) 2026 Taylor Arndt", licenseText)
+		notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+		self.assertIn("Community-Access/accessibility-agents", notices)
+		self.assertIn("MIT License", notices)
+		self.assertIn("Copyright (c) 2026 Taylor Arndt", notices)
+		self.assertIn("not included in the built `.nvda-addon`", notices)
+
+	def test_readme_disclaimers_and_community_links(self):
+		text = (ROOT / "README.md").read_text(encoding="utf-8")
+		for snippet in (
+			"not affiliated with or endorsed by",
+			"NV Access",
+			"not legal advice",
+			"Copyright (C) 2026 Jiri Karban",
+			"SECURITY.md",
+			"CONTRIBUTING.md",
+			"CODE_OF_CONDUCT.md",
+			"THIRD_PARTY_NOTICES.md",
+			"GPL-2.0-or-later",
+		):
+			self.assertIn(snippet, text)
+
 	def test_provider_releases_gdiplus(self):
 		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
 		text = provider.read_text(encoding="utf-8")
@@ -403,6 +442,19 @@ class DocumentationTests(unittest.TestCase):
 				self.assertIn(snippet, text, f"{language}: {snippet}")
 			self.assertNotIn("2026.3.1", text)
 			self.assertNotIn("example.com", text)
+
+	def test_documentation_includes_disclaimers_and_security_contact(self):
+		en = self._doc("en")
+		cs = self._doc("cs")
+		for text in (en, cs):
+			self.assertIn("Copyright (C) 2026 Jiri Karban", text)
+			self.assertIn("NV Access", text)
+			self.assertIn("SECURITY.md", text)
+			self.assertIn("blob/master/SECURITY.md", text)
+		self.assertIn("not affiliated with", en)
+		self.assertIn("endorsed by NV Access", en)
+		self.assertIn("není spojen", cs)
+		self.assertIn("NV Access", cs)
 
 
 class CatalogTests(unittest.TestCase):
