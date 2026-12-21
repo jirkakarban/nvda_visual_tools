@@ -472,3 +472,185 @@ msgstr ""
 # Translators: Warning shown in the color field when the outline color equals the reserved transparency key.
 msgid "Pure magenta #FF00FF is reserved for transparency. Outlines using it are drawn slightly shifted."
 msgstr ""
+
+msgid "Decreases the reading speech rate"
+msgstr ""
+
+msgid "Follow the reading position with the magnifier"
+msgstr ""
+
+msgid "Following reading position."
+msgstr ""
+
+msgid "Follows the reading position with the magnifier"
+msgstr ""
+
+msgid "Increases the reading speech rate"
+msgstr ""
+
+msgid "Magnifier and reading settings for the Visual Tools add-on"
+msgstr ""
+
+msgid "Magnifier reading follow is available on the primary display only."
+msgstr ""
+
+msgid "Maximum snapshot characters"
+msgstr ""
+
+msgid "Moves to the next reading paragraph"
+msgstr ""
+
+msgid "Moves to the next reading sentence"
+msgstr ""
+
+msgid "Moves to the previous reading paragraph"
+msgstr ""
+
+msgid "Moves to the previous reading sentence"
+msgstr ""
+
+msgid "No readable text is available at the current position."
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+msgid "Pauses or resumes reading"
+msgstr ""
+
+msgid "Playing"
+msgstr ""
+
+msgid "Read from Here"
+msgstr ""
+
+msgid "Reading"
+msgstr ""
+
+msgid "Reading could not resume."
+msgstr ""
+
+msgid "Reading diagnostics"
+msgstr ""
+
+msgid "Reading diagnostics are unavailable."
+msgstr ""
+
+msgid "Reading finished."
+msgstr ""
+
+msgid "Reading highlight color (#RRGGBB)"
+msgstr ""
+
+msgid "Reading highlight color must use #RRGGBB format."
+msgstr ""
+
+msgid "Reading highlight granularity"
+msgstr ""
+
+msgid "Reading highlight width (px)"
+msgstr ""
+
+msgid "Reading is not available."
+msgstr ""
+
+msgid "Reading outline is unavailable for this text."
+msgstr ""
+
+msgid "Reading speech rate (percent)"
+msgstr ""
+
+msgid "Return to the reading position when stopping"
+msgstr ""
+
+msgid "Returned to the reading position."
+msgstr ""
+
+msgid "Returns to the current reading position in the source"
+msgstr ""
+
+msgid "Source caret mode"
+msgstr ""
+
+msgid "Speech is not available for reading right now."
+msgstr ""
+
+msgid "Speech rate {rate} percent"
+msgstr ""
+
+msgid "Starting"
+msgstr ""
+
+msgid "Starts or stops Read from Here"
+msgstr ""
+
+msgid "State: {state}\nMode: {mode}\nSpeech: {speech}\nLast error: {error}"
+msgstr ""
+
+msgid "Stopped"
+msgstr ""
+
+msgid "Stops reading"
+msgstr ""
+
+msgid "Suspended"
+msgstr ""
+
+msgid "Switching"
+msgstr ""
+
+msgid "The reading position could not be mapped."
+msgstr ""
+
+msgid "The reading position is no longer available."
+msgstr ""
+
+msgid "The reading settings could not be applied."
+msgstr ""
+
+msgid "This reading command is not available."
+msgstr ""
+
+msgid "This reading mode is not available yet."
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "Visual Tools Reading"
+msgstr ""
+
+msgid "Visual Tools Reading Highlight"
+msgstr ""
+
+msgctxt "reading highlight granularity"
+msgid "None"
+msgstr ""
+
+msgctxt "reading highlight granularity"
+msgid "Sentence"
+msgstr ""
+
+msgctxt "reading highlight granularity"
+msgid "Word"
+msgstr ""
+
+msgctxt "reading mode"
+msgid "Document Reader"
+msgstr ""
+
+msgctxt "reading mode"
+msgid "Read from Here"
+msgstr ""
+
+msgctxt "reading mode"
+msgid "Ticker"
+msgstr ""
+
+msgctxt "reading source caret mode"
+msgid "Follow source caret"
+msgstr ""
+
+msgctxt "reading source caret mode"
+msgid "Virtual reading"
+msgstr ""

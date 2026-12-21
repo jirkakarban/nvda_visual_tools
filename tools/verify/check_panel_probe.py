@@ -121,12 +121,27 @@ def main():
 		if not present:
 			failures.append(f"Visual Tools panel missing control: {name}")
 	visualTexts = visual.get("texts") or []
+	if normalize(visual.get("description")) != normalize(
+		expected("Magnifier and reading settings for the Visual Tools add-on"),
+	):
+		failures.append(f"unexpected Visual Tools panel description: {visual.get('description')!r}")
 	for msgid, context in (
 		("&Enable Visual Tools magnifier", None),
 		("Magnifier", None),
 		("Tracking", None),
 		("Advanced", None),
 		("Restore built-in magnifier and highlight", None),
+		("Reading", None),
+		("Follow the reading position with the magnifier", None),
+		("Source caret mode", None),
+		("Return to the reading position when stopping", None),
+		("Maximum snapshot characters", None),
+		("Reading speech rate (percent)", None),
+		("Read from Here", None),
+		("Reading highlight granularity", None),
+		("Reading highlight color (#RRGGBB)", None),
+		("Reading highlight width (px)", None),
+		("Reading diagnostics", None),
 		("Diagnostics", None),
 		("Zoom level (percent)", None),
 		("Color filter", None),
@@ -164,6 +179,59 @@ def main():
 		choices = visual.get(key) or []
 		if len(choices) != count or any(not str(c).strip() for c in choices):
 			failures.append(f"unexpected {key}: {choices!r}")
+	readingSection = visual.get("readingSection") or {}
+	if not readingSection.get("present"):
+		failures.append("Visual Tools panel is missing the embedded Reading section")
+	for name, present in (readingSection.get("controls") or {}).items():
+		if not present:
+			failures.append(f"Reading section missing control: {name}")
+	expectedGranularity = [
+		expected("Word", "reading highlight granularity"),
+		expected("Sentence", "reading highlight granularity"),
+		expected("None", "reading highlight granularity"),
+	]
+	if readingSection.get("granularityChoices") != expectedGranularity:
+		failures.append(
+			f"unexpected reading granularity choices: {readingSection.get('granularityChoices')!r}",
+		)
+	expectedCaretModes = [
+		expected("Virtual reading", "reading source caret mode"),
+		expected("Follow source caret", "reading source caret mode"),
+	]
+	if readingSection.get("caretModeChoices") != expectedCaretModes:
+		failures.append(f"unexpected reading caret mode choices: {readingSection.get('caretModeChoices')!r}")
+	if readingSection.get("rateRange") != [50, 200]:
+		failures.append(f"unexpected reading rate range: {readingSection.get('rateRange')!r}")
+	if readingSection.get("maxSnapshotRange") != [1000, 500000]:
+		failures.append(
+			f"unexpected reading snapshot range: {readingSection.get('maxSnapshotRange')!r}",
+		)
+	if readingSection.get("highlightWidthRange") != [1, 20]:
+		failures.append(
+			f"unexpected reading highlight width range: {readingSection.get('highlightWidthRange')!r}",
+		)
+	if normalize(readingSection.get("diagnosticsName")) != normalize(
+		expected("Reading diagnostics"),
+	):
+		failures.append(
+			f"reading diagnostics accessible name mismatch: {readingSection.get('diagnosticsName')!r}",
+		)
+	readingDiag = readingSection.get("diagnosticsLabel") or ""
+	readingDiagTemplate = expected(
+		"State: {state}\nMode: {mode}\nSpeech: {speech}\nLast error: {error}",
+	)
+	expectedReadingDiag = readingDiagTemplate.format(
+		state=expected("Stopped"),
+		mode=expected("None"),
+		speech="ok",
+		error=expected("none"),
+	)
+	if normalize(readingDiag) != normalize(expectedReadingDiag):
+		failures.append(
+			f"unexpected reading diagnostics label: {readingDiag!r} (expected {expectedReadingDiag!r})",
+		)
+	if "\ufffd" in readingDiag:
+		failures.append("reading diagnostics contain replacement characters")
 
 	highlighter = data.get("highlighterPanel") or {}
 	if highlighter.get("class") != "HighlighterSettingsPanel":

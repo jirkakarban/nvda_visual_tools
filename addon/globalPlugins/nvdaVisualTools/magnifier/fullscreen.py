@@ -64,6 +64,12 @@ class MagApi:
 	def displaySize(self):
 		return self._displayWidth, self._displayHeight
 
+	def primaryDisplaySize(self):
+		"""Return primary display geometry without requiring MagInitialize()."""
+		if self._displayWidth > 0 and self._displayHeight > 0:
+			return self._displayWidth, self._displayHeight
+		return self._readDisplaySize()
+
 	def detectsWindowsMagnifier(self):
 		return bool(_detectWindowsMagnifierWindows())
 

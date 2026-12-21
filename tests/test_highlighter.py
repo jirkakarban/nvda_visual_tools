@@ -549,59 +549,57 @@ class StartupTests(unittest.TestCase):
 		).read_text(encoding="utf-8")
 		self.assertNotIn("self._ready.wait(", source)
 		self.assertNotIn("thread.join(", source)
+		self.assertNotIn("_gdiPlusTokenOwner", source)
+		self.assertNotIn("gdiPlusTerminate", source)
 		self.assertIn("isShutdownComplete", source)
 
-	def test_shutdown_completion_is_published_after_gdiplus_release(self):
+	def test_shutdown_completion_follows_render_lease_release(self):
 		provider = object.__new__(module.VisionEnhancementProvider)
-		oldOwner = module._gdiPlusTokenOwner
-		oldTerminate = getattr(nvdaCompatStub, "gdiPlusTerminate", None)
-		order = []
-
-		def fakeTerminate():
-			order.append(("terminate", provider._threadDone))
-
 		provider._window = None
+		provider._lease = None
 		provider._threadDone = False
 		provider._failed = False
-		provider._terminated = True
-		provider._ownsGdiPlus = True
-		module._gdiPlusTokenOwner = provider
-		nvdaCompatStub.gdiPlusTerminate = fakeTerminate
-		try:
-			provider._run()
-		finally:
-			module._gdiPlusTokenOwner = oldOwner
-			if oldTerminate is None:
-				del nvdaCompatStub.gdiPlusTerminate
-			else:
-				nvdaCompatStub.gdiPlusTerminate = oldTerminate
-		self.assertEqual(order, [("terminate", False)])
-		self.assertTrue(provider._threadDone)
-		self.assertFalse(provider._ownsGdiPlus)
+		provider._terminated = False
+		provider._windowShown = False
+		provider._pollTimer = None
+		provider._mathAnchor = None
+		provider._lastFocusObject = None
+		provider._resolvedFocusHwnd = None
+		provider._resolvedFocusObject = None
+		provider._items = {}
+		provider._visibleRects = {}
+		provider._clipRects = {}
+		provider._windowHidden = {}
+		provider._targets = {}
 
-	def test_gdiplus_release_skips_terminate_after_ownership_handoff(self):
-		oldOwner = module._gdiPlusTokenOwner
-		oldTerminate = getattr(nvdaCompatStub, "gdiPlusTerminate", None)
-		calls = []
-		nvdaCompatStub.gdiPlusTerminate = lambda: calls.append(1)
-		first = object.__new__(module.VisionEnhancementProvider)
-		second = object.__new__(module.VisionEnhancementProvider)
-		first._ownsGdiPlus = True
-		second._ownsGdiPlus = True
-		module._gdiPlusTokenOwner = second
-		try:
-			first._releaseGdiPlus()
-			self.assertEqual(calls, [])
-			self.assertFalse(first._ownsGdiPlus)
-			second._releaseGdiPlus()
-			self.assertEqual(calls, [1])
-			self.assertFalse(second._ownsGdiPlus)
-		finally:
-			module._gdiPlusTokenOwner = oldOwner
-			if oldTerminate is None:
-				del nvdaCompatStub.gdiPlusTerminate
-			else:
-				nvdaCompatStub.gdiPlusTerminate = oldTerminate
+		class FakeLease:
+			def __init__(self):
+				self.released = 0
+				self.isReleased = False
+
+			def hide(self):
+				pass
+
+			def release(self):
+				self.released += 1
+				self.isReleased = True
+
+		lease = FakeLease()
+		provider._lease = lease
+		provider._window = lease
+		self.assertFalse(provider.isShutdownComplete)
+		provider.terminate()
+		self.assertEqual(lease.released, 1)
+		self.assertTrue(provider.isShutdownComplete)
+		# A second terminate is harmless and does not release the lease twice.
+		provider.terminate()
+		self.assertEqual(lease.released, 1)
+
+	def test_render_lease_error_is_reported_as_startup_failure(self):
+		provider = object.__new__(module.VisionEnhancementProvider)
+		provider._failed = False
+		provider._lease = SimpleNamespace(errorType="window_create_failed")
+		self.assertTrue(provider.startupFailed)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,11 @@
 # Visual Tools add-on (development)
 
-NVDA add-on providing a public-API full-screen magnifier and per-object outline highlighting.
-Post-v1 reading modes A/C/B are designed but not implemented; the M6 compatibility spike has been
-executed and is recorded in `docs/M6_READING_REPORT.md`. Design and approvals are in
-`docs/DESIGN.md`; execution evidence is in `docs/M0_REPORT.md` and `docs/SECURITY_AUDIT.md`.
+NVDA add-on providing a public-API full-screen magnifier, per-object outline highlighting, and
+post-v1 assistive reading (Read from Here). The M6 compatibility spike is recorded in
+`docs/M6_READING_REPORT.md`; M7 shared reading core + Read from Here implementation status is in
+`docs/M7_READING_REPORT.md` (automated verification green; live NVDA verification pending approval).
+Design and approvals are in `docs/DESIGN.md`; execution evidence is in `docs/M0_REPORT.md` and
+`docs/SECURITY_AUDIT.md`.
 
 > **Disclaimer:** Visual Tools is an independent add-on and is not affiliated with or endorsed by
 > NV Access. The patent/IP notes in `docs/` are research notes, not legal advice.
@@ -19,7 +21,8 @@ executed and is recorded in `docs/M6_READING_REPORT.md`. Design and approvals ar
 | M4 coordinator/UI | **done** (panels, rule editor, installTasks, profile guards) |
 | M5 release | **in progress** (docs, catalog, bundle, audit #2; manual matrix/Store pending) |
 | M6 reading compatibility spike | **done** (NVDA 2026.3.2; `docs/M6_READING_REPORT.md`) |
-| M7–M10 reading modes A→C→B | **designed, not started** (`docs/ASSISTIVE_READING_MODES_DESIGN.md` v0.4) |
+| M7 shared reading core + A (Read from Here) | **implementation complete; automated checks green; live NVDA verification pending approval** (`docs/M7_READING_REPORT.md`) |
+| M8–M10 C → B → combined release | **designed, not started** (`docs/ASSISTIVE_READING_MODES_DESIGN.md` v0.4) |
 
 See `CHANGELOG.md` for notable changes.
 
@@ -33,8 +36,9 @@ files.
 
 - `addon/manifest.ini` - add-on metadata (required).
 - `addon/globalPlugins/nvdaVisualTools/` - global plugin, coordinator, settings panels, public-API
-  magnifier (`magnifier/`), highlighter renderer (`highlightWindow.py`), rule engine
-  (`objectTypes.py`), shared config/helpers, `nvdaCompat.py` isolated imports.
+  magnifier (`magnifier/`), shared lazy renderer (`renderService.py`), highlighter window
+  (`highlightWindow.py`), rule engine (`objectTypes.py`), reading core and Read from Here presenter
+  (`reading/` + `readingSettingsPanel.py`), shared config/helpers, `nvdaCompat.py` isolated imports.
 - `addon/visionEnhancementProviders/` - the highlighter provider (M3 core; panel/rule editor M4).
 - `addon/installTasks.py` - restores built-in features on uninstall.
 - `addon/appModules/` - app modules (not used yet).
@@ -59,6 +63,7 @@ files.
   `IMPLEMENTATION_PLAN.md`, `M1_NOTES.md`, `NVDA_HIGHLIGHTING.md`, `M0_REPORT.md`,
   `M5_REPORT.md` (release candidate report and manual matrix status),
   `M6_READING_REPORT.md` (reading compatibility spike evidence and design updates),
+  `M7_READING_REPORT.md` (shared reading core + Read from Here implementation and verification),
   `ASSISTIVE_READING_MODE_RESEARCH.md` (commercial reading-mode and patent research),
   `ASSISTIVE_READING_MODES_DESIGN.md` (post-v1 A/C/B integration design; implementation M6–M10 in
   `IMPLEMENTATION_PLAN.md`),

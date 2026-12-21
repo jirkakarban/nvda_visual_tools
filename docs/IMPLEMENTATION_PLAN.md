@@ -223,7 +223,11 @@ pass; bundle submitted to add-on store.
 | M6-T6 | Gesture runtime probe for `NVDA+control+shift+r/t/d/space/x` (already stock-audited free in NVDA 2026.1–2026.3.2): reconfirm pinned core/add-on bindings; Input Help/remap; desktop/laptop NVDA keys; menus, representative apps, and installed third-party add-ons | M | Final runtime gesture table; no Alt/plain-key fallback; user-specific third-party conflicts resolved by remapping |
 | M6-T7 | Measurement and gate: huge/invalid ranges, post-return size validation, cooperative deadlines between small calls, extraction/CPU/memory budgets, 10-minute soak, static/core-IO privacy attribution; write `M6_READING_REPORT.md` | M | M7 entry gate; finalized limits and residual main-thread provider-blocking risk; a hung/pathological provider is release-blocking, not hidden by a hard-timeout claim |
 
-## 10. M7 — Shared reading core + A (Read from Here)
+## 10. M7 - Shared reading core + A (Read from Here)
+
+> **Status (2026-12-21):** M7-T1–T7 implemented on `feature/assistive_reading`; unit/static/release
+> checks and bundle build pass (243 tests). Live NVDA verification and soak (M7-T8) are pending
+> explicit approval; see `M7_READING_REPORT.md`.
 
 **Entry:** M6 report accepted; v1 regression tests still green. **Exit:** A works end-to-end with public
 APIs, safe lifecycle, direct gestures, English/Czech UI, and the shared session/source/speech/renderer

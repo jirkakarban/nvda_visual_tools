@@ -73,6 +73,45 @@ def _readValue(shared, path, default=None):
 		return default
 
 
+def _readingSectionSummary(section):
+	if section is None:
+		return {"present": False}
+	return {
+		"present": True,
+		"controls": {
+			name: hasattr(section, name)
+			for name in (
+				"followCheck",
+				"caretModeChoice",
+				"returnCheck",
+				"maxSnapshotSpin",
+				"rateSpin",
+				"granularityChoice",
+				"highlightColorText",
+				"highlightWidthSpin",
+				"diagnostics",
+			)
+		},
+		"diagnosticsLabel": section.diagnostics.GetLabel() if hasattr(section, "diagnostics") else "",
+		"diagnosticsName": section.diagnostics.GetName() if hasattr(section, "diagnostics") else "",
+		"granularityChoices": section.granularityChoice.GetStrings()
+		if hasattr(section, "granularityChoice")
+		else [],
+		"caretModeChoices": section.caretModeChoice.GetStrings()
+		if hasattr(section, "caretModeChoice")
+		else [],
+		"rateRange": [section.rateSpin.GetMin(), section.rateSpin.GetMax()]
+		if hasattr(section, "rateSpin")
+		else [],
+		"maxSnapshotRange": [section.maxSnapshotSpin.GetMin(), section.maxSnapshotSpin.GetMax()]
+		if hasattr(section, "maxSnapshotSpin")
+		else [],
+		"highlightWidthRange": [section.highlightWidthSpin.GetMin(), section.highlightWidthSpin.GetMax()]
+		if hasattr(section, "highlightWidthSpin")
+		else [],
+	}
+
+
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
 		super().__init__()
@@ -126,9 +165,13 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 						"conflictChoice",
 						"announceCheck",
 						"restoreButton",
+						"readingSection",
 						"diagnostics",
 					)
 				},
+				"readingSection": _readingSectionSummary(
+					getattr(visualPanel, "readingSection", None),
+				),
 				"diagnosticsLabel": visualPanel.diagnostics.GetLabel() if hasattr(visualPanel, "diagnostics") else "",
 				"diagnosticsName": visualPanel.diagnostics.GetName() if hasattr(visualPanel, "diagnostics") else "",
 				"zoomRange": [

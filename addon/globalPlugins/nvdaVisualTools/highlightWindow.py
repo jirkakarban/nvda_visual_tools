@@ -170,6 +170,8 @@ class HighlightWindow(_CustomWindow if _CustomWindow is not None else _Unavailab
 
 	def _colorArgb(self, color):
 		try:
+			if not isinstance(color, str) or len(color) != 7 or not color.startswith("#"):
+				raise ValueError("invalid color")
 			rgb = int(color[1:], 16) & 0xFFFFFF
 		except Exception:
 			rgb = 0x000000
@@ -182,6 +184,27 @@ class HighlightWindow(_CustomWindow if _CustomWindow is not None else _Unavailab
 
 	def _paint(self):
 		if winUser is None or winGDI is None:
+			return
+		try:
+			from .renderService import ensureGdiPlusForPaint
+
+			if not ensureGdiPlusForPaint():
+				return
+		except ImportError:
+			ensureAvailable = getattr(nvdaCompat, "gdiPlusAvailable", None)
+			tokenActive = getattr(nvdaCompat, "gdiPlusTokenActive", None)
+			initialize = getattr(nvdaCompat, "gdiPlusInitialize", None)
+			if callable(ensureAvailable) and callable(tokenActive) and callable(initialize):
+				try:
+					if not ensureAvailable():
+						return
+					if not tokenActive():
+						initialize()
+				except Exception:
+					log.debugWarning("Visual Tools: highlight paint failed", exc_info=True)
+					return
+		except Exception:
+			log.debugWarning("Visual Tools: highlight paint failed", exc_info=True)
 			return
 		try:
 			with winUser.paint(self.handle) as hdc:
@@ -239,7 +262,5 @@ class HighlightWindow(_CustomWindow if _CustomWindow is not None else _Unavailab
 			# Re-assert topmost after each paint. Another window can take the top z-order while the
 			# content moves, which would hide a freshly drawn outline (NVDA's highlighter does this too).
 			self.ensureTopmost()
-		elif msg == WM_DESTROY:
-			ctypes.windll.user32.PostQuitMessage(0)
 		elif msg == WM_DISPLAYCHANGE:
 			self._updateLocation()

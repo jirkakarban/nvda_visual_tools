@@ -6,9 +6,10 @@
 </head>
 <body>
 <h1>Visual Tools</h1>
-<p>Visual Tools is an NVDA add-on with two independent features: a full-screen magnifier and
-per-object outline highlighting. Both are implemented on public Windows and NVDA APIs. The add-on
-interface and this guide are available in English and Czech.</p>
+<p>Visual Tools is an NVDA add-on with independent features: a full-screen magnifier,
+per-object outline highlighting, and assistive reading (Read from Here). All are implemented on
+public Windows and NVDA APIs. The add-on interface and this guide are available in English and
+Czech.</p>
 
 <p><strong>Opening this guide again:</strong> in NVDA open Tools → Add-on Store, go to the
 <em>Installed add-ons</em> tab, select Visual Tools and choose <em>Help</em> from the actions
@@ -24,6 +25,9 @@ actions button in the details panel).</p>
 <li><a href="#highlighting">Outline highlighting</a></li>
 <li><a href="#highlight-settings">Highlighter settings (Vision → Visual Tools Highlight)</a></li>
 <li><a href="#rules">Outline rules</a></li>
+<li><a href="#reading">Reading — Read from Here</a></li>
+<li><a href="#reading-commands">Reading commands</a></li>
+<li><a href="#reading-settings">Reading settings (Visual Tools)</a></li>
 <li><a href="#built-in">Built-in NVDA features</a></li>
 <li><a href="#troubleshooting">Troubleshooting</a></li>
 <li><a href="#limitations">Limitations</a></li>
@@ -482,6 +486,136 @@ internally as the transparency key; when that color is entered, a warning appear
 field and the outline is shifted slightly to remain visible. Outlines are crisp, without
 anti-aliasing, and v1 draws outlines only (no background fill).</p>
 
+<h2 id="reading">Reading — Read from Here</h2>
+<p><strong>Read from Here</strong> (mode A) reads text aloud in the original application and
+outlines the current word or sentence in place. The application keeps focus, and no text is copied
+to the clipboard, sent to OCR, or saved to disk.</p>
+<ul>
+<li><strong>Start position:</strong> a non-collapsed text selection is read to its end; otherwise
+the current caret position is used if it yields text; otherwise the NVDA review position is used
+only when it belongs to the current focus or foreground document. If none yields readable text,
+NVDA announces “No readable text is available at the current position.”</li>
+<li><strong>Protected text:</strong> password and protected fields are refused before extraction
+with the same generic message.</li>
+<li><strong>Speech availability:</strong> Read from Here requires NVDA speech mode Talk, an
+output-capable synthesizer with usable index/completion callbacks, and speech that is not already
+paused. When unavailable, a static error dialog explains the limitation without changing the
+speech mode, pause state, or source position.</li>
+<li><strong>Source modes:</strong> Virtual reading (default) keeps the application caret and NVDA
+review cursor unchanged. Follow source caret calls the text range's public caret update at chunk
+boundaries to obtain normal application scrolling; if the source emits competing caret events,
+the session falls back to virtual reading instead of repeatedly pausing.</li>
+<li><strong>Highlight:</strong> the acknowledged word or sentence is outlined with a solid
+configurable outline; multi-line ranges draw every visible rectangle without duplicates. If the
+provider returns zero-height rectangles, line spacing or control font metrics are used as a
+fallback; if no usable rectangle exists, speech continues and the limitation is announced once.</li>
+<li><strong>Magnifier follow:</strong> when enabled, the add-on magnifier tracks the acknowledged
+reading rectangle on the primary display, including in relative tracking mode. Manual pan or the
+entire-screen overview latches the view until you invoke Follow reading position or start a new
+reading session. On a secondary display reading continues without magnifier follow and announces
+the limitation once.</li>
+<li><strong>Source changes and privacy surfaces:</strong> foreground, focus, caret, and document
+reload events pause the session, hide the outline, and invalidate the position; explicit resume
+then reports that the position is no longer available and stops cleanly. Screen Curtain and
+secure desktop suspend the session, cancel only reading-owned speech, and release reading
+leases; reading never resumes automatically.</li>
+<li><strong>Scope:</strong> this version includes Read from Here. Ticker and Document Reader are
+planned for later updates; their commands are not bound yet.</li>
+</ul>
+
+<h3 id="reading-commands">Reading commands</h3>
+<p>All commands are listed in NVDA's Input Gestures dialog under the category “Visual Tools”.
+Default gestures are shown in the table; commands without a default gesture can be assigned
+there.</p>
+<table>
+<thead>
+<tr><th scope="col">Command</th><th scope="col">Default gesture</th><th scope="col">What it does</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Starts or stops Read from Here</td>
+<td><kbd>NVDA+control+shift+r</kbd></td>
+<td>Starts Read from Here at the current position, or stops the active Read from Here session.</td>
+</tr>
+<tr>
+<td>Pauses or resumes reading</td>
+<td><kbd>NVDA+control+shift+space</kbd></td>
+<td>Pauses or resumes reading speech at the current acknowledged word or sentence.</td>
+</tr>
+<tr>
+<td>Stops reading</td>
+<td><kbd>NVDA+control+shift+x</kbd></td>
+<td>Stops reading, cancels reading-owned speech, releases the outline and magnifier leases, and
+clears extracted text.</td>
+</tr>
+<tr>
+<td>Moves to the previous / next reading sentence</td>
+<td>No default gesture</td>
+<td>Moves the logical reading position by a sentence, keeping the paused or playing state.</td>
+</tr>
+<tr>
+<td>Moves to the previous / next reading paragraph</td>
+<td>No default gesture</td>
+<td>Moves the logical reading position by a paragraph, keeping the paused or playing state.</td>
+</tr>
+<tr>
+<td>Increases / decreases the reading speech rate</td>
+<td>No default gesture</td>
+<td>Adjusts the bounded reading rate (50–200%) for new reading chunks without changing NVDA's
+configured synthesizer rate.</td>
+</tr>
+<tr>
+<td>Follows the reading position with the magnifier</td>
+<td>No default gesture</td>
+<td>Clears a manual pan or overview latch and points the add-on magnifier at the acknowledged
+reading rectangle again.</td>
+</tr>
+<tr>
+<td>Returns to the current reading position in the source</td>
+<td>No default gesture</td>
+<td>Best-effort moves the source caret to the current reading word or sentence when the source
+generation is still valid.</td>
+</tr>
+</tbody>
+</table>
+<p>NVDA's native Shift pause/resume and Control stop speaking remain unchanged. If you use them
+during reading, the reading session pauses consistently and requires explicit resume. An
+unrelated NVDA announcement or speech from another add-on pauses reading without cancelling that
+external speech; explicit resume takes reading speech ownership again.</p>
+
+<h3 id="reading-settings">Reading settings (Visual Tools)</h3>
+<p>The Reading section is embedded in the existing <strong>Settings → Visual Tools</strong>
+category, below the magnifier options. It contains the following controls:</p>
+<table>
+<thead>
+<tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td>Follow the reading position with the magnifier</td><td>On</td><td>Uses the reading
+lease/source-rectangle path while a reading session is active.</td></tr>
+<tr><td>Source caret mode</td><td>Virtual reading</td><td>Virtual keeps the application caret
+unchanged; Follow source caret updates it at chunk boundaries when possible.</td></tr>
+<tr><td>Return to the reading position when stopping</td><td>Off</td><td>Best-effort moves the
+source caret to the current reading position after a normal user stop; never after errors,
+suspension, or source invalidation.</td></tr>
+<tr><td>Maximum snapshot characters</td><td>250,000</td><td>Bounds materialized snapshots for
+later Ticker/Document Reader modes.</td></tr>
+<tr><td>Reading speech rate (percent)</td><td>100</td><td>Bounded 50–200% rate applied to new
+reading chunks.</td></tr>
+<tr><td>Reading highlight granularity</td><td>Word</td><td>Word, Sentence, or None. None releases
+the reading outline lease and does not suppress the built-in Visual Highlight.</td></tr>
+<tr><td>Reading highlight color / width</td><td>#FFFF00 / 3 px</td><td>Solid outline style used
+for Read from Here.</td></tr>
+</tbody>
+</table>
+<p>Presentation-safe changes (rate, colors, width, granularity, and follow) apply live to the
+active session. Source-affecting options (source caret mode, snapshot limit, and return on stop)
+take effect when the next session starts. Reading preferences are validated on load; invalid
+values fall back per field with a rate-limited static warning. Reading sessions and document
+content are never stored in configuration, and reading never starts automatically after NVDA
+restart, profile switch, add-on reload, or secure-desktop exit. Diagnostics report only state,
+mode, speech status, error identifiers, and counts—never text or application names.</p>
+
 <h2 id="built-in">Built-in NVDA features</h2>
 <p>Each add-on feature replaces its NVDA built-in counterpart independently for the current
 session:</p>
@@ -494,6 +628,11 @@ add-on magnifier is off, the magnifier commands are forwarded to the built-in ma
 Visual Highlight and temporarily disables its setting for the session. The built-in setting is
 restored when you disable the add-on highlighter, remove the add-on, or if the add-on highlighter
 fails to start. Only one highlighter runs at a time.</li>
+<li><strong>Read from Here outline:</strong> while visible reading highlights are active, the
+built-in Visual Highlight is suppressed and restored afterward. Object highlighting and reading
+use reason-based leases on one shared renderer; releasing one reason does not restore the
+built-in while another add-on visual remains active. A with highlight granularity None and the
+other reading modes do not hold a reading lease.</li>
 </ul>
 <p>NVDA's built-in settings are never permanently changed to off by taking over; the add-on
 remembers whether each built-in feature was on before it took over. If you turn the built-in
@@ -574,17 +713,32 @@ turns on while the magnifier is running, the magnifier stops without resetting t
 magnification state and restarts automatically after Screen Curtain is turned off (if it is still
 enabled). Highlight overlays are hidden while Screen Curtain is active and return when it is
 turned off. Both features pause on the secure desktop and resume afterwards.</li>
+<li>Reading: Read from Here relies on NVDA's generic text and speech APIs. Sources that expose no
+readable text (images, canvases, inaccessible applications) are reported as unavailable; there is
+no OCR fallback. Spoken progress depends on the synthesizer delivering reliable index and
+completion callbacks; without them automatic reading is refused. A hostile or hung application
+provider can still block NVDA's main thread because public TextInfo calls are cooperative.
+Read from Here keeps focus in the application; it does not provide the Ticker or Document Reader
+views yet.</li>
+<li>Reading magnifier follow is primary-display only. On a secondary display reading and the
+outline continue, but the magnifier does not follow the reading rectangle.</li>
 </ul>
 
 <h2 id="privacy">Privacy and security</h2>
 <ul>
-<li>No network access, telemetry, auto-update, or screen capture to disk.</li>
+<li>No network access, telemetry, auto-update, OCR, or screen capture to disk.</li>
 <li>Outline windows are click-through, never take focus, and are hidden or destroyed when the
-provider stops. The magnifier pauses on the secure desktop, and highlight overlays are suspended
-there.</li>
+provider stops. Reading uses the same click-through, no-activate outline. The magnifier pauses on
+the secure desktop, and highlight overlays are suspended there. Reading also suspends on the
+secure desktop and when Screen Curtain becomes active.</li>
+<li>Password and protected text is refused before extraction. Extracted and spoken reading text
+stays in process memory only and is released on stop; it is never written to configuration or
+add-on logs. Diagnostics contain only state, mode, speech status, error identifiers, and
+counts.</li>
 <li>Configuration is parsed defensively; malformed values fall back to defaults.</li>
-<li>The add-on does not store or transmit screen content; diagnostics keep only an error
-message.</li>
+<li>The add-on does not store or transmit screen content; the magnifier diagnostics keep only a
+static error message. Note that NVDA core itself may log spoken strings at IO verbosity when any
+add-on or NVDA speaks; do not enable IO-level logging while reading sensitive content.</li>
 </ul>
 <p>Please report suspected security vulnerabilities privately as described in the project's
 <a href="https://github.com/jirkakarban/nvda_visual_tools/blob/master/SECURITY.md">SECURITY.md</a>.
@@ -593,8 +747,10 @@ Do not include screen content or other private information in reports.</p>
 <h2 id="uninstall">Uninstalling and restoring built-in behavior</h2>
 <p>To remove the add-on, open NVDA menu → Tools → Add-on Store, go to the <em>Installed
 add-ons</em> tab, select Visual Tools, choose <em>Remove</em> from the actions menu, and
-restart NVDA when prompted. Removal restores the built-in magnifier and Visual Highlight settings
-from the snapshot taken when the add-on took over, and removes the add-on's stored settings.</p>
+restart NVDA when prompted. Removal stops any active reading session, releases reading speech,
+magnifier and renderer resources, destroys outline windows, restores the built-in magnifier and
+Visual Highlight settings from the snapshot taken when the add-on took over, and removes the
+add-on's stored settings (including reading preferences).</p>
 <p>To turn off the add-on features without removing the add-on, uncheck their enable checkboxes.
 To turn both features off and immediately restore NVDA's built-in magnifier and Visual Highlight,
 use <em>Restore built-in magnifier and highlight</em> in Settings → Visual Tools; this also saves

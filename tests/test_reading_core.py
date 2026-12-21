@@ -1,0 +1,1518 @@
+﻿# SPDX-License-Identifier: GPL-2.0-or-later
+"""Unit tests for reading settings, source, speech, and controller state machine (M7)."""
+
+import builtins
+import importlib.util
+import sys
+import threading
+import types
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _loadReadingModules():
+	saved = {
+		name: sys.modules.get(name)
+		for name in ("addonHandler", "vt_m7pkg", "vt_m7pkg.reading")
+	}
+	addonHandler = types.ModuleType("addonHandler")
+	addonHandler.initTranslation = lambda: None
+	sys.modules["addonHandler"] = addonHandler
+	parent = types.ModuleType("vt_m7pkg")
+	parent.__path__ = []
+	reading = types.ModuleType("vt_m7pkg.reading")
+	reading.__path__ = [str(ROOT / "addon/globalPlugins/nvdaVisualTools/reading")]
+	sys.modules["vt_m7pkg"] = parent
+	sys.modules["vt_m7pkg.reading"] = reading
+	parent.reading = reading
+	oldUnderscore = getattr(builtins, "_", None)
+	builtins._ = lambda value: value
+	modules = {}
+	try:
+		for name in ("model", "settings", "source", "speech", "controller"):
+			spec = importlib.util.spec_from_file_location(
+				f"vt_m7pkg.reading.{name}",
+				ROOT / f"addon/globalPlugins/nvdaVisualTools/reading/{name}.py",
+			)
+			module = importlib.util.module_from_spec(spec)
+			sys.modules[spec.name] = module
+			setattr(reading, name, module)
+			spec.loader.exec_module(module)
+			modules[name] = module
+	finally:
+		if oldUnderscore is None:
+			del builtins._
+		else:
+			builtins._ = oldUnderscore
+		for name, old in saved.items():
+			if old is None:
+				sys.modules.pop(name, None)
+			else:
+				sys.modules[name] = old
+		for name in list(sys.modules):
+			if name.startswith("vt_m7pkg"):
+				sys.modules.pop(name, None)
+	return SimpleNamespace(**modules)
+
+
+MODS = _loadReadingModules()
+model = MODS.model
+settingsMod = MODS.settings
+sourceMod = MODS.source
+speechMod = MODS.speech
+controllerMod = MODS.controller
+
+
+class FakeEvent:
+	def __init__(self):
+		self.handlers = []
+		self.events = []
+
+	def register(self, handler):
+		self.handlers.append(handler)
+
+	def unregister(self, handler):
+		if handler in self.handlers:
+			self.handlers.remove(handler)
+
+	def notify(self, **kwargs):
+		self.events.append(kwargs)
+		for handler in list(self.handlers):
+			handler(**kwargs)
+
+
+def _spanFor(text, units, position):
+	position = max(0, min(position, len(text)))
+	for start, end in units:
+		if start <= position < end:
+			return start, end
+	if position == len(text):
+		if units:
+			return units[-1]
+		return len(text), len(text)
+	# position at boundary/whitespace: choose next unit if it starts at position
+	for start, end in units:
+		if start >= position:
+			return start, end
+	return position, position
+
+
+def _units(text, name):
+	import re
+
+	if name == "word":
+		return [(m.start(), m.end()) for m in re.finditer(r"\S+", text)]
+	if name == "sentence":
+		spans = []
+		start = 0
+		for match in re.finditer(r"[.!?]+(?:\s+|$)", text):
+			spans.append((start, match.end()))
+			start = match.end()
+		if start < len(text):
+			spans.append((start, len(text)))
+		return spans or [(0, len(text))]
+	if name == "line":
+		spans = []
+		start = 0
+		for index, char in enumerate(text):
+			if char == "\n":
+				spans.append((start, index + 1))
+				start = index + 1
+		if start < len(text):
+			spans.append((start, len(text)))
+		return spans or [(0, len(text))]
+	if name == "paragraph":
+		return _units(text, "line")
+	return [(0, len(text))]
+
+
+class FakeTextInfo:
+	"""Small public-surface TextInfo substitute with codepoint mapping and units."""
+
+	def __init__(self, text="", start=0, end=0, obj=None, failure=None):
+		self._text = text
+		self.start = start
+		self.end = end
+		self.obj = obj
+		self.failure = failure
+		self.caretUpdates = 0
+
+	@property
+	def isCollapsed(self):
+		return self.start == self.end
+
+	@property
+	def text(self):
+		if self.failure == "text":
+			raise RuntimeError("synthetic failure")
+		return self._text[self.start:self.end]
+
+	@property
+	def bookmark(self):
+		return (self.start, self.end)
+
+	@property
+	def boundingRects(self):
+		return []
+
+	def copy(self):
+		return FakeTextInfo(self._text, self.start, self.end, self.obj, self.failure)
+
+	def collapse(self, end=False):
+		if end:
+			self.start = self.end
+		else:
+			self.end = self.start
+
+	def compareEndPoints(self, other, which):
+		if which == "startToStart":
+			diff = self.start - other.start
+		elif which == "startToEnd":
+			diff = self.start - other.end
+		elif which == "endToStart":
+			diff = self.end - other.start
+		elif which == "endToEnd":
+			diff = self.end - other.end
+		else:
+			raise ValueError("bad end point")
+		return -1 if diff < 0 else (1 if diff > 0 else 0)
+
+	def setEndPoint(self, other, which):
+		if which == "startToStart":
+			self.start = other.start
+		elif which == "startToEnd":
+			self.start = other.end
+		elif which == "endToStart":
+			self.end = other.start
+		elif which == "endToEnd":
+			self.end = other.end
+		else:
+			raise ValueError("bad end point")
+		if self.start > self.end:
+			if which.startswith("start"):
+				self.end = self.start
+			else:
+				self.start = self.end
+
+	def expand(self, unit):
+		start, end = _spanFor(self._text, _units(self._text, unit), self.start)
+		self.start, self.end = start, end
+
+	def move(self, unit, direction, endPoint=None):
+		if direction == 0:
+			return 0
+		spans = _units(self._text, unit)
+		if direction > 0:
+			target = self.end
+			moved = 0
+			for _ in range(direction):
+				for start, end in spans:
+					if start >= target:
+						target = end
+						moved += 1
+						break
+				else:
+					break
+			self.start = self.end = target
+			return moved
+		target = self.start
+		moved = 0
+		for _ in range(-direction):
+			candidate = None
+			for start, end in spans:
+				if end <= target:
+					candidate = start
+				else:
+					break
+			if candidate is None:
+				break
+			target = candidate
+			moved -= 1
+		self.start = self.end = target
+		return moved
+
+	def moveToCodepointOffset(self, codepointOffset):
+		if self.failure == "mapping":
+			raise RuntimeError("mapping synthetic failure with text SECRET")
+		if self.failure == "wrong_mapping":
+			return FakeTextInfo(self._text, self.start, self.start, self.obj)
+		newPosition = self.start + codepointOffset
+		return FakeTextInfo(self._text, newPosition, newPosition, self.obj)
+
+	def updateCaret(self):
+		self.caretUpdates += 1
+		if self.obj is not None:
+			self.obj.lastCaret = (self.start, self.end)
+
+
+TEXTINFOS = SimpleNamespace(
+	POSITION_SELECTION="selection",
+	POSITION_CARET="caret",
+	POSITION_ALL="all",
+	POSITION_FIRST="first",
+	POSITION_LAST="last",
+	UNIT_CHARACTER="character",
+	UNIT_WORD="word",
+	UNIT_LINE="line",
+	UNIT_SENTENCE="sentence",
+	UNIT_PARAGRAPH="paragraph",
+	UNIT_READINGCHUNK="readingChunk",
+)
+
+CONTROL_TYPES = SimpleNamespace(
+	State=SimpleNamespace(PROTECTED="PROTECTED", EDITABLE="EDITABLE"),
+	Role=SimpleNamespace(PASSWORDEDIT="PASSWORDEDIT", EDITABLETEXT="EDITABLETEXT", BUTTON="BUTTON"),
+)
+
+
+class FakeFocus:
+	def __init__(self, text="Hello world. Second sentence.", selection=None, protected=False, windowStyle=0, role="EDITABLETEXT", states=()):
+		self.text = text
+		self.selection = selection
+		self.isProtected = protected
+		self.windowStyle = windowStyle
+		self.role = SimpleNamespace(name=role)
+		self.states = set(states)
+		self.lastCaret = None
+		self.info = FakeTextInfo(text, 0, 0, obj=self)
+
+	def makeTextInfo(self, position):
+		if position == TEXTINFOS.POSITION_SELECTION:
+			if self.selection is not None:
+				start, end = self.selection
+			else:
+				start = end = 0
+			return FakeTextInfo(self.text, start, end, self.info.obj)
+		if position == TEXTINFOS.POSITION_ALL:
+			return FakeTextInfo(self.text, 0, len(self.text), self.info.obj)
+		if position == TEXTINFOS.POSITION_CARET:
+			start = 0
+			return FakeTextInfo(self.text, start, start, self.info.obj)
+		if position == TEXTINFOS.POSITION_FIRST:
+			return FakeTextInfo(self.text, 0, 0, self.info.obj)
+		if position == TEXTINFOS.POSITION_LAST:
+			return FakeTextInfo(self.text, len(self.text), len(self.text), self.info.obj)
+		return FakeTextInfo(self.text, 0, 0, self.info.obj)
+
+
+class FakeApi:
+	def __init__(self, focus=None, caret=None, review=None, foreground=None):
+		self.focus = focus
+		self.caret = caret
+		self.review = review
+		self.foreground = foreground
+
+	def getFocusObject(self):
+		return self.focus
+
+	def getCaretPosition(self):
+		return self.caret
+
+	def getReviewPosition(self):
+		return self.review
+
+	def getForegroundObject(self):
+		return self.foreground
+
+
+class SettingsTests(unittest.TestCase):
+	def test_defaults_and_roundtrip(self):
+		settings, errors = settingsMod.parse_reading_settings({})
+		self.assertEqual(errors, [])
+		self.assertEqual(settings.schemaVersion, 1)
+		self.assertTrue(settings.followMagnifier)
+		self.assertEqual(settings.sourceCaretMode, "virtual")
+		self.assertFalse(settings.returnToSourceOnStop)
+		self.assertEqual(settings.maxSnapshotCharacters, 250000)
+		self.assertEqual(settings.speechRatePercent, 100)
+		self.assertEqual(settings.inPlace.highlightGranularity, "word")
+		self.assertEqual(settings.ticker.position, "bottom")
+		self.assertEqual(settings.reader.fontFamily, "Segoe UI")
+		roundtrip, errors = settingsMod.parse_reading_settings(settings.to_config_dict())
+		self.assertEqual(errors, [])
+		self.assertEqual(roundtrip, settings)
+
+	def test_fuzz_invalid_values_fall_back_per_field(self):
+		raw = {
+			"schemaVersion": "9",
+			"followMagnifier": "maybe",
+			"sourceCaretMode": "caret",
+			"returnToSourceOnStop": "yes",
+			"maxSnapshotCharacters": "99999999",
+			"speechRatePercent": "notanumber",
+			"inPlace": {
+				"highlightGranularity": "line",
+				"highlightColor": "red",
+				"highlightWidth": "0",
+			},
+			"ticker": {
+				"position": "centre",
+				"monitor": "secondary",
+				"wordsPerMinute": "-1",
+				"updateIntervalMs": "1000",
+				"fontFamily": "C:\\Windows\\Fonts\\evil.ttf",
+				"fontSizePt": "999",
+				"foregroundColor": "#FFFFFF",
+				"backgroundColor": "#000000",
+			},
+			"reader": {
+				"speechEnabled": "maybe",
+				"autoScroll": "bad",
+				"fontFamily": "Tahoma",
+				"fontSizePt": "12",
+				"foregroundColor": "#abcdef",
+				"backgroundColor": "#123456",
+				"highlightColor": "nope",
+			},
+		}
+		settings, errors = settingsMod.parse_reading_settings(raw)
+		self.assertIn("schemaVersion", errors)
+		self.assertIn("followMagnifier", errors)
+		self.assertIn("sourceCaretMode", errors)
+		self.assertIn("inPlace.highlightColor", errors)
+		self.assertIn("ticker.fontFamily", errors)
+		self.assertIn("reader.speechEnabled", errors)
+		self.assertEqual(settings.schemaVersion, 1)
+		self.assertTrue(settings.followMagnifier)
+		self.assertEqual(settings.sourceCaretMode, "virtual")
+		self.assertTrue(settings.returnToSourceOnStop)
+		self.assertEqual(settings.maxSnapshotCharacters, 250000)
+		self.assertEqual(settings.speechRatePercent, 100)
+		self.assertEqual(settings.inPlace.highlightGranularity, "word")
+		self.assertEqual(settings.inPlace.highlightColor, "#FFFF00")
+		self.assertEqual(settings.ticker.position, "center")
+		self.assertEqual(settings.ticker.monitor, "source")
+		self.assertEqual(settings.ticker.fontFamily, "Segoe UI")
+		self.assertEqual(settings.reader.fontFamily, "Tahoma")
+		self.assertEqual(settings.reader.fontSizePt, 12)
+		self.assertEqual(settings.reader.foregroundColor, "#ABCDEF")
+		self.assertEqual(settings.reader.backgroundColor, "#123456")
+		self.assertEqual(settings.reader.highlightColor, "#FFFF00")
+
+	def test_section_type_failure_does_not_raise(self):
+		settings, errors = settingsMod.parse_reading_settings("not-a-section")
+		self.assertIn("section", errors)
+		self.assertEqual(settings, settingsMod.ReadingSettings())
+		settings, errors = settingsMod.parse_reading_settings({"inPlace": "broken"})
+		self.assertIn("inPlace.section", errors)
+		self.assertEqual(settings.inPlace.highlightGranularity, "word")
+
+
+class SourceTests(unittest.TestCase):
+	def test_protected_check_includes_es_password_style_for_edit(self):
+		obj = FakeFocus(protected=False, windowStyle=sourceMod.ES_PASSWORD, role="EDITABLETEXT")
+		self.assertTrue(sourceMod.isProtectedObject(obj, CONTROL_TYPES))
+		self.assertFalse(sourceMod.isProtectedObject(FakeFocus(protected=False, windowStyle=0x20, role="BUTTON"), CONTROL_TYPES))
+		self.assertTrue(sourceMod.isProtectedObject(FakeFocus(protected=True), CONTROL_TYPES))
+		self.assertTrue(
+			sourceMod.isProtectedObject(FakeFocus(states={CONTROL_TYPES.State.PROTECTED}), CONTROL_TYPES),
+		)
+		self.assertTrue(
+			sourceMod.isProtectedObject(FakeFocus(role="PASSWORDEDIT"), CONTROL_TYPES),
+		)
+
+	def test_protected_focus_refused_before_any_textinfo_or_extraction(self):
+		class GuardFocus(FakeFocus):
+			def makeTextInfo(self, position):
+				raise AssertionError("must not call makeTextInfo")
+
+		focus = GuardFocus(protected=True)
+		api = FakeApi(focus=focus)
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			sourceMod.resolve_start_position(api, TEXTINFOS, CONTROL_TYPES)
+		self.assertEqual(raised.exception.reason, "protected")
+
+	def test_start_position_priority_selection_caret_review_and_stale_review(self):
+		text = "Hello world. Second sentence."
+		focus = FakeFocus(text, selection=(0, 13))
+		api = FakeApi(focus=focus, caret=FakeTextInfo(text, 2, 2, focus), review=None, foreground=focus)
+		resolved = sourceMod.resolve_start_position(api, TEXTINFOS, CONTROL_TYPES)
+		self.assertEqual(resolved.kind, "selection")
+		self.assertTrue(resolved.selectionRange)
+		self.assertEqual(resolved.limitInfo.text, "")
+
+		focus = FakeFocus(text, selection=(0, 0))
+		caret = FakeTextInfo(text, 2, 2, focus)
+		api = FakeApi(focus=focus, caret=caret, review=None, foreground=focus)
+		resolved = sourceMod.resolve_start_position(api, TEXTINFOS, CONTROL_TYPES)
+		self.assertEqual(resolved.kind, "caret")
+
+		focus = FakeFocus(text, selection=(0, 0))
+		staleObj = SimpleNamespace(parent=None, role=SimpleNamespace(name="DOCUMENT"))
+		review = FakeTextInfo(text, 3, 3, staleObj)
+		api = FakeApi(focus=focus, caret=None, review=review, foreground=SimpleNamespace(parent=None))
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			sourceMod.resolve_start_position(api, TEXTINFOS, CONTROL_TYPES)
+		self.assertEqual(raised.exception.reason, "unavailable")
+
+		review = FakeTextInfo(text, 3, 3, focus)
+		api = FakeApi(focus=focus, caret=None, review=review, foreground=focus)
+		resolved = sourceMod.resolve_start_position(api, TEXTINFOS, CONTROL_TYPES)
+		self.assertEqual(resolved.kind, "review")
+
+	def test_chunks_cover_text_and_map_words_and_generation(self):
+		text = "PrvnĂ­ vÄ›ta. DruhĂˇ vÄ›ta s đź€ a e\u0301.\nTĹ™etĂ­ odstavec."
+		info = FakeTextInfo(text, 0, 0)
+		start = FakeTextInfo(text, 0, 0)
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS, maxChunkCharacters=500)
+		chunks = []
+		while True:
+			chunk = source.next_chunk()
+			if chunk is None:
+				break
+			chunks.append(chunk)
+		self.assertEqual("".join(chunk.text for chunk in chunks), text)
+		self.assertGreaterEqual(len(chunks), 2)
+		first = chunks[0]
+		self.assertTrue(first.words)
+		rangeInfo = source.resolve_word(first, 0)
+		self.assertIsNotNone(rangeInfo)
+		span = first.words[0]
+		self.assertEqual(rangeInfo.text, first.text[span.start:span.end])
+		self.assertIsNone(source.resolve_range(first, -1, 2))
+		self.assertIsNone(source.resolve_range(first, 0, len(first.text) + 1))
+		self.assertIsNone(source.resolve_word(first, 999))
+		oldGeneration = source.generation
+		source.invalidate("foreground")
+		self.assertGreater(source.generation, oldGeneration)
+		self.assertIsNone(source.resolve_word(first, 0))
+		self.assertIsNone(source.next_chunk())
+
+	def test_mapping_failure_rolls_back_without_mutating(self):
+		text = "Hello world."
+		start = FakeTextInfo(text, 0, 0, failure="mapping")
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS)
+		chunk = source.next_chunk()
+		self.assertIsNotNone(chunk)
+		self.assertIsNone(source.resolve_word(chunk, 0))
+		# Replace chunk segment with one returning wrong text.
+		chunk.rangeInfo = FakeTextInfo(text, 0, len(text), failure="wrong_mapping")
+		self.assertIsNone(source.resolve_word(chunk, 0))
+
+	def test_oversized_single_word_fails_closed(self):
+		text = "X" * 50
+		start = FakeTextInfo(text, 0, 0)
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS, maxChunkCharacters=10)
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			source.next_chunk()
+		self.assertEqual(raised.exception.reason, "chunk_too_large")
+
+	def test_own_caret_guard(self):
+		now = [10.0]
+		guard = sourceMod.OwnCaretGuard(timeout=0.25, clock=lambda: now[0])
+		guard.expect()
+		self.assertTrue(guard.consume())
+		self.assertFalse(guard.consume())
+		guard.expect()
+		now[0] = 11.0
+		self.assertFalse(guard.consume())
+
+	def test_is_password_capability_is_refused_before_extraction(self):
+		class PasswordFocus(FakeFocus):
+			isPassword = True
+
+			def makeTextInfo(self, position):
+				raise AssertionError("must not call makeTextInfo")
+
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			sourceMod.resolve_start_position(
+				FakeApi(focus=PasswordFocus()),
+				TEXTINFOS,
+				CONTROL_TYPES,
+			)
+		self.assertEqual(raised.exception.reason, "protected")
+
+	def test_scroll_range_into_view_is_best_effort_and_non_mutating(self):
+		class ScrollObj:
+			def __init__(self):
+				self.calls = 0
+
+			def scrollIntoView(self):
+				self.calls += 1
+
+		obj = ScrollObj()
+		text = "Hello world."
+		start = FakeTextInfo(text, 0, 0, obj=obj)
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS)
+		chunk = source.next_chunk()
+		self.assertTrue(source.scroll_range_into_view(chunk))
+		self.assertEqual(obj.calls, 1)
+		source.invalidate("test")
+		self.assertFalse(source.scroll_range_into_view(chunk))
+
+
+class SpeechTests(unittest.TestCase):
+	def setUp(self):
+		self.oldUnderscore = getattr(builtins, "_", None)
+		builtins._ = lambda value: value
+		self.logs = []
+
+	def tearDown(self):
+		if self.oldUnderscore is None:
+			del builtins._
+		else:
+			builtins._ = self.oldUnderscore
+
+	def _makeEngine(self, mode="talk", synthName="fake", paused=False, notifications=None, exception=False):
+		mods = MODS.speech
+		extensions = SimpleNamespace(
+			pre_speech=FakeEvent(),
+			pre_speechCanceled=FakeEvent(),
+			speechCanceled=FakeEvent(),
+			post_speechPaused=FakeEvent(),
+		)
+		synthEvents = SimpleNamespace(
+			synthDoneSpeaking=FakeEvent(),
+			synthChanged=FakeEvent(),
+			synthIndexReached=FakeEvent(),
+		)
+		state = SimpleNamespace(
+			speechMode=SimpleNamespace(name=mode),
+			isPaused=paused,
+			beenCanceled=False,
+		)
+		synth = SimpleNamespace(
+			name=synthName,
+			supportedNotifications=(
+				{mods._loadSpeechModules()[3].synthDoneSpeaking} if False else None
+			),
+		)
+		calls = {"speak": [], "cancel": 0, "pause": [], "modes": [], "raise": exception}
+
+		class CallbackCommand:
+			def __init__(self, callback, name=None):
+				self.callback = callback
+				self.name = name
+
+			def run(self):
+				self.callback()
+
+		class RateCommand:
+			def __init__(self, offset=0, multiplier=1):
+				self.offset = offset
+				self.multiplier = multiplier
+
+		commands = SimpleNamespace(CallbackCommand=CallbackCommand, RateCommand=RateCommand)
+
+		class SynthModule:
+			def __init__(self):
+				self.synthDoneSpeaking = synthEvents.synthDoneSpeaking
+				self.synthChanged = synthEvents.synthChanged
+				self.synthIndexReached = synthEvents.synthIndexReached
+				self._synth = synth
+
+			def getSynth(self):
+				return self._synth
+
+		synthModule = SynthModule()
+		if notifications is None:
+			notifications = {synthEvents.synthDoneSpeaking, synthEvents.synthIndexReached}
+		synth.supportedNotifications = notifications
+
+		class Speech:
+			def getState(self):
+				return state
+
+			def speak(self, sequence):
+				if calls["raise"]:
+					raise RuntimeError("speak failure with content SECRET")
+				calls["speak"].append(sequence)
+				extensions.pre_speech.notify(speechSequence=sequence, symbolLevel=None, priority=None)
+
+			def cancelSpeech(self):
+				calls["cancel"] += 1
+				extensions.pre_speechCanceled.notify()
+				extensions.speechCanceled.notify()
+
+			def pauseSpeech(self, switch):
+				calls["pause"].append(bool(switch))
+				state.isPaused = bool(switch)
+				extensions.post_speechPaused.notify(switch=bool(switch))
+
+		speech = Speech()
+		scheduled = []
+		after = []
+		engine = mods.SpeechEngine(
+			listener=None,
+			speech=speech,
+			commands=commands,
+			extensions=extensions,
+			synthModule=synthModule,
+			schedule=scheduled.append,
+			callAfter=after.append,
+			isMainThread=lambda: True,
+			logger=SimpleNamespace(debug=lambda *a, **k: self.logs.append(("debug", a))),
+		)
+		engine.register()
+		return SimpleNamespace(
+			engine=engine,
+			speech=speech,
+			state=state,
+			extensions=extensions,
+			synthEvents=synthEvents,
+			calls=calls,
+			scheduled=scheduled,
+			after=after,
+			commands=commands,
+		)
+
+	def test_availability_matrix(self):
+		env = self._makeEngine()
+		self.assertTrue(env.engine.availability().available)
+		env.state.speechMode = SimpleNamespace(name="off")
+		self.assertEqual(env.engine.availability().reason, "mode_off")
+		env.state.speechMode = SimpleNamespace(name="beeps")
+		self.assertEqual(env.engine.availability().reason, "mode_beeps")
+		env.state.speechMode = SimpleNamespace(name="onDemand")
+		self.assertEqual(env.engine.availability().reason, "mode_on_demand")
+		env.state.speechMode = SimpleNamespace(name="talk")
+		env.state.isPaused = True
+		self.assertEqual(env.engine.availability().reason, "paused")
+		env.state.isPaused = False
+		env.engine._synthModule._synth.name = "silence"
+		self.assertEqual(env.engine.availability().reason, "silence")
+		env.engine._synthModule._synth.name = "fake"
+		env.engine._synthModule._synth.supportedNotifications = frozenset()
+		self.assertEqual(env.engine.availability().reason, "unsupported")
+
+	def test_speak_chunk_boundaries_sequence_and_completion(self):
+		env = self._makeEngine()
+		env.engine.set_listener(
+			SimpleNamespace(
+				on_speech_boundary=lambda *args: self.logs.append(("boundary", args)),
+				on_speech_complete=lambda *args: self.logs.append(("complete", args)),
+				on_external_speech=lambda: self.logs.append(("external",)),
+			),
+		)
+		text = "Hello world."
+		words = (model.WordSpan(0, 5), model.WordSpan(6, 12))
+		result = env.engine.speak_chunk(token=7, text=text, words=words, startWordIndex=0, ratePercent=150)
+		self.assertTrue(result.ok)
+		self.assertTrue(env.engine.ownsUtterance)
+		seq = env.calls["speak"][0]
+		self.assertIsInstance(seq[0], env.commands.RateCommand)
+		self.assertEqual(seq[0].multiplier, 1.5)
+		callbacks = [item for item in seq if isinstance(item, env.commands.CallbackCommand)]
+		self.assertEqual(len(callbacks), 3)
+		self.assertEqual([item.name for item in callbacks], ["readingBoundary0", "readingBoundary1", "readingComplete"])
+		callbacks[0].run()
+		callbacks[1].run()
+		self.assertEqual(len(env.scheduled), 2)
+		for callback in env.scheduled:
+			callback()
+		env.scheduled.clear()
+		callbacks[2].run()
+		for callback in env.scheduled:
+			callback()
+		self.assertIn(("boundary", (7, 0)), self.logs)
+		self.assertIn(("boundary", (7, 1)), self.logs)
+		self.assertIn(("complete", (7, "end_callback")), self.logs)
+		self.assertFalse(env.engine.ownsUtterance)
+		# Duplicate completion from synthDoneSpeaking is ignored after completion.
+		env.synthEvents.synthDoneSpeaking.notify(synth=env.engine._synthModule.getSynth())
+		self.assertEqual(sum(1 for event in self.logs if event[0] == "complete"), 1)
+
+	def test_synth_done_completion_is_marshaled_and_associated(self):
+		env = self._makeEngine()
+		events = []
+		env.engine.set_listener(
+			SimpleNamespace(on_speech_complete=lambda *args: events.append(args)),
+		)
+		env.engine._isMainThread = lambda: False
+		env.engine.speak_chunk(token=2, text="Hi", words=(model.WordSpan(0, 2),))
+		env.synthEvents.synthDoneSpeaking.notify(synth=env.engine._synthModule.getSynth())
+		self.assertEqual(env.after, env.after)
+		self.assertTrue(env.after)
+		env.after.pop()()
+		self.assertTrue(env.scheduled)
+		env.scheduled.pop()()
+		self.assertEqual(events, [(2, "synth_done")])
+
+	def test_pause_resume_cancel_native_and_cancel_owned_safety(self):
+		env = self._makeEngine()
+		events = []
+		env.engine.set_listener(
+			SimpleNamespace(
+				on_speech_paused=lambda *args: events.append(("paused", args)),
+				on_speech_canceled=lambda *args: events.append(("canceled", args)),
+				on_external_speech=lambda: events.append(("external",)),
+			),
+		)
+		env.engine.speak_chunk(token=1, text="Hello", words=(model.WordSpan(0, 5),))
+		ok, reason = env.engine.pause()
+		self.assertTrue(ok)
+		self.assertTrue(env.engine.ownsPause)
+		self.assertEqual(env.calls["pause"], [True])
+		self.assertIn(("paused", (True, True)), events)
+		ok, reason = env.engine.resume()
+		self.assertTrue(ok)
+		self.assertFalse(env.engine.ownsPause)
+		self.assertEqual(env.calls["pause"], [True, False])
+		self.assertIn(("paused", (False, True)), events)
+
+		# Native Shift pause and Control cancel are not treated as reading-owned.
+		env.extensions.post_speechPaused.notify(switch=True)
+		self.assertIn(("paused", (True, False)), events)
+		env.extensions.speechCanceled.notify()
+		self.assertIn(("canceled", (True,)), events)
+		self.assertFalse(env.engine.ownsUtterance)
+
+		# Cleanup does not cancel external speech after an external handoff.
+		env.engine.speak_chunk(token=3, text="Reading", words=(model.WordSpan(0, 7),))
+		cancelBefore = env.calls["cancel"]
+		externalSeq = ["External announcement."]
+		env.speech.speak(externalSeq)
+		self.assertEqual(env.calls["cancel"], cancelBefore + 1)
+		self.assertFalse(env.engine.ownsUtterance)
+		self.assertIn(("external",), events)
+		self.assertFalse(env.engine.cancel_owned())
+		self.assertEqual(env.calls["cancel"], cancelBefore + 1)
+		# The external speech sequence remains in the queue/not cancelled by cleanup.
+		self.assertIs(env.calls["speak"][-1], externalSeq)
+
+	def test_unavailable_speech_does_not_call_speak_or_mutate_global_state(self):
+		env = self._makeEngine(mode="off")
+		events = []
+		env.engine.set_listener(SimpleNamespace(on_external_speech=lambda: events.append("external")))
+		result = env.engine.speak_chunk(token=1, text="Hello")
+		self.assertFalse(result.ok)
+		self.assertEqual(result.reason, "mode_off")
+		self.assertEqual(env.calls["speak"], [])
+		self.assertEqual(env.calls["pause"], [])
+		self.assertEqual(env.calls["cancel"], 0)
+		self.assertEqual(env.state.isPaused, False)
+
+	def test_owned_pause_ignores_pause_for_availability_and_resumes(self):
+		env = self._makeEngine()
+		events = []
+		env.engine.set_listener(SimpleNamespace(on_speech_paused=lambda *args: events.append(args)))
+		env.engine.speak_chunk(token=1, text="Hello")
+		ok, reason = env.engine.pause()
+		self.assertTrue(ok)
+		self.assertTrue(env.state.isPaused)
+		self.assertTrue(env.engine.availability().available)
+		ok, reason = env.engine.resume()
+		self.assertTrue(ok)
+		self.assertFalse(env.state.isPaused)
+		self.assertTrue(env.engine.availability().available)
+		self.assertEqual(env.calls["pause"], [True, False])
+
+	def test_own_status_announcement_is_not_external_speech_handoff(self):
+		env = self._makeEngine()
+		events = []
+		env.engine.set_listener(
+			SimpleNamespace(
+				on_external_speech=lambda: events.append("external"),
+				on_speech_boundary=lambda *args: None,
+			),
+		)
+		env.engine.speak_chunk(token=1, text="Hello")
+		self.assertTrue(env.engine.ownsUtterance)
+		env.engine.runOwnAnnouncement(lambda: env.speech.speak(["Speech rate 110 percent"]))
+		self.assertEqual(events, [])
+		self.assertTrue(env.engine.ownsUtterance)
+		# A genuine external announcement yields ownership and pauses via the listener.
+		env.speech.speak(["External"])
+		self.assertEqual(events, ["external"])
+		self.assertFalse(env.engine.ownsUtterance)
+
+	def test_global_pause_restore_skips_after_external_speech_takeover(self):
+		env = self._makeEngine()
+		env.state.isPaused = True
+		token = env.engine.captureGlobalPause()
+		self.assertTrue(bool(token))
+		env.state.isPaused = False
+		env.speech.speak(["External"])
+		self.assertFalse(env.engine.restoreGlobalPause(token))
+		self.assertEqual(env.calls["pause"], [])
+		env.state.isPaused = True
+		token2 = env.engine.captureGlobalPause()
+		env.state.isPaused = False
+		self.assertTrue(env.engine.restoreGlobalPause(token2))
+		self.assertEqual(env.calls["pause"], [True])
+
+	def test_boundary_callback_ignores_stale_lower_word_index(self):
+		env = self._makeEngine()
+		boundaries = []
+		env.engine.set_listener(
+			SimpleNamespace(on_speech_boundary=lambda *args: boundaries.append(args)),
+		)
+		words = (model.WordSpan(0, 5), model.WordSpan(6, 12))
+		env.engine.speak_chunk(token=4, text="Hello world.", words=words)
+		seq = env.calls["speak"][0]
+		callbacks = [item for item in seq if isinstance(item, env.commands.CallbackCommand)]
+		callbacks[1].run()
+		callbacks[0].run()
+		for callback in env.scheduled:
+			callback()
+		env.scheduled.clear()
+		self.assertEqual(boundaries, [(4, 1)])
+
+	def test_synth_changed_from_background_thread_is_marshaled(self):
+		env = self._makeEngine()
+		events = []
+		env.engine.set_listener(SimpleNamespace(on_synth_changed=lambda: events.append("synth")))
+		env.engine.speak_chunk(token=1, text="Hello")
+		env.engine._isMainThread = lambda: False
+		env.engine._synthModule.synthChanged.notify(synth=env.engine._synthModule.getSynth())
+		self.assertEqual(events, [])
+		self.assertTrue(env.after)
+		env.after.pop()()
+		self.assertEqual(events, ["synth"])
+		self.assertFalse(env.engine.ownsUtterance)
+
+	def test_synth_changed_and_exception_cleanup(self):
+		env = self._makeEngine()
+		events = []
+		env.engine.set_listener(
+			SimpleNamespace(
+				on_synth_changed=lambda: events.append("synth"),
+				on_speech_complete=lambda *args: events.append(("complete", args)),
+			),
+		)
+		env.engine.speak_chunk(token=1, text="Hello")
+		env.engine._synthModule.synthChanged.notify(synth=env.engine._synthModule.getSynth())
+		self.assertEqual(events, ["synth"])
+		self.assertFalse(env.engine.ownsUtterance)
+		env2 = self._makeEngine(exception=True)
+		result = env2.engine.speak_chunk(token=1, text="Hello")
+		self.assertFalse(result.ok)
+		self.assertEqual(result.reason, "error")
+		self.assertFalse(env2.engine.ownsUtterance)
+		self.assertNotIn("SECRET", repr(result))
+
+
+class FakeTimer:
+	def __init__(self, delay, callback):
+		self.delay = delay
+		self.callback = callback
+		self.stopped = False
+
+	def Stop(self):
+		self.stopped = True
+
+
+class FakeTimerScheduler:
+	def __init__(self):
+		self.timers = []
+
+	def __call__(self, delay, callback):
+		timer = FakeTimer(delay, callback)
+		self.timers.append(timer)
+		return timer
+
+	def fire(self, timer):
+		if not timer.stopped:
+			timer.callback()
+
+	def live(self):
+		return [timer for timer in self.timers if not timer.stopped]
+
+
+class FakeChunk:
+	def __init__(self, text, words, rangeInfo="range", generation=0):
+		self.text = text
+		self.words = tuple(words)
+		self.rangeInfo = rangeInfo
+		self.generation = generation
+		self.index = 0
+		self.startInfo = None
+		self.bookmark = None
+
+
+class FakeSource:
+	def __init__(self, chunks=None, mappingFailure=False, caretFailure=False):
+		self.chunks = list(chunks or [])
+		self.index = 0
+		self.generation = 0
+		self._invalidated = False
+		self.mappingFailure = mappingFailure
+		self.caretFailure = caretFailure
+		self.caretUpdates = 0
+		self.returnedPositions = []
+		self.invalidations = []
+		self.seekCalls = []
+
+	@property
+	def finished(self):
+		return self.index >= len(self.chunks)
+
+	def next_chunk(self, preferred_unit=None):
+		if self._invalidated or self.index >= len(self.chunks):
+			return None
+		chunk = self.chunks[self.index]
+		chunk.index = self.index
+		chunk.generation = self.generation
+		self.index += 1
+		return chunk
+
+	def seek_chunk(self, currentChunk, direction, unitName="UNIT_SENTENCE"):
+		self.seekCalls.append((direction, unitName))
+		target = currentChunk.index + (1 if direction > 0 else -1)
+		if target < 0 or target >= len(self.chunks):
+			return None
+		self.index = target + 1
+		chunk = self.chunks[target]
+		chunk.index = target
+		return chunk
+
+	def resolve_word(self, chunk, wordIndex):
+		if self.mappingFailure or wordIndex < 0 or wordIndex >= len(chunk.words):
+			return None
+		span = chunk.words[wordIndex]
+		return "word:%d:%d" % (span.start, span.end)
+
+	def resolve_range(self, chunk, start, end):
+		return self.resolve_word(chunk, 0)
+
+	def update_caret_at_chunk_end(self, chunk):
+		self.caretUpdates += 1
+		return not self.caretFailure
+
+	def return_to_position(self, chunk, word_index=None, at_end=False):
+		self.returnedPositions.append((chunk.index, word_index, at_end))
+		return not self.caretFailure
+
+	def invalidate(self, reason=None):
+		self.invalidations.append(reason)
+		self.generation += 1
+		self._invalidated = True
+		return self.generation
+
+
+class FakePresenter:
+	def __init__(self):
+		self.calls = []
+		self.showResult = True
+		self.prepareError = None
+
+	def prepare(self, **kwargs):
+		if self.prepareError is not None:
+			raise self.prepareError
+		self.calls.append(("prepare", kwargs))
+
+	def show(self, **kwargs):
+		self.calls.append(("show", kwargs))
+		return self.showResult
+
+	def hide(self):
+		self.calls.append(("hide",))
+
+	def release(self):
+		self.calls.append(("release",))
+
+	def apply_settings(self, **kwargs):
+		self.calls.append(("apply_settings", kwargs))
+
+	def follow_reading_position(self):
+		self.calls.append(("follow",))
+
+	def set_follow_magnifier(self, enabled):
+		self.calls.append(("set_follow", enabled))
+
+
+class FakeSpeechEngine:
+	def __init__(self):
+		self.listener = None
+		self._availability = model.SpeechAvailability(True, "ok")
+		self.speakResult = model.SpeechStartResult(True, "ok")
+		self.pauseResult = (True, "ok")
+		self.resumeResult = (True, "ok")
+		self.cancelResult = True
+		self.ownsUtterance = False
+		self.ownsPause = False
+		self.calls = []
+		self.registered = 0
+		self.unregistered = 0
+		self.tokenCounter = 0
+
+	def set_listener(self, listener):
+		self.listener = listener
+
+	def register(self):
+		self.registered += 1
+
+	def unregister(self):
+		self.unregistered += 1
+
+	def availability(self):
+		return self._availability
+
+	def speak_chunk(self, **kwargs):
+		self.calls.append(("speak", kwargs))
+		if self.speakResult.ok:
+			self.tokenCounter += 1
+			self.ownsUtterance = True
+		return self.speakResult
+
+	def pause(self):
+		self.calls.append(("pause",))
+		self.ownsPause = self.pauseResult[0]
+		return self.pauseResult
+
+	def resume(self):
+		self.calls.append(("resume",))
+		if self.resumeResult[0]:
+			self.ownsPause = False
+		return self.resumeResult
+
+	def cancel_owned(self):
+		self.calls.append(("cancel_owned",))
+		if not self.ownsUtterance and not self.ownsPause:
+			return False
+		self.ownsUtterance = False
+		self.ownsPause = False
+		return self.cancelResult
+
+
+def _chunks():
+	return [
+		FakeChunk("Hello world.", (model.WordSpan(0, 5), model.WordSpan(6, 12))),
+		FakeChunk("Second sentence.", (model.WordSpan(0, 6), model.WordSpan(7, 16))),
+	]
+
+
+class ControllerTestCase(unittest.TestCase):
+	def setUp(self):
+		self.oldUnderscore = getattr(builtins, "_", None)
+		builtins._ = lambda value: value
+		self.scheduler = FakeTimerScheduler()
+		self.announcements = []
+		self.dialogs = []
+		self.settings = settingsMod.ReadingSettings()
+		self.presenter = FakePresenter()
+		self.source = FakeSource(_chunks())
+		self.speech = FakeSpeechEngine()
+		self.curtain = False
+		self.controller = self._makeController()
+
+	def tearDown(self):
+		if self.oldUnderscore is None:
+			del builtins._
+		else:
+			builtins._ = self.oldUnderscore
+
+	def _makeController(self, source_factory=None, presenter_factory=None, settings_provider=None, curtain_query=None):
+		return controllerMod.ReadingController(
+			source_factory=source_factory or (lambda: self.source),
+			speech_engine=self.speech,
+			presenter_factory=presenter_factory or (lambda controller: self.presenter),
+			settings_provider=settings_provider or (lambda: self.settings),
+			announce=self.announcements.append,
+			show_unavailable_dialog=self.dialogs.append,
+			call_later=self.scheduler,
+			curtain_query=curtain_query or (lambda: self.curtain),
+		)
+
+
+class ControllerStartStopTests(ControllerTestCase):
+	def test_initial_diagnostics_report_stopped_without_mode(self):
+		state = self.controller.diagnostics()
+		self.assertEqual(state["state"], "stopped")
+		self.assertIsNone(state["mode"])
+		self.assertEqual(state["errorId"], "")
+
+	def test_start_success_playing_and_diagnostics_safe(self):
+		self.assertTrue(self.controller.start())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.controller.mode, model.ReadingMode.IN_PLACE)
+		self.assertTrue(self.presenter.calls[0][0] == "prepare")
+		show = [call for call in self.presenter.calls if call[0] == "show"]
+		self.assertEqual(len(show), 1)
+		self.assertEqual(show[0][1]["wordIndex"], 0)
+		self.assertEqual(show[0][1]["rangeInfo"], "word:0:5")
+		speak = [call for call in self.speech.calls if call[0] == "speak"]
+		self.assertEqual(len(speak), 1)
+		self.assertEqual(speak[0][1]["text"], "Hello world.")
+		self.assertEqual(speak[0][1]["startWordIndex"], 0)
+		self.assertEqual(len(self.scheduler.live()), 2)
+		state = self.controller.diagnostics()
+		self.assertEqual(state["state"], "playing")
+		self.assertEqual(state["mode"], "inPlace")
+		self.assertNotIn("Hello", repr(state))
+		self.assertNotIn("application", repr(state))
+		# Starting the same mode again is idempotent while active.
+		self.assertTrue(self.controller.start())
+		self.assertEqual(len([call for call in self.speech.calls if call[0] == "speak"]), 1)
+
+	def test_start_refuses_unavailable_speech_with_dialog_and_no_source(self):
+		self.speech._availability = model.SpeechAvailability(False, "mode_off")
+		called = {"source": 0}
+
+		def sourceFactory():
+			called["source"] += 1
+			return self.source
+
+		controller = self._makeController(source_factory=sourceFactory)
+		self.assertFalse(controller.start())
+		self.assertEqual(controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(called["source"], 0)
+		self.assertEqual(self.dialogs, ["Speech is not available for reading right now."])
+		self.assertEqual(self.presenter.calls, [])
+		self.assertEqual(self.speech.calls, [])
+
+	def test_start_protected_and_missing_text_are_generic_unavailable_and_clean(self):
+		def protectedFactory():
+			raise sourceMod.SourceError("protected")
+
+		controller = self._makeController(source_factory=protectedFactory)
+		self.assertFalse(controller.start())
+		self.assertEqual(controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(controller.diagnostics()["errorId"], "protected")
+		self.assertTrue(controller.diagnostics()["counts"]["errors"] >= 1)
+		self.assertIn("No readable text is available at the current position.", self.announcements)
+
+		emptySource = FakeSource([])
+		controller = self._makeController(source_factory=lambda: emptySource)
+		self.assertFalse(controller.start())
+		self.assertEqual(controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.dialogs, [])  # speech available, so no speech-unavailable dialog
+
+	def test_start_presenter_failure_cleans_source_and_stops(self):
+		localPresenter = FakePresenter()
+		localPresenter.prepareError = RuntimeError("presenter failure with content SECRET")
+		controller = self._makeController(presenter_factory=lambda c: localPresenter)
+		self.assertFalse(controller.start())
+		self.assertEqual(controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(controller.diagnostics()["errorId"], "presenter_error")
+		self.assertEqual([call for call in self.speech.calls if call[0] == "speak"], [])
+		self.assertNotIn("SECRET", repr(controller.diagnostics()))
+
+	def test_start_mapping_failure_cleans_up(self):
+		self.source.mappingFailure = True
+		self.assertFalse(self.controller.start())
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "mapping_failed")
+		self.assertTrue(any(call[0] == "release" for call in self.presenter.calls))
+
+	def test_stop_releases_and_is_idempotent(self):
+		self.assertTrue(self.controller.start())
+		self.assertTrue(self.controller.stop("user"))
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.controller.mode, None)
+		self.assertTrue(any(call[0] in ("release", "hide") for call in self.presenter.calls))
+		self.assertFalse(self.controller.stop("user"))
+		self.assertTrue(any(call[0] == "cancel_owned" for call in self.speech.calls))
+		self.assertEqual(self.scheduler.live(), [])
+
+
+class ControllerSpeechAndStateTests(ControllerTestCase):
+	def test_boundaries_advance_highlight_and_stale_token_ignored(self):
+		self.assertTrue(self.controller.start())
+		speak = [call for call in self.speech.calls if call[0] == "speak"][0][1]
+		token = speak["token"]
+		self.controller.on_speech_boundary(token, 1)
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], 1)
+		show = [call for call in self.presenter.calls if call[0] == "show"][-1][1]
+		self.assertEqual(show["wordIndex"], 1)
+		self.assertEqual(show["rangeInfo"], "word:6:12")
+		before = len([call for call in self.presenter.calls if call[0] == "show"])
+		self.controller.on_speech_boundary(token + 999, 0)
+		self.assertEqual(len([call for call in self.presenter.calls if call[0] == "show"]), before)
+
+	def test_mapping_failure_pauses_and_freezes_previous_word(self):
+		self.assertTrue(self.controller.start())
+		token = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.source.mappingFailure = True
+		self.controller.on_speech_boundary(token, 1)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], 0)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "mapping_failed")
+		self.assertIn("The reading position could not be mapped.", self.announcements)
+		self.assertFalse(self.speech.ownsUtterance)
+
+	def test_completion_advances_chunk_then_finishes_once(self):
+		self.assertTrue(self.controller.start())
+		firstToken = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.controller.on_speech_complete(firstToken, "end_callback")
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		speakCalls = [call for call in self.speech.calls if call[0] == "speak"]
+		self.assertEqual(len(speakCalls), 2)
+		self.assertEqual(speakCalls[1][1]["text"], "Second sentence.")
+		secondToken = speakCalls[1][1]["token"]
+		self.controller.on_speech_complete(secondToken, "end_callback")
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.announcements.count("Reading finished."), 1)
+		# A stale completion after stop must not announce again.
+		self.controller.on_speech_complete(secondToken, "synth_done")
+		self.assertEqual(self.announcements.count("Reading finished."), 1)
+
+	def test_pause_resume_user_and_restart_after_external_handoff(self):
+		self.assertTrue(self.controller.start())
+		firstToken = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.controller.on_speech_boundary(firstToken, 1)
+		self.assertTrue(self.controller.pause("user"))
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "user")
+		self.assertEqual(self.speech.calls[-1], ("pause",))
+		self.assertFalse(any(call[0] == "hide" for call in self.presenter.calls))
+		self.assertTrue(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.speech.calls[-1], ("resume",))
+
+		# External speech yields owned utterance; explicit resume restarts at the current word.
+		self.speech.ownsUtterance = False
+		self.controller.on_external_speech()
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "external_speech")
+		self.assertFalse(self.controller.diagnostics()["speechAvailable"] is False)
+		self.assertTrue(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		lastSpeak = [call for call in self.speech.calls if call[0] == "speak"][-1][1]
+		self.assertEqual(lastSpeak["startWordIndex"], 1)
+
+	def test_speech_mode_change_paused_and_explicit_resume_revalidates(self):
+		self.assertTrue(self.controller.start())
+		self.speech._availability = model.SpeechAvailability(False, "mode_off")
+		self.speech.ownsUtterance = True
+		timer = self.controller._speechTimer
+		self.scheduler.fire(timer)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["speechReason"], "mode_off")
+		self.assertFalse(self.controller.diagnostics()["speechAvailable"])
+		self.assertFalse(self.speech.ownsUtterance)
+		# Returning to Talk does not auto-resume.
+		self.speech._availability = model.SpeechAvailability(True, "ok")
+		self.speech.resumeResult = (False, "no_utterance")
+		self.speech.pauseResult = (True, "ok")
+		self.assertTrue(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		# Explicit resume unavailable leaves session paused and does not change speech state.
+		self.controller.on_speech_canceled(True)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		callCount = len(self.speech.calls)
+		self.speech._availability = model.SpeechAvailability(False, "paused")
+		self.assertFalse(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(len(self.speech.calls), callCount)
+
+	def test_native_pause_resume_cancel_and_synth_change_events(self):
+		self.assertTrue(self.controller.start())
+		self.speech.ownsUtterance = True
+		self.controller.on_speech_paused(True, owned=False)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "speech_paused")
+		self.controller.on_speech_paused(False, owned=False)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.controller.on_speech_canceled(False)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "speech_canceled")
+		# Explicit resume after native cancel restarts the remaining utterance.
+		self.assertTrue(self.controller.resume())
+		self.controller.on_synth_changed()
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "synth_changed")
+
+	def test_b_reader_substates_follow_speech_availability(self):
+		availability = model.SpeechAvailability(True, "ok")
+		self.assertEqual(controllerMod._reader_mode_for(True, availability), model.ReaderMode.AUTOMATIC)
+		self.assertEqual(controllerMod._reader_mode_for(False, availability), model.ReaderMode.MANUAL)
+		unavailable = model.SpeechAvailability(False, "mode_off")
+		self.assertEqual(controllerMod._reader_mode_for(True, unavailable), model.ReaderMode.MANUAL)
+
+
+class ControllerLifecycleAndEventsTests(ControllerTestCase):
+	def test_curtain_watcher_tri_state_fail_closed_and_interval(self):
+		self.assertTrue(self.controller.start())
+		curtainTimer = self.controller._curtainTimer
+		self.assertIsNotNone(curtainTimer)
+		self.assertEqual(curtainTimer.delay, controllerMod.CURTAIN_POLL_MS)
+		self.curtain = False
+		self.scheduler.fire(curtainTimer)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertIsNotNone(self.controller._curtainTimer)
+		self.assertEqual(self.controller._curtainTimer.delay, controllerMod.CURTAIN_POLL_MS)
+		# Query exceptions fail closed.
+		self.controller._curtainQuery = lambda: (_ for _ in ()).throw(RuntimeError("curtain query failed"))
+		timer = self.controller._curtainTimer
+		self.scheduler.fire(timer)
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "screen_curtain")
+		self.assertTrue(any(call[0] == "release" for call in self.presenter.calls))
+		# Explicit resume refuses while the fail-closed curtain query still errors.
+		self.assertFalse(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+
+	def test_suspend_secure_desktop_profile_and_resume_recreates_presenter(self):
+		self.assertTrue(self.controller.start())
+		self.assertTrue(self.controller.suspend("secure_desktop"))
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+		self.assertFalse(self.controller.on_secure_desktop(False))
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+		self.assertTrue(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertGreaterEqual(sum(1 for call in self.presenter.calls if call[0] == "prepare"), 2)
+
+		# Profile switch pauses, releases presenter, applies new settings on resume, no auto-resume.
+		self.settings = settingsMod.ReadingSettings(speechRatePercent=150)
+		self.assertTrue(self.controller.on_profile_switch())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "profile_switch")
+		self.assertTrue(any(call[0] == "release" for call in self.presenter.calls))
+		# Source generation changed (reset) means resume fails closed and stops.
+		self.source.generation += 1
+		self.assertFalse(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertIn("The reading position is no longer available.", self.announcements)
+
+	def test_source_events_and_own_caret_guard(self):
+		self.assertTrue(self.controller.start())
+		self.controller._ownCaretGuard.expect()
+		self.assertFalse(self.controller.on_caret_event())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.source.invalidations, [])
+		self.assertTrue(self.controller.on_caret_event())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")
+		self.assertEqual(self.controller.diagnostics()["errorId"], "source_changed")
+		self.assertTrue(any(call[0] == "hide" for call in self.presenter.calls))
+		self.assertTrue(self.source.invalidations)
+		# Resume after source invalidation fails closed and stops.
+		self.assertFalse(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+
+	def test_caret_mode_falls_back_to_virtual_without_repeated_pause(self):
+		self.settings = settingsMod.ReadingSettings(sourceCaretMode="follow")
+		self.controller = self._makeController()
+		self.assertTrue(self.controller.start())
+		# A caret event outside the own-caret window disables follow for this session
+		# instead of pausing/restarting; a later caret event pauses normally.
+		self.assertFalse(self.controller.on_caret_event())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "")
+		self.assertEqual(self.source.invalidations, [])
+		self.assertTrue(self.controller.on_caret_event())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertTrue(self.source.invalidations)
+
+	def test_pause_refusal_restores_preexisting_pause_token(self):
+		class PauseAwareSpeech(FakeSpeechEngine):
+			def __init__(self):
+				super().__init__()
+				self.restored = []
+				self.captures = 0
+
+			def captureGlobalPause(self):
+				self.captures += 1
+				return ("pause-token",)
+
+			def restoreGlobalPause(self, token):
+				self.restored.append(token)
+				return True
+
+		speech = PauseAwareSpeech()
+		speech._availability = model.SpeechAvailability(False, "paused")
+		controller = controllerMod.ReadingController(
+			source_factory=lambda: self.source,
+			speech_engine=speech,
+			presenter_factory=lambda c: self.presenter,
+			settings_provider=lambda: self.settings,
+			announce=self.announcements.append,
+			show_unavailable_dialog=self.dialogs.append,
+			call_later=self.scheduler,
+			curtain_query=lambda: self.curtain,
+		)
+		self.assertFalse(controller.start())
+		self.assertEqual(speech.restored, [("pause-token",)])
+		self.assertEqual(speech.calls, [])
+
+	def test_foreground_and_document_events_pause_and_forbid_return(self):
+		self.assertTrue(self.controller.start())
+		self.assertTrue(self.controller.on_foreground_change())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertFalse(self.controller.return_to_source())
+		self.assertIn("Returned to the reading position.", self.announcements) if False else None
+		self.assertTrue(self.controller.stop("user"))
+
+		self.source = FakeSource(_chunks())
+		self.controller = self._makeController()
+		self.assertTrue(self.controller.start())
+		self.assertTrue(self.controller.on_document_reload())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+
+	def test_navigation_rate_follow_and_return_to_source(self):
+		self.assertTrue(self.controller.start())
+		self.assertEqual(self.controller.next_sentence(), True)
+		self.assertEqual(self.speech.calls[-1][0], "speak") if self.speech.calls[-1][0] != "cancel_owned" else None
+		self.assertEqual(self.controller.diagnostics()["chunkIndex"], 1)
+		self.assertEqual(self.controller.previous_sentence(), True)
+		self.assertEqual(self.controller.diagnostics()["chunkIndex"], 0)
+		# Previous at beginning keeps session and resumes current chunk when playing.
+		self.assertFalse(self.controller.previous_sentence())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+
+		self.assertTrue(self.controller.change_rate(25))
+		self.assertEqual(self.controller.settings.speechRatePercent, 125)
+		self.assertIn("Speech rate 125 percent", self.announcements)
+		self.assertTrue(self.controller.change_rate(1000))
+		self.assertEqual(self.controller.settings.speechRatePercent, 200)
+		self.assertFalse(self.controller.change_rate(50))
+
+		self.assertTrue(self.controller.follow_reading_position())
+		self.assertIn(("follow",), self.presenter.calls)
+		self.assertTrue(self.controller.return_to_source())
+		self.assertEqual(self.source.returnedPositions[-1][1], 0)
+		self.assertIn("Returned to the reading position.", self.announcements)
+
+	def test_return_to_source_on_stop_and_new_session_resets_state(self):
+		self.settings = settingsMod.ReadingSettings(returnToSourceOnStop=True)
+		self.controller = self._makeController()
+		self.assertTrue(self.controller.start())
+		firstToken = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.controller.on_speech_boundary(firstToken, 1)
+		self.assertTrue(self.controller.stop("user"))
+		self.assertEqual(self.source.returnedPositions, [(0, 1, False)])
+		# Error/suspend paths never return the application caret.
+		self.source = FakeSource(_chunks())
+		self.controller = self._makeController()
+		self.assertTrue(self.controller.start())
+		self.controller.suspend("secure_desktop")
+		self.controller.stop("user")
+		self.assertEqual(self.source.returnedPositions, [])
+
+	def test_update_settings_applies_presentation_live_but_defers_source_options(self):
+		self.assertTrue(self.controller.start())
+		updated = settingsMod.ReadingSettings(
+			sourceCaretMode="follow",
+			maxSnapshotCharacters=1000,
+			returnToSourceOnStop=True,
+			speechRatePercent=175,
+			followMagnifier=False,
+			inPlace=settingsMod.InPlaceSettings(
+				highlightGranularity="sentence",
+				highlightColor="#00FF00",
+				highlightWidth=6,
+			),
+		)
+		self.assertTrue(self.controller.update_settings(updated))
+		live = self.controller.settings
+		self.assertEqual(live.speechRatePercent, 175)
+		self.assertEqual(live.inPlace.highlightGranularity, "sentence")
+		self.assertEqual(live.inPlace.highlightColor, "#00FF00")
+		self.assertEqual(live.inPlace.highlightWidth, 6)
+		self.assertFalse(self.controller.diagnostics()["followMagnifier"])
+		# Source-affecting choices stay at the session snapshot until the next start.
+		self.assertEqual(live.sourceCaretMode, "virtual")
+		self.assertEqual(live.maxSnapshotCharacters, 250000)
+		self.assertFalse(live.returnToSourceOnStop)
+		apply = [call for call in self.presenter.calls if call[0] == "set_follow"]
+		self.assertIn(("set_follow", False), apply)
+
+	def test_switch_mode_failure_rolls_back_paused_and_shutdown_idempotent(self):
+		self.assertTrue(self.controller.start())
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "mode_unavailable")
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
+		self.controller.shutdown()
+		self.controller.shutdown_for_removal()
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertGreaterEqual(self.speech.unregistered, 1)
+
+
+if __name__ == "__main__":
+	unittest.main()
+

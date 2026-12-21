@@ -6,9 +6,10 @@
 </head>
 <body>
 <h1>Vizuální nástroje</h1>
-<p>Doplněk Vizuální nástroje pro NVDA nabízí dvě nezávislé funkce: lupu na celou obrazovku a
-zvýrazňování obrysů objektů. Obě jsou postaveny na veřejných rozhraních Windows a NVDA. Rozhraní
-doplňku i tato příručka jsou dostupné v angličtině a češtině.</p>
+<p>Doplněk Vizuální nástroje pro NVDA nabízí nezávislé funkce: lupu na celou obrazovku,
+zvýrazňování obrysů objektů a asistivní čtení (Číst odtud). Všechny jsou postavené na veřejných
+rozhraních Windows a NVDA. Rozhraní doplňku i tato příručka jsou dostupné v angličtině a
+češtině.</p>
 
 <p><strong>Opětovné otevření této příručky:</strong> v NVDA otevřete Nástroje → Katalog doplňků,
 přejděte na kartu <em>Nainstalované doplňky</em>, vyberte Vizuální nástroje a v nabídce akcí zvolte
@@ -24,6 +25,9 @@ dvakrát klikněte, případně použijte tlačítko s nabídkou akcí v podrobn
 <li><a href="#highlighting">Zvýrazňování obrysů</a></li>
 <li><a href="#highlight-settings">Nastavení zvýrazňování (Vizuální → Zvýraznění vizuálních nástrojů)</a></li>
 <li><a href="#rules">Pravidla obrysů</a></li>
+<li><a href="#reading">Čtení – Číst odtud</a></li>
+<li><a href="#reading-commands">Příkazy čtení</a></li>
+<li><a href="#reading-settings">Nastavení čtení (Vizuální nástroje)</a></li>
 <li><a href="#built-in">Vestavěné funkce NVDA</a></li>
 <li><a href="#troubleshooting">Řešení potíží</a></li>
 <li><a href="#limitations">Omezení</a></li>
@@ -487,6 +491,133 @@ jako klíč průhlednosti; při zadání této barvy se pod polem barvy zobrazí
 mírně posune, aby zůstal viditelný. Obrysy jsou ostré, bez vyhlazování, a verze 1 kreslí pouze
 obrysy (bez výplně pozadí).</p>
 
+<h2 id="reading">Čtení – Číst odtud</h2>
+<p><strong>Číst odtud</strong> (režim A) čte nahlas text v původní aplikaci a zvýrazňuje v místě
+aktuální slovo nebo větu. Fokus zůstává v aplikaci a žádný text se nekopíruje do schránky, neposílá
+se do OCR ani se neukládá na disk.</p>
+<ul>
+<li><strong>Počáteční pozice:</strong> rozbalený výběr textu se čte až do svého konce; jinak se
+použije aktuální pozice kurzoru, pokud poskytuje text; jinak se použije pozice NVDA pro čtení
+kurzorem pouze tehdy, když patří k aktuálnímu fokusu nebo dokumentu v popředí. Pokud žádná
+neposkytuje čitelný text, NVDA oznámí „Na aktuální pozici není dostupný žádný čitelný text.“</li>
+<li><strong>Chráněný text:</strong> pole s heslem a chráněná pole se odmítnou ještě před čtením
+textu se stejnou obecnou zprávou.</li>
+<li><strong>Dostupnost řeči:</strong> Číst odtud vyžaduje režim řeči NVDA Talk, syntetizér
+schopný výstupu s fungujícími indexovými a dokončovacími zpětnými voláními a řeč, která není již
+pozastavená. Když řeč není dostupná, statický dialog s chybou vysvětlí omezení bez změny režimu
+řeči, stavu pozastavení nebo pozice ve zdroji.</li>
+<li><strong>Režimy zdroje:</strong> Virtuální čtení (výchozí) ponechává kurzor aplikace a čtecí
+kurzor NVDA beze změny. Sledovat kurzor zdroje volá veřejnou aktualizaci kurzoru rozsahu na
+hranicích bloků, aby aplikace normálně posouvala obsah; pokud zdroj vysílá konkurující události
+kurzoru, relace se vrátí k virtuálnímu čtení místo opakovaného pozastavování.</li>
+<li><strong>Zvýraznění:</strong> uznané slovo nebo věta se zvýrazní plným nastavitelným obrysem;
+víceřádkové rozsahy vykreslí každý viditelný obdélník bez duplicit. Pokud poskytovatel vrátí
+obdélníky s nulovou výškou, použije se náhradní výška podle rozestupu řádků nebo metrik písma
+ovládacího prvku; když není použitelný obdélník, řeč pokračuje a omezení se oznámí jednou.</li>
+<li><strong>Sledování lupou:</strong> je-li zapnuté, lupa doplňku sleduje uznaný obdélník čtení na
+primárním displeji, včetně relativního režimu sledování myši. Ruční posun nebo přehled celé
+obrazovky zobrazení uzamkne, dokud nezavoláte Sledovat pozici čtení nebo nezačnete novou relaci
+čtení. Na sekundárním displeji čtení pokračuje bez sledování lupou a omezení se jednou oznámí.</li>
+<li><strong>Změny zdroje a soukromé plochy:</strong> události popředí, fokusu, kurzoru a načtení
+dokumentu relaci pozastaví, skryjí obrys a zneplatní pozici; explicitní obnovení poté oznámí, že
+pozice již není dostupná, a čistě zastaví. Clona obrazovky a zabezpečená plocha relaci přeruší,
+zruší pouze řeč vlastněnou čtením a uvolní leases čtení; čtení se nikdy neobnoví automaticky.</li>
+<li><strong>Rozsah:</strong> tato verze obsahuje Číst odtud. Běžící text a Čtečka dokumentů jsou
+plánované pro další aktualizace; jejich příkazy zatím nejsou přiřazené.</li>
+</ul>
+
+<h3 id="reading-commands">Příkazy čtení</h3>
+<p>Všechny příkazy jsou uvedené v dialogu NVDA Klávesové příkazy v kategorii „Vizuální nástroje“.
+V tabulce jsou výchozí gesta; příkazům bez výchozího gesta můžete gesto přiřadit tam.</p>
+<table>
+<thead>
+<tr><th scope="col">Příkaz</th><th scope="col">Výchozí gesto</th><th scope="col">Co dělá</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Spustí nebo zastaví Číst odtud</td>
+<td><kbd>NVDA+control+shift+r</kbd></td>
+<td>Spustí Číst odtud na aktuální pozici nebo zastaví aktivní relaci Číst odtud.</td>
+</tr>
+<tr>
+<td>Pozastaví nebo obnoví čtení</td>
+<td><kbd>NVDA+control+shift+space</kbd></td>
+<td>Pozastaví nebo obnoví řeč čtení na aktuálním uznaném slově nebo větě.</td>
+</tr>
+<tr>
+<td>Zastaví čtení</td>
+<td><kbd>NVDA+control+shift+x</kbd></td>
+<td>Zastaví čtení, zruší řeč vlastněnou čtením, uvolní lease obrysu a lupy a zlikviduje
+extrahovaný text.</td>
+</tr>
+<tr>
+<td>Přejde na předchozí / další větu čtení</td>
+<td>Bez výchozího gesta</td>
+<td>Posune logickou pozici čtení o větu a zachová stav pozastaveno nebo přehrává se.</td>
+</tr>
+<tr>
+<td>Přejde na předchozí / další odstavec čtení</td>
+<td>Bez výchozího gesta</td>
+<td>Posune logickou pozici čtení o odstavec a zachová stav pozastaveno nebo přehrává se.</td>
+</tr>
+<tr>
+<td>Zvýší / sníží rychlost řeči při čtení</td>
+<td>Bez výchozího gesta</td>
+<td>Upraví omezenou rychlost čtení (50–200 %) pro nové bloky čtení bez změny nastavené rychlosti
+syntetizéru NVDA.</td>
+</tr>
+<tr>
+<td>Sleduje pozici čtení lupou</td>
+<td>Bez výchozího gesta</td>
+<td>Zruší uzamčení ručního posunu nebo přehledu a znovu nasměruje lupu doplňku na uznaný obdélník
+čtení.</td>
+</tr>
+<tr>
+<td>Vrátí se na aktuální pozici čtení ve zdroji</td>
+<td>Bez výchozího gesta</td>
+<td>Podle možností přesune kurzor zdroje na aktuální slovo nebo větu čtení, pokud je generace
+zdroje stále platná.</td>
+</tr>
+</tbody>
+</table>
+<p>Nativní pozastavení a obnovení klávesou Shift a zastavení řeči klávesou Control v NVDA zůstávají
+beze změny. Pokud je použijete během čtení, relace čtení se konzistentně pozastaví a vyžaduje
+explicitní obnovení. Nesouvisející oznámení NVDA nebo řeč jiného doplňku čtení pozastaví bez
+zrušení této externí řeči; explicitní obnovení znovu převezme vlastnictví řeči čtení.</p>
+
+<h3 id="reading-settings">Nastavení čtení (Vizuální nástroje)</h3>
+<p>Sekce Čtení je vložená do stávající kategorie <strong>Nastavení → Vizuální nástroje</strong>
+pod možnostmi lupy. Obsahuje tyto ovládací prvky:</p>
+<table>
+<thead>
+<tr><th scope="col">Nastavení</th><th scope="col">Výchozí</th><th scope="col">Popis</th></tr>
+</thead>
+<tbody>
+<tr><td>Sledovat pozici čtení lupou</td><td>Zapnuto</td><td>Během aktivní relace čtení používá
+cestu lease čtení a obdélníku zdroje.</td></tr>
+<tr><td>Režim kurzoru zdroje</td><td>Virtuální čtení</td><td>Virtuální ponechává kurzor aplikace
+beze změny; Sledovat kurzor zdroje ho podle možností aktualizuje na hranicích bloků.</td></tr>
+<tr><td>Po zastavení se vrátit na pozici čtení</td><td>Vypnuto</td><td>Podle možností přesune
+kurzor zdroje na aktuální pozici čtení po normálním zastavení uživatelem; nikdy po chybě,
+přerušení nebo zneplatnění zdroje.</td></tr>
+<tr><td>Maximální počet znaků snímku</td><td>250 000</td><td>Omezuje materializované snímky pro
+budoucí režimy Běžící text a Čtečka dokumentů.</td></tr>
+<tr><td>Rychlost řeči při čtení (procenta)</td><td>100</td><td>Omezená rychlost 50–200 %
+použitá na nové bloky čtení.</td></tr>
+<tr><td>Granularita zvýraznění čtení</td><td>Slovo</td><td>Slovo, Věta nebo Žádné. Žádné uvolní
+lease obrysu čtení a nepotlačí vestavěné Zvýraznění na obrazovce.</td></tr>
+<tr><td>Barva / šířka zvýraznění čtení</td><td>#FFFF00 / 3 px</td><td>Plný styl obrysu použitý
+pro Číst odtud.</td></tr>
+</tbody>
+</table>
+<p>Změny vzhledu (rychlost, barvy, šířka, granularita a sledování) se použijí živě na aktivní
+relaci. Možnosti ovlivňující zdroj (režim kurzoru zdroje, limit snímku a návrat po zastavení) se
+projeví při spuštění další relace. Nastavení čtení se při načtení validují; neplatné hodnoty se
+nahradí výchozími po jednotlivých polích s omezeným statickým varováním. Relace čtení ani obsah
+dokumentu se nikdy neukládají do konfigurace a čtení se nikdy nespustí automaticky po restartu
+NVDA, přepnutí profilu, znovunačtení doplňku ani po opuštění zabezpečené plochy. Diagnostika hlásí
+pouze stav, režim, stav řeči, identifikátory chyb a počty – nikdy text ani názvy aplikací.</p>
+
 <h2 id="built-in">Vestavěné funkce NVDA</h2>
 <p>Každá funkce doplňku nezávisle nahrazuje odpovídající vestavěnou funkci NVDA pro aktuální
 relaci:</p>
@@ -498,6 +629,11 @@ odebrání doplňku. Když je lupa doplňku vypnutá, příkazy lupy se předáv
 na obrazovce NVDA a pro relaci dočasně vypne jeho nastavení. Vestavěné nastavení se obnoví při
 vypnutí zvýrazňování doplňku, odebrání doplňku nebo pokud se zvýrazňování doplňku nepodaří
 spustit. Vždy běží jen jedno zvýrazňování.</li>
+<li><strong>Obrys Číst odtud:</strong> dokud je aktivní viditelné zvýraznění čtení, vestavěné
+Zvýraznění na obrazovce je potlačené a po skončení se obnoví. Zvýrazňování objektů a čtení sdílejí
+jeden vykreslovací službu s důvodovými leases; uvolnění jednoho důvodu neobnoví vestavěnou funkci,
+dokud zůstává aktivní jiný vizuál doplňku. Číst odtud s granularitou Žádné a další režimy čtení
+nedrží lease čtení.</li>
 </ul>
 <p>Vestavěná nastavení NVDA se převzetím nikdy trvale nevypnou; doplněk si pamatuje, zda byla
 každá vestavěná funkce před převzetím zapnutá. Pokud vestavěnou lupu nebo Zvýraznění na obrazovce
@@ -574,17 +710,34 @@ zapne během běhu lupy, lupa se zastaví bez resetování sdíleného stavu zv�
 obrazovky se automaticky znovu spustí (pokud je stále povolená). Obrysy zvýraznění se během aktivní
 Clony obrazovky skryjí a po jejím vypnutí se vrátí. Obě funkce se na zabezpečené ploše pozastaví a
 poté pokračují.</li>
+<li>Čtení: Číst odtud spoléhá na obecná rozhraní NVDA pro text a řeč. Zdroje, které neposkytují
+čitelný text (obrázky, plátna, nepřístupné aplikace), se oznámí jako nedostupné; neexistuje náhrada
+pomocí OCR. Mluvený postup závisí na tom, zda syntetizér dodává spolehlivá indexová a dokončovací
+zpětná volání; bez nich se automatické čtení odmítne. Nepřátelský nebo zaseknutý poskytovatel
+aplikace může stále zablokovat hlavní vlákno NVDA, protože veřejná volání TextInfo jsou
+kooperativní. Číst odtud ponechává fokus v aplikaci; zatím neposkytuje zobrazení Běžící text ani
+Čtečka dokumentů.</li>
+<li>Sledování čtení lupou je dostupné pouze na primárním displeji. Na sekundárním displeji čtení a
+obrys pokračují, ale lupa obdélník čtení nesleduje.</li>
 </ul>
 
 <h2 id="privacy">Soukromí a zabezpečení</h2>
 <ul>
-<li>Žádný přístup k síti, telemetrie, automatické aktualizace ani ukládání snímků obrazovky na
+<li>Žádný přístup k síti, telemetrie, automatické aktualizace, OCR ani ukládání snímků obrazovky na
 disk.</li>
 <li>Okna obrysů propouštějí kliknutí, nikdy nepřebírají fokus a při zastavení poskytovatele se
-skryjí nebo zničí. Lupa se pozastaví na zabezpečené ploše a obrysy zvýraznění jsou tam
-pozastavené.</li>
+skryjí nebo zničí. Čtení používá stejný průhledný obrys, který nepřebírá fokus. Lupa se pozastaví
+na zabezpečené ploše a obrysy zvýraznění jsou tam pozastavené. Čtení se také přeruší na zabezpečené
+ploše a při aktivní Cloně obrazovky.</li>
+<li>Text v polích s heslem a chráněných polích se odmítne před přečtením. Extrahovaný a vyslovený
+text čtení zůstává jen v paměti procesu a při zastavení se uvolní; nikdy se nezapisuje do
+konfigurace ani do protokolů doplňku. Diagnostika obsahuje jen stav, režim, stav řeči,
+identifikátory chyb a počty.</li>
 <li>Konfigurace se načítá defenzivně; poškozené hodnoty se nahradí výchozími.</li>
-<li>Doplněk neukládá ani nepřenáší obsah obrazovky; diagnostika uchovává jen chybovou zprávu.</li>
+<li>Doplněk neukládá ani nepřenáší obsah obrazovky; diagnostika lupy uchovává jen statickou
+chybovou zprávu. Všimněte si, že jádro NVDA může při hlasitosti protokolu IO samo zapisovat
+vyslovované řetězce, když mluví NVDA nebo jakýkoli doplněk; při čtení citlivého obsahu nezapínejte
+protokolování na úrovni IO.</li>
 </ul>
 <p>Případné bezpečnostní zranitelnosti hlaste soukromě podle pokynů v souboru
 <a href="https://github.com/jirkakarban/nvda_visual_tools/blob/master/SECURITY.md">SECURITY.md</a>
@@ -593,8 +746,10 @@ projektu. Do hlášení nevkládejte obsah obrazovky ani jiné soukromé údaje.
 <h2 id="uninstall">Odinstalace a obnovení vestavěného chování</h2>
 <p>Doplněk odeberete tak, že otevřete Nabídka NVDA → Nástroje → Katalog doplňků, přejdete na kartu
 <em>Nainstalované doplňky</em>, vyberete Vizuální nástroje, v nabídce akcí zvolíte <em>Odebrat</em> a
-po výzvě restartujete NVDA. Odebrání obnoví nastavení vestavěné lupy a Zvýraznění na obrazovce ze
-snímku pořízeného při převzetí a odstraní uložené nastavení doplňku.</p>
+po výzvě restartujete NVDA. Odebrání zastaví případnou aktivní relaci čtení, uvolní řeč čtení,
+prostředky lupy a vykreslování, zničí okna obrysů, obnoví nastavení vestavěné lupy a Zvýraznění na
+obrazovce ze snímku pořízeného při převzetí a odstraní uložené nastavení doplňku (včetně nastavení
+čtení).</p>
 <p>Funkce doplňku vypnete bez odebrání zrušením zaškrtnutí příslušných políček. Chcete-li obě
 funkce vypnout a okamžitě obnovit vestavěnou lupu a Zvýraznění na obrazovce NVDA, použijte
 <em>Obnovit vestavěnou lupu a zvýraznění na obrazovce</em> v Nastavení → Vizuální nástroje; obě

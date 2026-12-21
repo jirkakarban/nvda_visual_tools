@@ -2,10 +2,7 @@
 # NVDA Visual Tools outline highlighter provider.
 # Public-API implementation of per-object-type outlines (DESIGN.md 6). Replaces the M0 stub in M3.
 
-import ctypes
-import threading
 import time
-from ctypes.wintypes import MSG
 
 import addonHandler
 
@@ -41,11 +38,8 @@ CONTEXT_KINDS = {
 	Context.BROWSEMODE: "browse",
 }
 
-#: NVDA's winGDI GDI+ token is process-global and not refcounted. Track which add-on
-#: provider currently owns the token so a fast disable/re-enable handoff cannot let the
-#: shutting-down thread terminate GDI+ underneath the new instance.
-_gdiPlusLock = threading.Lock()
-_gdiPlusTokenOwner = None
+#: M7-T4: object outlines use the add-on shared render service. The service owns one lazy
+#: render thread, never terminates the shared GDI+ token, and keeps all windows/HDCs on its thread.
 
 
 def _rectInside(inner, outer):
@@ -146,6 +140,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 	def __init__(self):
 		log.info("Visual Tools: starting highlighter provider")
 		self._window = None
+		self._lease = None
 		self._thread = None
 		self._threadDone = True
 		self._failed = False
@@ -171,29 +166,32 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		self._curtainHidden = False
 		self._loadSettings()
 		if winUser is None or not nvdaCompat.gdiPlusAvailable():
-			self._ownsGdiPlus = False
 			raise RuntimeError("Visual Tools highlighter dependencies are unavailable")
-		self._acquireGdiPlus()
-		self._thread = threading.Thread(
-			name="nvdaVisualToolsHighlighter",
-			target=self._run,
-			daemon=True,
-		)
-		self._threadDone = False
 		try:
-			self._thread.start()
+			from globalPlugins.nvdaVisualTools import renderService
+
+			self._lease = renderService.sharedRenderService().acquireLease(
+				"object",
+				highlightWindow.HighlightWindow,
+			)
 		except Exception:
-			self._thread = None
-			self._threadDone = True
-			self._releaseGdiPlus()
-			raise
+			self._lease = None
+			raise RuntimeError("Visual Tools highlighter render service is unavailable")
+		self._window = self._lease
+		self._threadDone = False
 
 	@property
 	def startupFailed(self):
+		lease = getattr(self, "_lease", None)
+		if lease is not None and getattr(lease, "errorType", None):
+			return True
 		return bool(getattr(self, "_failed", False))
 
 	@property
 	def isShutdownComplete(self):
+		lease = getattr(self, "_lease", None)
+		if lease is not None:
+			return bool(lease.isReleased)
 		return bool(getattr(self, "_threadDone", True))
 
 	def _loadSettings(self):
@@ -439,68 +437,9 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			return None, None, target, windowHidden
 		return _intersectRects(rect, clip), clip, target, False
 
-	def _run(self):
-		window = None
-		try:
-			if self._terminated:
-				return
-			window = highlightWindow.HighlightWindow()
-			self._window = window
-			if self._terminated:
-				return
-			message = MSG()
-			while winUser.getMessage(ctypes.byref(message), None, 0, 0) > 0:
-				winUser.translateMessage(ctypes.byref(message))
-				winUser.dispatchMessage(ctypes.byref(message))
-		except Exception:
-			self._failed = True
-			log.exception("Visual Tools: highlighter thread failed")
-		finally:
-			if window is not None:
-				try:
-					window.destroy()
-				except Exception:
-					log.debugWarning("Visual Tools: could not destroy highlight window", exc_info=True)
-			self._window = None
-			# Release GDI+ before publishing shutdown completion so the coordinator can
-			# never start the built-in highlighter while this instance still owns the token.
-			self._releaseGdiPlus()
-			self._threadDone = True
-
-	def _acquireGdiPlus(self):
-		global _gdiPlusTokenOwner
-		with _gdiPlusLock:
-			self._ownsGdiPlus = False
-			if nvdaCompat.gdiPlusTokenActive():
-				if _gdiPlusTokenOwner is not None:
-					# Take ownership from a previous add-on instance whose thread is still
-					# shutting down; its deferred release will detect the handoff and skip
-					# terminating the shared token.
-					_gdiPlusTokenOwner = self
-					self._ownsGdiPlus = True
-				return
-			try:
-				nvdaCompat.gdiPlusInitialize()
-			except Exception:
-				raise
-			self._ownsGdiPlus = True
-			_gdiPlusTokenOwner = self
-
-	def _releaseGdiPlus(self):
-		global _gdiPlusTokenOwner
-		with _gdiPlusLock:
-			if not getattr(self, "_ownsGdiPlus", False):
-				return
-			self._ownsGdiPlus = False
-			if _gdiPlusTokenOwner is not self:
-				return
-			_gdiPlusTokenOwner = None
-			try:
-				nvdaCompat.gdiPlusTerminate()
-			except Exception:
-				log.debugWarning("Visual Tools: gdiPlusTerminate failed", exc_info=True)
-
 	def terminate(self):
+		if self._terminated:
+			return
 		log.info("Visual Tools: terminating highlighter provider")
 		self._terminated = True
 		self._suspended = False
@@ -512,18 +451,15 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			except Exception:
 				log.debugWarning("Visual Tools: could not stop highlighter poll timer", exc_info=True)
 			self._pollTimer = None
-		thread = self._thread
-		if thread is not None and thread.is_alive():
-			# Cooperative, non-blocking teardown: the window thread exits its message loop,
-			# destroys the window and releases any GDI+ token it owns before setting
-			# _threadDone. Coordinator defers starting the built-in highlighter until
-			# isShutdownComplete is true, avoiding both main-thread waits and GDI+ overlap.
+		lease = getattr(self, "_lease", None)
+		if lease is not None:
 			try:
-				ctypes.windll.user32.PostThreadMessageW(thread.ident, winUser.WM_QUIT, 0, 0)
+				lease.release()
 			except Exception:
-				log.error("Visual Tools: could not request highlighter thread shutdown", exc_info=True)
+				log.debugWarning("Visual Tools: could not release highlighter render lease", exc_info=True)
 		else:
-			self._releaseGdiPlus()
+			self._threadDone = True
+		self._window = None
 		self._thread = None
 		self._mathAnchor = None
 		self._lastFocusObject = None
@@ -605,6 +541,9 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		self._pollTimer = None
 		if self._terminated:
 			return
+		lease = getattr(self, "_lease", None)
+		if lease is not None and getattr(lease, "errorType", None):
+			self._failed = True
 		if self._window is None:
 			if not self._threadDone:
 				self._schedulePoll()

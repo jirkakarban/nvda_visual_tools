@@ -494,3 +494,185 @@ msgstr "Vizuální nástroje podporují pouze zobrazení na celou obrazovku; chc
 # Translators: Warning shown in the color field when the outline color equals the reserved transparency key.
 msgid "Pure magenta #FF00FF is reserved for transparency. Outlines using it are drawn slightly shifted."
 msgstr "Čistá purpurová #FF00FF je vyhrazena pro průhlednost. Obrysy s touto barvou se vykreslí mírně posunuté."
+
+msgid "Decreases the reading speech rate"
+msgstr "Sníží rychlost řeči při čtení"
+
+msgid "Follow the reading position with the magnifier"
+msgstr "Sledovat pozici čtení lupou"
+
+msgid "Following reading position."
+msgstr "Sleduji pozici čtení."
+
+msgid "Follows the reading position with the magnifier"
+msgstr "Sleduje pozici čtení lupou"
+
+msgid "Increases the reading speech rate"
+msgstr "Zvýší rychlost řeči při čtení"
+
+msgid "Magnifier and reading settings for the Visual Tools add-on"
+msgstr "Nastavení lupy a čtení doplňku Vizuální nástroje"
+
+msgid "Magnifier reading follow is available on the primary display only."
+msgstr "Sledování čtení lupou je dostupné pouze na primárním displeji."
+
+msgid "Maximum snapshot characters"
+msgstr "Maximální počet znaků snímku"
+
+msgid "Moves to the next reading paragraph"
+msgstr "Přejde na další odstavec čtení"
+
+msgid "Moves to the next reading sentence"
+msgstr "Přejde na další větu čtení"
+
+msgid "Moves to the previous reading paragraph"
+msgstr "Přejde na předchozí odstavec čtení"
+
+msgid "Moves to the previous reading sentence"
+msgstr "Přejde na předchozí větu čtení"
+
+msgid "No readable text is available at the current position."
+msgstr "Na aktuální pozici není dostupný žádný čitelný text."
+
+msgid "Paused"
+msgstr "Pozastaveno"
+
+msgid "Pauses or resumes reading"
+msgstr "Pozastaví nebo obnoví čtení"
+
+msgid "Playing"
+msgstr "Přehrává se"
+
+msgid "Read from Here"
+msgstr "Číst odtud"
+
+msgid "Reading"
+msgstr "Čtení"
+
+msgid "Reading could not resume."
+msgstr "Čtení se nepodařilo obnovit."
+
+msgid "Reading diagnostics"
+msgstr "Diagnostika čtení"
+
+msgid "Reading diagnostics are unavailable."
+msgstr "Diagnostika čtení není dostupná."
+
+msgid "Reading finished."
+msgstr "Čtení dokončeno."
+
+msgid "Reading highlight color (#RRGGBB)"
+msgstr "Barva zvýraznění čtení (#RRGGBB)"
+
+msgid "Reading highlight color must use #RRGGBB format."
+msgstr "Barva zvýraznění čtení musí mít formát #RRGGBB."
+
+msgid "Reading highlight granularity"
+msgstr "Granularita zvýraznění čtení"
+
+msgid "Reading highlight width (px)"
+msgstr "Šířka zvýraznění čtení (px)"
+
+msgid "Reading is not available."
+msgstr "Čtení není dostupné."
+
+msgid "Reading outline is unavailable for this text."
+msgstr "Obrys čtení není pro tento text dostupný."
+
+msgid "Reading speech rate (percent)"
+msgstr "Rychlost řeči při čtení (procenta)"
+
+msgid "Return to the reading position when stopping"
+msgstr "Po zastavení se vrátit na pozici čtení"
+
+msgid "Returned to the reading position."
+msgstr "Vráceno na pozici čtení."
+
+msgid "Returns to the current reading position in the source"
+msgstr "Vrátí se na aktuální pozici čtení ve zdroji"
+
+msgid "Source caret mode"
+msgstr "Režim kurzoru zdroje"
+
+msgid "Speech is not available for reading right now."
+msgstr "Řeč není právě teď pro čtení dostupná."
+
+msgid "Speech rate {rate} percent"
+msgstr "Rychlost řeči {rate} procent"
+
+msgid "Starting"
+msgstr "Spouští se"
+
+msgid "Starts or stops Read from Here"
+msgstr "Spustí nebo zastaví Číst odtud"
+
+msgid "State: {state}\nMode: {mode}\nSpeech: {speech}\nLast error: {error}"
+msgstr "Stav: {state}\nRežim: {mode}\nŘeč: {speech}\nPoslední chyba: {error}"
+
+msgid "Stopped"
+msgstr "Zastaveno"
+
+msgid "Stops reading"
+msgstr "Zastaví čtení"
+
+msgid "Suspended"
+msgstr "Přerušeno"
+
+msgid "Switching"
+msgstr "Přepíná se"
+
+msgid "The reading position could not be mapped."
+msgstr "Pozici čtení se nepodařilo namapovat."
+
+msgid "The reading position is no longer available."
+msgstr "Pozice čtení již není dostupná."
+
+msgid "The reading settings could not be applied."
+msgstr "Nastavení čtení se nepodařilo použít."
+
+msgid "This reading command is not available."
+msgstr "Tento příkaz čtení není dostupný."
+
+msgid "This reading mode is not available yet."
+msgstr "Tento režim čtení zatím není dostupný."
+
+msgid "Unknown"
+msgstr "Neznámé"
+
+msgid "Visual Tools Reading"
+msgstr "Čtení Vizuálních nástrojů"
+
+msgid "Visual Tools Reading Highlight"
+msgstr "Zvýraznění čtení Vizuálních nástrojů"
+
+msgctxt "reading highlight granularity"
+msgid "None"
+msgstr "Žádné"
+
+msgctxt "reading highlight granularity"
+msgid "Sentence"
+msgstr "Věta"
+
+msgctxt "reading highlight granularity"
+msgid "Word"
+msgstr "Slovo"
+
+msgctxt "reading mode"
+msgid "Document Reader"
+msgstr "Čtečka dokumentů"
+
+msgctxt "reading mode"
+msgid "Read from Here"
+msgstr "Číst odtud"
+
+msgctxt "reading mode"
+msgid "Ticker"
+msgstr "Běžící text"
+
+msgctxt "reading source caret mode"
+msgid "Follow source caret"
+msgstr "Sledovat kurzor zdroje"
+
+msgctxt "reading source caret mode"
+msgid "Virtual reading"
+msgstr "Virtuální čtení"

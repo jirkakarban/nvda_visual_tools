@@ -47,14 +47,168 @@ class Coordinator:
 		self._displayChangeRegistered = False
 		self._highlighterCheckTimer = None
 		self._highlighterRestoreSerial = 0
+		self._highlighterRestorePending = False
+		self._highlighterRestorePersist = False
 		self._terminated = False
+		self.reading = None
+		self.renderService = None
+		self._initReading()
+
+	def _initReading(self):
+		try:
+			from . import renderService as renderServiceModule
+
+			self.renderService = renderServiceModule.sharedRenderService()
+			callAfter = getattr(wx, "CallAfter", None)
+			if callable(callAfter):
+				self.renderService.setDispatchToMain(callAfter)
+			self.renderService.setListener(self)
+		except Exception:
+			self.renderService = None
+		try:
+			from .reading.controller import ReadingController
+			from .reading.settings import load_reading_settings
+			from .reading.speech import SpeechEngine
+
+			self.reading = ReadingController(
+				source_factory=self._createReadingSource,
+				speech_engine=SpeechEngine(logger=log),
+				presenter_factory=self._createReadingPresenter,
+				settings_provider=load_reading_settings,
+				announce=self._announceReading,
+				show_unavailable_dialog=self._showReadingUnavailableDialog,
+				call_later=wx.CallLater,
+				logger=log,
+			)
+		except Exception:
+			self.reading = None
+			log.debug("Visual Tools: reading controller unavailable")
+
+	# --- render-service lease listener (M7-T4) ---------------------------------------------
+
+	def _ensureHighlighterSuppressedForLease(self):
+		"""Take over the built-in Visual Highlight before any add-on render window is created."""
+		if self._terminated:
+			return
+		activeIds = self._activeHighlighterIds()
+		builtInActive = "NVDAHighlighter" in activeIds
+		if self._suppressHighlighter:
+			if builtInActive:
+				self._terminateActiveBuiltInHighlighter()
+			return
+		snapshot = bool(self._builtInHighlighterEnabled() or builtInActive)
+		self._rememberHighlighterSnapshot(snapshot)
+		self._registerSaveGuard()
+		self._suppressHighlighter = True
+		try:
+			config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+		except Exception:
+			log.debugWarning("Visual Tools: could not suppress built-in highlighter for lease", exc_info=True)
+		if builtInActive:
+			self._terminateActiveBuiltInHighlighter()
+		self._writeSnapshot()
+		log.info("Visual Tools: built-in highlighter suppressed for active render lease")
+
+	def onRenderLeaseAcquired(self, lease):
+		reason = getattr(lease, "reason", "")
+		if reason in ("object", "reading"):
+			self._ensureHighlighterSuppressedForLease()
+
+	def onRenderLeaseReleased(self, lease):
+		if self._terminated:
+			return
+		service = self.renderService
+		if service is not None and getattr(service, "hasOutstandingLeases", False):
+			return
+		if not self._suppressHighlighter:
+			return
+		pendingRestore = self._highlighterRestorePending
+		# Object-highlight provider lifecycle owns suppression while that feature is configured
+		# or active; a reading-only lease release restores the built-in highlighter.
+		if not pendingRestore and (
+			self._addonHighlighterEnabled() or "nvdaVisualToolsHighlighter" in self._activeHighlighterIds()
+		):
+			return
+		persist = self._highlighterRestorePersist if pendingRestore else True
+		self._restoreBuiltInHighlighter(start=True, persist=persist)
+
+	def _renderLeasesDrained(self):
+		service = self.renderService
+		if service is None:
+			return True
+		try:
+			return not bool(service.hasOutstandingLeases)
+		except Exception:
+			return False
+
+	def _announceMessage(self, message):
+		"""Route add-on status messages through the reading speech re-entrancy guard."""
+		controller = self.reading
+		if controller is not None:
+			runner = getattr(controller, "runOwnAnnouncement", None)
+			if callable(runner):
+				try:
+					return runner(lambda: ui.message(message))
+				except Exception:
+					pass
+		ui.message(message)
+
+	def _createReadingSource(self):
+		from . import nvdaCompat
+		from .reading.source import ReadingSource, resolve_start_position
+
+		resolved = resolve_start_position(
+			nvdaCompat.api,
+			nvdaCompat.textInfos,
+			nvdaCompat.controlTypes,
+		)
+		return ReadingSource(
+			resolved.startInfo,
+			resolved.limitInfo,
+			textInfos=nvdaCompat.textInfos,
+			kind=resolved.kind,
+			object=resolved.object,
+		)
+
+	def _createReadingPresenter(self, controller):
+		from .reading.inPlace import InPlacePresenter
+
+		return InPlacePresenter(controller, self.renderService, self.magnifier)
+
+	def _announceReading(self, message):
+		try:
+			self._announceMessage(message)
+		except Exception:
+			log.debugWarning("Visual Tools: could not announce reading message")
+
+	def _showReadingUnavailableDialog(self, message):
+		try:
+			import gui
+			from gui.message import DialogType, MessageDialog, displayDialogAsModal
+
+			# Translators: Title of the static reading speech-unavailable dialog.
+			dialog = MessageDialog(
+				getattr(gui, "mainFrame", None),
+				message,
+				_("Visual Tools Reading"),
+				DialogType.WARNING,
+			)
+			displayDialogAsModal(dialog)
+		except Exception:
+			try:
+				self._announceMessage(message)
+			except Exception:
+				pass
 
 	@staticmethod
 	def _currentProfileKey():
 		try:
 			profiles = getattr(config.conf, "profiles", None)
 			if profiles:
-				return id(profiles[-1])
+				return tuple(
+					getattr(profile, "name", None) if hasattr(profile, "name") else id(profile)
+					for profile in profiles
+				)
 		except Exception:
 			log.debugWarning("Visual Tools: could not determine the active configuration profile", exc_info=True)
 		return None
@@ -96,7 +250,7 @@ class Coordinator:
 			# Translators: The built-in visual highlight was re-enabled while add-on highlighting is active.
 			message = _("Built-in Visual Highlight disabled because Visual Tools highlighting is active.")
 		try:
-			ui.message(message)
+			self._announceMessage(message)
 		except Exception:
 			log.debugWarning("Visual Tools: could not announce built-in suppression", exc_info=True)
 
@@ -108,7 +262,7 @@ class Coordinator:
 			else:
 				# Translators: The built-in visual highlight could not be restored.
 				message = _("The built-in Visual Highlight could not be restored.")
-			ui.message(message)
+			self._announceMessage(message)
 		except Exception:
 			log.debugWarning("Visual Tools: could not announce restore failure", exc_info=True)
 
@@ -224,10 +378,20 @@ class Coordinator:
 				log.debugWarning("Visual Tools: could not stop highlighter check timer", exc_info=True)
 			self._highlighterCheckTimer = None
 		try:
+			if self.reading is not None:
+				self.reading.shutdown()
+		except Exception:
+			log.error("Visual Tools: reading shutdown failed", exc_info=True)
+		try:
 			self._terminateAddonHighlighter()
 			self.magnifier.shutdown()
 		except Exception:
 			log.error("Visual Tools: plugin termination cleanup failed", exc_info=True)
+		try:
+			if self.renderService is not None:
+				self.renderService.shutdown()
+		except Exception:
+			log.debugWarning("Visual Tools: render service shutdown failed", exc_info=True)
 		try:
 			self._restoreBuiltInMagnifier(start=False)
 		except Exception:
@@ -289,7 +453,7 @@ class Coordinator:
 			self._restoreBuiltInMagnifier(start=True, persist=True)
 			self._clearMagnifierLastError()
 			# Translators: Announced when the Visual Tools magnifier is disabled.
-			ui.message(_("Visual Tools magnifier disabled"))
+			self._announceMessage(_("Visual Tools magnifier disabled"))
 
 	def toggleMagnifier(self):
 		self.setMagnifierEnabled(not self.settings.enabled)
@@ -304,7 +468,7 @@ class Coordinator:
 			self.settings.save()
 			log.warning("Visual Tools magnifier start failed: %s", error.message)
 			self._restoreBuiltInMagnifier(start=True, persist=True)
-			ui.message(error.message)
+			self._announceMessage(error.message)
 		except Exception:
 			log.error("Visual Tools magnifier failed to start", exc_info=True)
 			# Persist only a static identifier, never an arbitrary exception message that
@@ -314,11 +478,11 @@ class Coordinator:
 			self.settings.lastError = message
 			self.settings.save()
 			self._restoreBuiltInMagnifier(start=True, persist=True)
-			ui.message(message)
+			self._announceMessage(message)
 		else:
 			self._clearMagnifierLastError()
 			# Translators: Announced when the Visual Tools magnifier starts.
-			ui.message(_("Visual Tools magnifier enabled"))
+			self._announceMessage(_("Visual Tools magnifier enabled"))
 
 	# --- built-in suppression --------------------------------------------------------------
 
@@ -482,7 +646,7 @@ class Coordinator:
 				log.warning("Visual Tools: add-on highlighter thread failed; restoring the built-in")
 				self._restoreBuiltInHighlighter(start=True, persist=True)
 				# Translators: The add-on highlighter did not start; the built-in was restored.
-				ui.message(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
+				self._announceMessage(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
 				return
 			if "NVDAHighlighter" in active:
 				# Strict exclusivity: the two highlighter instances share one GDI+ token.
@@ -492,7 +656,7 @@ class Coordinator:
 		log.warning("Visual Tools: add-on highlighter did not start; restoring the built-in")
 		self._restoreBuiltInHighlighter(start=True, persist=True)
 		# Translators: The add-on highlighter did not start; the built-in was restored.
-		ui.message(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
+		self._announceMessage(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
 
 	def _startBuiltInHighlighterWhenStopped(self, instance, attempt=0, serial=None):
 		"""Initialize the built-in highlighter only after the add-on window thread released GDI+."""
@@ -510,7 +674,8 @@ class Coordinator:
 					shutdownComplete = shutdownComplete()
 			except Exception:
 				shutdownComplete = True
-		if not shutdownComplete:
+		leasesDrained = self._renderLeasesDrained()
+		if not shutdownComplete or not leasesDrained:
 			if attempt < 200:
 				try:
 					wx.CallLater(
@@ -525,7 +690,7 @@ class Coordinator:
 					log.error("Visual Tools: could not schedule built-in highlighter restore", exc_info=True)
 					self._announceRestoreFailure("highlighter")
 			else:
-				log.error("Visual Tools: add-on highlighter thread did not finish shutdown; built-in not started")
+				log.error("Visual Tools: add-on renderer did not finish shutdown; built-in not started")
 				self._announceRestoreFailure("highlighter")
 			return
 		try:
@@ -553,6 +718,20 @@ class Coordinator:
 			if self._suppressHighlighter and self._builtInHighlighterEnabled():
 				target = True
 		target = bool(target)
+		if start and target and not self._renderLeasesDrained():
+			# Another add-on render reason (for example an active reading outline) still owns
+			# a lease. Keep the built-in suppressed without starting a restore loop; the last
+			# lease release completion restores it after its windows were destroyed.
+			self._highlighterRestorePending = True
+			self._highlighterRestorePersist = self._highlighterRestorePersist or bool(persist)
+			self._suppressHighlighter = True
+			try:
+				config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+			except Exception:
+				log.debugWarning("Visual Tools: could not keep built-in highlighter suppressed", exc_info=True)
+			return
+		self._highlighterRestorePending = False
+		self._highlighterRestorePersist = False
 		wasSuppressed = self._suppressHighlighter
 		self._suppressHighlighter = False
 		self._snapshotHighlighter = target
@@ -580,6 +759,8 @@ class Coordinator:
 		if enabled:
 			# Cancel any pending deferred built-in restore before starting the add-on provider.
 			self._highlighterRestoreSerial += 1
+			self._highlighterRestorePending = False
+			self._highlighterRestorePersist = False
 			self._activeProfileKey = self._currentProfileKey()
 			if providerControl.getProviderInstance() is not None:
 				if "NVDAHighlighter" in self._activeHighlighterIds():
@@ -600,7 +781,7 @@ class Coordinator:
 			if not ok:
 				self._restoreBuiltInHighlighter(start=True, persist=True)
 				# Translators: The add-on highlighter did not start; the built-in was restored.
-				ui.message(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
+				self._announceMessage(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
 			else:
 				# Catch an asynchronous paint-thread failure even when provider construction
 				# itself returned successfully.
@@ -622,10 +803,71 @@ class Coordinator:
 		)
 		return True
 
+	def shutdownForRemoval(self):
+		"""Idempotent full teardown used before Add-on Manager removal/restore."""
+		if getattr(self, "_removalShutDown", False):
+			return True
+		self._removalShutDown = True
+		self._terminated = True
+		self._highlighterRestoreSerial += 1
+		if self._highlighterCheckTimer is not None:
+			try:
+				self._highlighterCheckTimer.Stop()
+			except Exception:
+				log.debugWarning("Visual Tools: could not stop highlighter check timer", exc_info=True)
+			self._highlighterCheckTimer = None
+		try:
+			if self.reading is not None:
+				self.reading.shutdown_for_removal()
+		except Exception:
+			log.debugWarning("Visual Tools: reading removal shutdown failed", exc_info=True)
+		try:
+			self._terminateAddonHighlighter()
+		except Exception:
+			log.debugWarning("Visual Tools: highlighter removal shutdown failed", exc_info=True)
+		try:
+			self.magnifier.shutdown()
+		except Exception:
+			log.debugWarning("Visual Tools: magnifier removal shutdown failed", exc_info=True)
+		try:
+			if self.renderService is not None:
+				self.renderService.shutdown()
+				wait = getattr(self.renderService, "waitForShutdown", None)
+				if callable(wait):
+					wait(1.0)
+		except Exception:
+			log.debugWarning("Visual Tools: render service removal shutdown failed", exc_info=True)
+		for unregister in (
+			self._unregisterSaveGuard,
+			self._unregisterSecureDesktop,
+			self._unregisterProfileSwitch,
+			self._unregisterDisplayChange,
+		):
+			try:
+				unregister()
+			except Exception:
+				log.debugWarning("Visual Tools: removal hook unregister failed", exc_info=True)
+		# installTasks now restores built-ins from the persisted per-profile snapshots;
+		# clear in-memory suppression so no hook or save guard can reapply it later.
+		self._suppressMagnifier = False
+		self._suppressHighlighter = False
+		self._highlighterRestorePending = False
+		self._highlighterRestorePersist = False
+		try:
+			shared.setCoordinator(None)
+		except Exception:
+			pass
+		return True
+
 	def restoreBuiltInFeatures(self):
 		"""Manual escape hatch: stop both add-on features, persist them as disabled, and restore the
 		built-in values. Persisting matters: otherwise the next NVDA start takes over again even
 		though the settings panel shows the add-on features as unchecked."""
+		try:
+			if self.reading is not None and self.reading.isActive:
+				self.reading.stop("restore_builtin", return_to_source=False)
+		except Exception:
+			log.debugWarning("Visual Tools: could not stop reading before restoring built-ins", exc_info=True)
 		try:
 			self.settings.enabled = False
 			try:
@@ -652,7 +894,7 @@ class Coordinator:
 		except Exception:
 			log.error("Visual Tools: could not save config after restoring built-in features", exc_info=True)
 		# Translators: Announced when the user restores the built-in magnifier and highlighter.
-		ui.message(_("Built-in magnifier and highlight restored."))
+		self._announceMessage(_("Built-in magnifier and highlight restored."))
 
 	@staticmethod
 	def _builtInMagnificationActive():
@@ -670,22 +912,36 @@ class Coordinator:
 			return
 		config.pre_configSave.register(self._onPreSave)
 		config.post_configSave.register(self._onPostSave)
+		preReset = getattr(config, "pre_configReset", None)
+		if preReset is not None:
+			preReset.register(self._onPreConfigReset)
 		config.post_configReset.register(self._onConfigReset)
 		self._saveGuardRegistered = True
 
 	def _unregisterSaveGuard(self):
 		if not self._saveGuardRegistered:
 			return
-		for event, handler in (
+		preReset = getattr(config, "pre_configReset", None)
+		events = [
 			(config.pre_configSave, self._onPreSave),
 			(config.post_configSave, self._onPostSave),
 			(config.post_configReset, self._onConfigReset),
-		):
+		]
+		if preReset is not None:
+			events.append((preReset, self._onPreConfigReset))
+		for event, handler in events:
 			try:
 				event.unregister(handler)
 			except Exception:
 				log.debugWarning("Visual Tools: could not unregister config guard", exc_info=True)
 		self._saveGuardRegistered = False
+
+	def _onPreConfigReset(self):
+		try:
+			if self.reading is not None:
+				self.reading.on_config_reset()
+		except Exception:
+			log.debugWarning("Visual Tools: could not suspend reading before config reset", exc_info=True)
 
 	def _onPreSave(self):
 		if self._suppressMagnifier and self._snapshotMagnifier is not None:
@@ -719,6 +975,11 @@ class Coordinator:
 
 	def _onConfigReset(self, factoryDefaults=False):
 		log.info("Visual Tools: configuration reset; reconciling built-in suppression")
+		try:
+			if self.reading is not None:
+				self.reading.on_config_reset()
+		except Exception:
+			log.debugWarning("Visual Tools: could not suspend reading after config reset", exc_info=True)
 		# Config.reset() replaces all profile objects; drop session snapshot keys so stale
 		# object ids can never match new profiles.
 		self._magnifierSnapshots.clear()
@@ -730,6 +991,9 @@ class Coordinator:
 	# --- persisted snapshot / repair -------------------------------------------------------
 
 	def _writeSnapshotFields(self):
+		# Versioned, per-feature crash metadata: only built-in snapshot booleans and
+		# configured suppression flags; never reading/session/document state.
+		shared.writeValue(COORDINATOR_PATH + ("schemaVersion",), 1)
 		shared.writeValue(
 			COORDINATOR_PATH + ("builtInMagnifierSnapshot",),
 			bool(self._snapshotMagnifier),
@@ -834,6 +1098,11 @@ class Coordinator:
 		instance = self._activeHighlighterInstance()
 		if isSecureDesktop:
 			try:
+				if self.reading is not None:
+					self.reading.on_secure_desktop(True)
+			except Exception:
+				log.error("Visual Tools: could not suspend reading for secure desktop", exc_info=True)
+			try:
 				self.magnifier.pause()
 			except Exception:
 				log.error("Visual Tools: could not pause magnifier for secure desktop", exc_info=True)
@@ -844,7 +1113,15 @@ class Coordinator:
 					log.error("Visual Tools: could not suspend the highlighter", exc_info=True)
 		else:
 			try:
-				self.magnifier.resume()
+				if self.reading is not None:
+					self.reading.on_secure_desktop(False)
+					if self.reading.isActive:
+						self.magnifier.clearReadingTarget(resetLatch=True)
+			except Exception:
+				log.error("Visual Tools: could not clear stale reading target", exc_info=True)
+			try:
+				if not nvdaCompat.screenCurtainEnabled():
+					self.magnifier.resume()
 			except Exception:
 				log.error("Visual Tools: could not resume magnifier after secure desktop", exc_info=True)
 			if instance is not None and hasattr(instance, "resume"):
@@ -918,6 +1195,11 @@ class Coordinator:
 	def _onProfileSwitch(self, prevConf=None):
 		"""Keep per-profile suppression aligned with the newly active profile before vision syncs."""
 		try:
+			if self.reading is not None:
+				self.reading.on_profile_switch()
+		except Exception:
+			log.debugWarning("Visual Tools: could not pause reading on profile switch", exc_info=True)
+		try:
 			# Any pending deferred built-in restore belongs to the previous profile.
 			self._highlighterRestoreSerial += 1
 			newKey = self._currentProfileKey()
@@ -969,6 +1251,8 @@ class Coordinator:
 						)
 					self._rememberHighlighterSnapshot(snapshot)
 				self._registerSaveGuard()
+				self._highlighterRestorePending = False
+				self._highlighterRestorePersist = False
 				self._suppressHighlighter = True
 				config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
 				self._terminateActiveBuiltInHighlighter()
@@ -994,10 +1278,13 @@ class Coordinator:
 								shutdownComplete = shutdownComplete()
 						except Exception:
 							shutdownComplete = True
-					if target and not shutdownComplete:
-						# Keep suppression/config off until the add-on window thread releases GDI+;
-						# the vision handler runs after this hook and must not start the built-in yet.
+					if target and (not shutdownComplete or not self._renderLeasesDrained()):
+						# Keep suppression/config off until the add-on window thread releases
+						# every lease; the vision handler runs after this hook and must not start
+						# the built-in yet.
 						self._suppressHighlighter = True
+						self._highlighterRestorePending = True
+						self._highlighterRestorePersist = False
 						config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
 						self._scheduleDeferredHighlighterRestore(previousInstance, serial)
 					else:
@@ -1022,7 +1309,8 @@ class Coordinator:
 					shutdownComplete = shutdownComplete()
 			except Exception:
 				shutdownComplete = True
-		if not shutdownComplete:
+		leasesDrained = self._renderLeasesDrained()
+		if not shutdownComplete or not leasesDrained:
 			if attempt < 200:
 				try:
 					wx.CallLater(
@@ -1041,12 +1329,14 @@ class Coordinator:
 					self._announceRestoreFailure("highlighter")
 			else:
 				log.error(
-					"Visual Tools: add-on highlighter thread did not finish shutdown; built-in not started",
+					"Visual Tools: add-on renderer did not finish shutdown; built-in not started",
 				)
 				self._announceRestoreFailure("highlighter")
 			return
 		self._highlighterRestoreSerial += 1
 		serial = self._highlighterRestoreSerial
+		self._highlighterRestorePending = False
+		self._highlighterRestorePersist = False
 		self._suppressHighlighter = False
 		config.conf["vision"]["NVDAHighlighter"]["enabled"] = True
 		self._startBuiltInHighlighterWhenStopped(None, 0, serial)

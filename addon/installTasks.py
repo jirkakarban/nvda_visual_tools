@@ -71,6 +71,17 @@ def _restoreBuiltInsFromSection(section, target):
 
 def onUninstall():
 	try:
+		# When the add-on is still loaded, tear down live reading/rendering/provider state
+		# before restoring config snapshots. If unavailable (for example a deferred
+		# removal), config-only restoration defers active changes to the next NVDA restart.
+		try:
+			from globalPlugins.nvdaVisualTools import shared
+
+			coordinator = shared.getCoordinator()
+			if coordinator is not None and hasattr(coordinator, "shutdownForRemoval"):
+				coordinator.shutdownForRemoval()
+		except Exception:
+			log.debugWarning("Visual Tools: live shutdown unavailable on uninstall; restoring config only")
 		conf = config.conf
 		profiles = getattr(conf, "profiles", None)
 		if profiles is not None:

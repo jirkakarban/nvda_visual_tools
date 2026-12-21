@@ -22,6 +22,7 @@ WindowMessage = None
 CustomWindow = None
 api = None
 textInfos = None
+controlTypes = None
 speech = None
 speechCommands = None
 speechExtensions = None
@@ -89,6 +90,11 @@ try:
 	import textInfos  # noqa: PLC0415
 except Exception:
 	log.debugWarning("Visual Tools: textInfos unavailable", exc_info=True)
+
+try:
+	import controlTypes  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: controlTypes unavailable", exc_info=True)
 
 try:
 	import speech  # noqa: PLC0415

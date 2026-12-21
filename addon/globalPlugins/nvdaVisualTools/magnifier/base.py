@@ -44,6 +44,9 @@ class MagnifierController:
 		self._overviewZoom = None
 		self._lastFilterChange = None
 		self._log = RateLimitedLogger()
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		self._readingOverrideSuspended = False
 
 	@property
 	def isActive(self):
@@ -81,6 +84,89 @@ class MagnifierController:
 			ui.message(message)
 		except Exception:
 			log.debugWarning("Visual Tools: could not announce magnifier message", exc_info=True)
+
+	# --- reading-follow lease -----------------------------------------------------------------
+
+	def beginReadingSession(self):
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		self._readingOverrideSuspended = False
+		if self._active and not self._paused:
+			try:
+				self._applyTransform()
+			except Exception:
+				log.debugWarning("Visual Tools: reading magnifier session start failed", exc_info=True)
+
+	def _readingDisplaySize(self):
+		try:
+			method = getattr(self._api, "primaryDisplaySize", None)
+			if callable(method):
+				width, height = method()
+				if width > 0 and height > 0:
+					return width, height
+		except Exception:
+			pass
+		try:
+			return self._api.displaySize
+		except Exception:
+			return 0, 0
+
+	def setReadingTarget(self, target):
+		if target is None:
+			return self.clearReadingTarget()
+		try:
+			centerX = float(target.left) + float(target.width) / 2.0
+			centerY = float(target.top) + float(target.height) / 2.0
+		except Exception:
+			try:
+				centerX, centerY = float(target[0]), float(target[1])
+			except Exception:
+				return False
+		displayWidth, displayHeight = self._readingDisplaySize()
+		if not (0 <= centerX < displayWidth and 0 <= centerY < displayHeight):
+			self._readingTarget = None
+			self._readingLeaseActive = False
+			return False
+		self._readingTarget = (centerX, centerY)
+		self._readingLeaseActive = True
+		if (
+			self._active
+			and not self._paused
+			and not self._overview.active
+			and not self._readingOverrideSuspended
+		):
+			try:
+				self._applyTransform()
+			except Exception:
+				log.debugWarning("Visual Tools: reading magnifier target update failed", exc_info=True)
+		return True
+
+	def clearReadingTarget(self, resetLatch=False):
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		if resetLatch:
+			self._readingOverrideSuspended = False
+			self._manualSource = None
+		if self._active and not self._paused and not self._overview.active:
+			try:
+				self._applyTransform()
+			except Exception:
+				log.debugWarning("Visual Tools: reading magnifier release failed", exc_info=True)
+
+	def followReadingPosition(self):
+		self._readingOverrideSuspended = False
+		self._manualSource = None
+		try:
+			if self._overview.active:
+				self._overview.cancel()
+		except Exception:
+			pass
+		if self._active and not self._paused:
+			try:
+				self._applyTransform()
+			except Exception:
+				log.debugWarning("Visual Tools: reading magnifier follow failed", exc_info=True)
+		return True
 
 	def _clearLastError(self):
 		try:
@@ -179,6 +265,9 @@ class MagnifierController:
 		self._overviewZoom = None
 		self._active = False
 		self._paused = False
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		self._readingOverrideSuspended = False
 		self._curtainStopped = False
 		if releaseApi:
 			if nvdaCompat.screenCurtainEnabled():
@@ -215,6 +304,9 @@ class MagnifierController:
 		self._overviewZoom = None
 		self._active = False
 		self._paused = False
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		self._readingOverrideSuspended = False
 		self._tracker.reset()
 		if nvdaCompat.screenCurtainEnabled():
 			self._curtainStopped = bool(getattr(self._api, "initialized", True))
@@ -336,6 +428,21 @@ class MagnifierController:
 		if self._overview.active:
 			self._api.setTransform(100, 0, 0, displayWidth, displayHeight)
 			return
+		if (
+			self._readingLeaseActive
+			and self._readingTarget is not None
+			and not self._readingOverrideSuspended
+		):
+			centerX, centerY = self._readingTarget
+			left, top, width, height = geometry.centerSourceRect(
+				centerX,
+				centerY,
+				displayWidth,
+				displayHeight,
+				zoom,
+			)
+			self._api.setTransform(zoom, left, top, width, height)
+			return
 
 		point = self._tracker.getCurrentPoint()
 		takeAnnouncement = getattr(self._tracker, "takeUnavailableAnnouncement", None)
@@ -378,6 +485,16 @@ class MagnifierController:
 	def _currentSource(self):
 		displayWidth, displayHeight = self._api.displaySize
 		zoom = self.settings.zoomLevel
+		if (
+			self._readingLeaseActive
+			and self._readingTarget is not None
+			and not self._readingOverrideSuspended
+		):
+			readingWidth, readingHeight = self._readingDisplaySize()
+			if readingWidth > 0 and readingHeight > 0:
+				displayWidth, displayHeight = readingWidth, readingHeight
+			centerX, centerY = self._readingTarget
+			return geometry.centerSourceRect(centerX, centerY, displayWidth, displayHeight, zoom)
 		if self._manualSource is not None:
 			return self._manualSource
 		point = self._lastTracked
@@ -447,6 +564,8 @@ class MagnifierController:
 			dxPercent,
 			dyPercent,
 		)
+		if self._readingLeaseActive:
+			self._readingOverrideSuspended = True
 		self._applyTransform()
 		self._touchOverview()
 
@@ -463,12 +582,16 @@ class MagnifierController:
 			displayWidth,
 			displayHeight,
 		)
+		if self._readingLeaseActive:
+			self._readingOverrideSuspended = True
 		self._applyTransform()
 		self._touchOverview()
 
 	def toggleOverview(self):
 		if not self._active:
 			return
+		if self._readingLeaseActive:
+			self._readingOverrideSuspended = True
 		self._overview.toggle()
 
 	def toggleFollow(self, attribute, label):

@@ -91,6 +91,60 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		finally:
 			super().terminate()
 
+	# --- reading routing/events ------------------------------------------------------------
+
+	def _readingAction(self, methodName, *args, **kwargs):
+		controller = getattr(self.coordinator, "reading", None)
+		if controller is None:
+			# Translators: Announced when a reading command is called without a controller.
+			ui.message(_("Reading is not available."))
+			return None
+		try:
+			method = getattr(controller, methodName, None)
+			if not callable(method):
+				ui.message(_("This reading command is not available."))
+				return None
+			return method(*args, **kwargs)
+		except Exception:
+			log.error("Visual Tools: reading command failed")
+			ui.message(_("This reading command is not available."))
+			return None
+
+	def _forwardReadingEvent(self, methodName, *args):
+		controller = getattr(self.coordinator, "reading", None)
+		if controller is None or not controller.isActive:
+			return
+		try:
+			method = getattr(controller, methodName, None)
+			if callable(method):
+				method(*args)
+		except Exception:
+			log.debug("Visual Tools: reading source event failed")
+
+	def event_foreground(self, obj, nextHandler):
+		try:
+			self._forwardReadingEvent("on_foreground_change")
+		finally:
+			nextHandler()
+
+	def event_gainFocus(self, obj, nextHandler):
+		try:
+			self._forwardReadingEvent("on_focus_change")
+		finally:
+			nextHandler()
+
+	def event_caret(self, obj, nextHandler):
+		try:
+			self._forwardReadingEvent("on_caret_event")
+		finally:
+			nextHandler()
+
+	def event_documentLoadComplete(self, obj, nextHandler):
+		try:
+			self._forwardReadingEvent("on_document_reload")
+		finally:
+			nextHandler()
+
 	# --- routing ---------------------------------------------------------------------------
 
 	def _route(self, action, gesture):
@@ -316,3 +370,83 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	)
 	def script_cycleMagnifierView(self, gesture):
 		self._route("viewCycle", gesture)
+
+	@script(
+		description=_("Starts or stops Read from Here"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+r",
+	)
+	def script_toggleReadingInPlace(self, gesture):
+		self._readingAction("toggle_in_place")
+
+	@script(
+		description=_("Pauses or resumes reading"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+space",
+	)
+	def script_toggleReadingPause(self, gesture):
+		self._readingAction("toggle_pause")
+
+	@script(
+		description=_("Stops reading"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+x",
+	)
+	def script_stopReading(self, gesture):
+		self._readingAction("stop", "user")
+
+	@script(
+		description=_("Moves to the next reading sentence"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_nextReadingSentence(self, gesture):
+		self._readingAction("next_sentence")
+
+	@script(
+		description=_("Moves to the previous reading sentence"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_previousReadingSentence(self, gesture):
+		self._readingAction("previous_sentence")
+
+	@script(
+		description=_("Moves to the next reading paragraph"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_nextReadingParagraph(self, gesture):
+		self._readingAction("next_paragraph")
+
+	@script(
+		description=_("Moves to the previous reading paragraph"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_previousReadingParagraph(self, gesture):
+		self._readingAction("previous_paragraph")
+
+	@script(
+		description=_("Increases the reading speech rate"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_increaseReadingRate(self, gesture):
+		self._readingAction("change_rate", 10)
+
+	@script(
+		description=_("Decreases the reading speech rate"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_decreaseReadingRate(self, gesture):
+		self._readingAction("change_rate", -10)
+
+	@script(
+		description=_("Follows the reading position with the magnifier"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_followReadingPosition(self, gesture):
+		self._readingAction("follow_reading_position")
+
+	@script(
+		description=_("Returns to the current reading position in the source"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_returnToReadingPosition(self, gesture):
+		self._readingAction("return_to_source")

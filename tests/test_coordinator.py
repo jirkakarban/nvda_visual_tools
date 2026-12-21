@@ -1059,6 +1059,89 @@ class HighlighterRuntimeTests(CoordinatorTestCase):
 		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
 		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
 
+class RenderLeaseSuppressionTests(CoordinatorTestCase):
+	@staticmethod
+	def _lease(reason):
+		return SimpleNamespace(reason=reason)
+
+	def test_reading_lease_suppresses_builtin_and_last_release_restores_it(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=False, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(activeIds=["NVDAHighlighter"], instances=["NVDAHighlighter"])
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		fakeRender = SimpleNamespace(hasOutstandingLeases=True)
+		coordinator.renderService = fakeRender
+		lease = self._lease("reading")
+		visionModule.handler.calls.clear()
+		coordinator.onRenderLeaseAcquired(lease)
+		self.assertTrue(coordinator._suppressHighlighter)
+		self.assertTrue(coordinator._snapshotHighlighter)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
+		self.assertIn(("terminate", "NVDAHighlighter", False), visionModule.handler.calls)
+		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
+
+		# Another reason still owns a lease: releasing the reading lease must not restore.
+		coordinator.onRenderLeaseReleased(lease)
+		self.assertTrue(coordinator._suppressHighlighter)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
+		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
+
+		# Last lease released: the built-in is restored after the renderer is drained.
+		fakeRender.hasOutstandingLeases = False
+		coordinator.onRenderLeaseReleased(lease)
+		self.assertFalse(coordinator._suppressHighlighter)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], True)
+		self.assertIn("NVDAHighlighter", visionModule.handler.activeIds)
+
+	def test_provider_restore_while_reading_active_defers_until_reading_release(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=False, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(activeIds=["NVDAHighlighter"], instances=["NVDAHighlighter"])
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		fakeRender = SimpleNamespace(hasOutstandingLeases=True)
+		coordinator.renderService = fakeRender
+		lease = self._lease("reading")
+		coordinator.onRenderLeaseAcquired(lease)
+		# The object feature is disabled while reading still holds its reading lease.
+		coordinator._restoreBuiltInHighlighter(start=True, persist=True)
+		self.assertTrue(coordinator._suppressHighlighter)
+		self.assertTrue(coordinator._highlighterRestorePending)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
+		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
+
+		fakeRender.hasOutstandingLeases = False
+		coordinator.onRenderLeaseReleased(lease)
+		self.assertFalse(coordinator._suppressHighlighter)
+		self.assertTrue(conf["vision"]["NVDAHighlighter"]["enabled"])
+		self.assertIn("NVDAHighlighter", visionModule.handler.activeIds)
+
+	def test_profile_switch_defers_builtin_until_outstanding_render_lease_drains(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=False, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(activeIds=["NVDAHighlighter"], instances=["NVDAHighlighter"])
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		fakeRender = SimpleNamespace(hasOutstandingLeases=True)
+		coordinator.renderService = fakeRender
+		lease = self._lease("reading")
+		coordinator.onRenderLeaseAcquired(lease)
+		wxModule.timers.clear()
+		coordinator._onProfileSwitch(None)
+		self.assertTrue(coordinator._suppressHighlighter)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
+		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
+		self.assertTrue(wxModule.timers)
+		fakeRender.hasOutstandingLeases = False
+		wxModule.timers[-1].callback()
+		self.assertFalse(coordinator._suppressHighlighter)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], True)
+		self.assertIn("NVDAHighlighter", visionModule.handler.activeIds)
+
 	def test_secure_desktop_and_display_change_hooks(self):
 		self._install_config(_base_config(addonMagnifier=True, addonHighlighter=True))
 		coordinator = coordinatorModule.Coordinator()

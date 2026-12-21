@@ -1,0 +1,542 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Public-API text source acquisition, bounded segments, and codepoint mapping (M7-T2)."""
+
+import re
+import time
+from dataclasses import dataclass
+
+from .model import SourceChunk, WordSpan
+
+ES_PASSWORD = 0x20
+DEFAULT_MAX_CHUNK_CHARACTERS = 1200
+_WORD_RE = re.compile(r"\S+")
+
+
+class SourceError(Exception):
+	def __init__(self, reason):
+		super().__init__(reason)
+		self.reason = reason
+
+
+@dataclass(frozen=True)
+class ResolvedStart:
+	startInfo: object
+	limitInfo: object = None
+	kind: str = "caret"
+	object: object = None
+	selectionRange: bool = False
+
+
+class OwnCaretGuard:
+	"""Tag controller-initiated caret updates so their events do not invalidate the source."""
+
+	def __init__(self, timeout=0.25, clock=time.monotonic):
+		self._timeout = timeout
+		self._clock = clock
+		self._pending = 0
+		self._until = 0.0
+
+	def expect(self):
+		self._pending += 1
+		self._until = self._clock() + self._timeout
+
+	def consume(self):
+		if self._pending > 0 and self._clock() <= self._until:
+			self._pending -= 1
+			return True
+		self._pending = 0
+		return False
+
+	def reset(self):
+		self._pending = 0
+		self._until = 0.0
+
+
+def _safeRoleName(obj):
+	try:
+		role = getattr(obj, "role", None)
+		return getattr(role, "name", None) or str(role or "")
+	except Exception:
+		return ""
+
+
+def isProtectedObject(obj, controlTypes=None):
+	"""Fail-closed protected/password capability check performed before any text extraction."""
+	if obj is None:
+		return False
+	try:
+		if bool(getattr(obj, "isPassword", False)):
+			return True
+		if bool(getattr(obj, "isProtected", False)):
+			return True
+	except Exception:
+		return True
+	try:
+		states = getattr(obj, "states", ()) or ()
+		role = None
+		try:
+			role = getattr(obj, "role", None)
+		except Exception:
+			return True
+		roleName = getattr(role, "name", None) or str(role or "")
+		if controlTypes is not None:
+			stateEnum = getattr(controlTypes, "State", None)
+			roleEnum = getattr(controlTypes, "Role", None)
+			protected = getattr(stateEnum, "PROTECTED", None)
+			if protected is not None and protected in states:
+				return True
+			if role == getattr(roleEnum, "PASSWORDEDIT", None):
+				return True
+		else:
+			for state in states:
+				if str(getattr(state, "name", state)).upper() == "PROTECTED":
+					return True
+		if str(roleName).upper() == "PASSWORDEDIT":
+			return True
+		try:
+			style = int(getattr(obj, "windowStyle", 0) or 0)
+		except Exception:
+			return True
+		# WinForms UseSystemPasswordChar was observed with ES_PASSWORD style but without
+		# PROTECTED/isProtected in M6-T2; only apply this to Edit-like objects.
+		if (style & ES_PASSWORD) and "EDIT" in str(roleName).upper():
+			return True
+	except Exception:
+		return True
+	return False
+
+
+def _chain(obj, maxDepth=16):
+	seen = set()
+	current = obj
+	for _ in range(maxDepth):
+		if current is None or id(current) in seen:
+			break
+		seen.add(id(current))
+		yield current
+		try:
+			current = getattr(current, "parent", None)
+		except Exception:
+			break
+
+
+def isValidReviewSource(reviewObj, focusObj, foregroundObj=None):
+	"""Return True only when the review object belongs to the current focus/foreground context."""
+	if reviewObj is None or focusObj is None:
+		return False
+	try:
+		if reviewObj is focusObj or reviewObj == focusObj:
+			return True
+	except Exception:
+		pass
+	try:
+		for candidate in _chain(reviewObj):
+			if candidate is focusObj or candidate == focusObj:
+				return True
+		for candidate in _chain(focusObj):
+			if candidate is reviewObj or candidate == reviewObj:
+				return True
+		reviewRoot = getattr(reviewObj, "rootNVDAObject", None)
+		focusRoot = getattr(focusObj, "rootNVDAObject", None)
+		if reviewRoot is not None and reviewRoot is focusRoot:
+			return True
+		if foregroundObj is not None:
+			for candidate in _chain(reviewObj):
+				if candidate is foregroundObj or candidate == foregroundObj:
+					return True
+			for candidate in _chain(foregroundObj):
+				if candidate is reviewObj or candidate == reviewObj:
+					return True
+	except Exception:
+		return False
+	return False
+
+
+def _hasUsableText(info, textInfos):
+	for unitName in ("UNIT_LINE", "UNIT_PARAGRAPH", "UNIT_READINGCHUNK", "UNIT_WORD"):
+		unit = getattr(textInfos, unitName, None)
+		if unit is None:
+			continue
+		try:
+			probe = info.copy()
+			probe.expand(unit)
+			if probe.text:
+				return True
+		except Exception:
+			continue
+	return False
+
+
+def _loadDefaults():
+	from .. import nvdaCompat
+
+	return nvdaCompat.api, nvdaCompat.textInfos, getattr(nvdaCompat, "controlTypes", None)
+
+
+def resolve_start_position(api=None, textInfos=None, controlTypes=None):
+	"""Resolve A/B start position: selection, usable caret, validated review, else unavailable."""
+	if api is None or textInfos is None or controlTypes is None:
+		defaultApi, defaultTextInfos, defaultControlTypes = _loadDefaults()
+		api = api if api is not None else defaultApi
+		textInfos = textInfos if textInfos is not None else defaultTextInfos
+		controlTypes = controlTypes if controlTypes is not None else defaultControlTypes
+	if api is None or textInfos is None:
+		raise SourceError("unavailable")
+	try:
+		focus = api.getFocusObject()
+	except Exception:
+		raise SourceError("unavailable")
+	if focus is None:
+		raise SourceError("unavailable")
+	if isProtectedObject(focus, controlTypes):
+		raise SourceError("protected")
+	# 1. Non-collapsed selection.
+	try:
+		selection = focus.makeTextInfo(textInfos.POSITION_SELECTION)
+	except Exception:
+		selection = None
+	if selection is not None:
+		try:
+			selectionObj = getattr(selection, "obj", focus)
+		except Exception:
+			selectionObj = focus
+		if isProtectedObject(selectionObj, controlTypes):
+			raise SourceError("protected")
+		try:
+			if not bool(getattr(selection, "isCollapsed", True)):
+				startInfo = selection.copy()
+				startInfo.collapse()
+				limitInfo = selection.copy()
+				limitInfo.collapse(end=True)
+				return ResolvedStart(
+					startInfo=startInfo,
+					limitInfo=limitInfo,
+					kind="selection",
+					object=selectionObj,
+					selectionRange=True,
+				)
+		except Exception:
+			pass
+	# 2. Caret position when it yields usable text.
+	try:
+		caret = api.getCaretPosition()
+	except Exception:
+		caret = None
+	if caret is not None:
+		try:
+			caretObj = getattr(caret, "obj", focus)
+		except Exception:
+			caretObj = focus
+		if isProtectedObject(caretObj, controlTypes):
+			raise SourceError("protected")
+		if _hasUsableText(caret, textInfos):
+			startInfo = caret.copy()
+			startInfo.collapse()
+			return ResolvedStart(startInfo=startInfo, kind="caret", object=caretObj)
+	# 3. Review position only when it belongs to the current focus/foreground context.
+	try:
+		review = api.getReviewPosition()
+	except Exception:
+		review = None
+	if review is not None:
+		try:
+			reviewObj = getattr(review, "obj", None)
+		except Exception:
+			reviewObj = None
+		if isProtectedObject(reviewObj, controlTypes):
+			raise SourceError("protected")
+		try:
+			foregroundObj = api.getForegroundObject()
+		except Exception:
+			foregroundObj = None
+		if isValidReviewSource(reviewObj, focus, foregroundObj) and _hasUsableText(review, textInfos):
+			startInfo = review.copy()
+			startInfo.collapse()
+			return ResolvedStart(startInfo=startInfo, kind="review", object=reviewObj)
+	raise SourceError("unavailable")
+
+
+class ReadingSource:
+	"""Incremental source over retained live TextInfo boundaries."""
+
+	def __init__(
+		self,
+		startInfo,
+		limitInfo=None,
+		textInfos=None,
+		maxChunkCharacters=DEFAULT_MAX_CHUNK_CHARACTERS,
+		kind="caret",
+		object=None,
+	):
+		if startInfo is None:
+			raise SourceError("unavailable")
+		if textInfos is None:
+			_, textInfos, _ = _loadDefaults()
+		self._textInfos = textInfos
+		self._maxChunkCharacters = max(1, int(maxChunkCharacters))
+		self._startInfo = startInfo.copy()
+		self._startInfo.collapse()
+		self.currentStart = self._startInfo.copy()
+		self.currentStart.collapse()
+		self._limitInfo = None
+		if limitInfo is not None:
+			self._limitInfo = limitInfo.copy()
+			self._limitInfo.collapse()
+		self._kind = kind
+		self.object = object
+		self._generation = 0
+		self._invalidated = False
+		self._finished = False
+		self._chunkIndex = 0
+
+	@property
+	def generation(self):
+		return self._generation
+
+	@property
+	def kind(self):
+		return self._kind
+
+	@property
+	def finished(self):
+		return self._finished
+
+	def invalidate(self, reason=None):
+		self._generation += 1
+		self._invalidated = True
+		return self._generation
+
+	def _compare(self, first, second):
+		try:
+			return first.compareEndPoints(second, "startToStart")
+		except Exception:
+			return None
+
+	def _atOrPastLimit(self, point):
+		if self._limitInfo is None:
+			return False
+		comparison = self._compare(point, self._limitInfo)
+		return comparison is not None and comparison >= 0
+
+	def _unitsFor(self, preferredUnit=None):
+		names = []
+		if preferredUnit:
+			names.append(preferredUnit)
+		for name in ("UNIT_SENTENCE", "UNIT_LINE", "UNIT_PARAGRAPH", "UNIT_WORD"):
+			if name not in names:
+				names.append(name)
+		return names
+
+	def next_chunk(self, preferred_unit=None):
+		if self._invalidated or self._finished:
+			return None
+		for _ in range(1000):
+			startPoint = self.currentStart.copy()
+			startPoint.collapse()
+			if self._atOrPastLimit(startPoint):
+				self._finished = True
+				return None
+			chosen = None
+			units = self._unitsFor(preferred_unit)
+			for unitName in units:
+				unit = getattr(self._textInfos, unitName, None)
+				if unit is None:
+					continue
+				try:
+					probe = startPoint.copy()
+					probe.collapse()
+					probe.expand(unit)
+					if bool(getattr(probe, "isCollapsed", False)):
+						continue
+					endPoint = probe.copy()
+					endPoint.collapse(end=True)
+					if self._compare(endPoint, startPoint) is None:
+						continue
+					if self._compare(endPoint, startPoint) <= 0:
+						continue
+					if self._limitInfo is not None and self._compare(endPoint, self._limitInfo) > 0:
+						endPoint = self._limitInfo.copy()
+					if self._compare(endPoint, startPoint) <= 0:
+						continue
+					rangeInfo = startPoint.copy()
+					rangeInfo.setEndPoint(endPoint, "endToEnd")
+					text = rangeInfo.text
+					if not text:
+						continue
+					if not text.strip():
+						self.currentStart = endPoint.copy()
+						self.currentStart.collapse()
+						if self._atOrPastLimit(self.currentStart):
+							self._finished = True
+							return None
+						chosen = "skip"
+						break
+					if len(text) > self._maxChunkCharacters:
+						if unitName == "UNIT_WORD":
+							raise SourceError("chunk_too_large")
+						continue
+					chosen = (startPoint, endPoint, rangeInfo, text)
+					break
+				except SourceError:
+					raise
+				except Exception:
+					continue
+			if chosen == "skip":
+				preferred_unit = None
+				continue
+			if chosen is None:
+				self._finished = True
+				return None
+			startPoint, endPoint, rangeInfo, text = chosen
+			words = tuple(
+				WordSpan(match.start(), match.end()) for match in _WORD_RE.finditer(text)
+			)
+			bookmark = None
+			try:
+				bookmark = rangeInfo.bookmark
+			except Exception:
+				pass
+			chunk = SourceChunk(
+				index=self._chunkIndex,
+				text=text,
+				startInfo=startPoint.copy(),
+				rangeInfo=rangeInfo.copy(),
+				bookmark=bookmark,
+				words=words,
+				generation=self._generation,
+			)
+			self._chunkIndex += 1
+			self.currentStart = endPoint.copy()
+			self.currentStart.collapse()
+			if self._atOrPastLimit(self.currentStart):
+				self._finished = True
+			return chunk
+		self._finished = True
+		return None
+
+	def seek_chunk(self, currentChunk, direction, unitName="UNIT_SENTENCE"):
+		if currentChunk is None or direction == 0 or self._invalidated:
+			return None
+		if direction > 0:
+			anchor = currentChunk.rangeInfo.copy()
+			anchor.collapse(end=True)
+			self.currentStart = anchor
+		else:
+			anchor = currentChunk.rangeInfo.copy()
+			anchor.collapse()
+			unit = getattr(self._textInfos, unitName, None)
+			if unit is None:
+				return None
+			try:
+				moved = anchor.move(unit, -1)
+			except Exception:
+				return None
+			if not moved:
+				return None
+			self.currentStart = anchor
+		self._finished = False
+		return self.next_chunk(preferred_unit=unitName)
+
+	def resolve_range(self, chunk, start, end):
+		"""Map Python codepoint offsets within a retained chunk; fail closed on mismatch."""
+		if chunk is None or self._invalidated or chunk.generation != self._generation:
+			return None
+		if not isinstance(start, int) or not isinstance(end, int):
+			return None
+		if start < 0 or end < start or end > len(chunk.text):
+			return None
+		segment = chunk.rangeInfo
+		if segment is None:
+			return None
+		try:
+			startPoint = segment.moveToCodepointOffset(start)
+			endPoint = segment.moveToCodepointOffset(end)
+			startPoint.collapse()
+			endPoint.collapse()
+			if self._compare(endPoint, startPoint) < 0:
+				return None
+			result = startPoint.copy()
+			result.setEndPoint(endPoint, "endToEnd")
+			if result.text != chunk.text[start:end]:
+				return None
+			return result
+		except Exception:
+			return None
+
+	def resolve_word(self, chunk, wordIndex):
+		if chunk is None or not isinstance(wordIndex, int):
+			return None
+		if wordIndex < 0 or wordIndex >= len(chunk.words):
+			return None
+		span = chunk.words[wordIndex]
+		return self.resolve_range(chunk, span.start, span.end)
+
+	def update_caret_at_chunk_end(self, chunk):
+		if chunk is None:
+			return False
+		try:
+			target = chunk.rangeInfo.copy()
+			target.collapse(end=True)
+			target.updateCaret()
+			return True
+		except Exception:
+			return False
+
+	def return_to_position(self, chunk, word_index=None, at_end=False):
+		if chunk is None:
+			return False
+		try:
+			if word_index is not None:
+				target = self.resolve_word(chunk, word_index)
+				if target is None:
+					return False
+				target.collapse()
+			else:
+				target = chunk.rangeInfo.copy()
+				target.collapse(end=at_end)
+			target.updateCaret()
+			return True
+		except Exception:
+			return False
+
+	def current_bookmark(self):
+		try:
+			return self.currentStart.bookmark
+		except Exception:
+			return None
+
+	def scroll_range_into_view(self, chunk):
+		"""Best-effort non-mutating public scroll-into-view for the current bounded range."""
+		if chunk is None or self._invalidated:
+			return False
+		candidates = []
+		try:
+			info = chunk.rangeInfo
+			for attr in ("NVDAObjectAtStart", "obj"):
+				try:
+					candidate = getattr(info, attr, None)
+				except Exception:
+					candidate = None
+				if candidate is not None:
+					candidates.append(candidate)
+		except Exception:
+			pass
+		if self.object is not None:
+			candidates.append(self.object)
+		seen = set()
+		for candidate in candidates:
+			if id(candidate) in seen:
+				continue
+			seen.add(id(candidate))
+			try:
+				method = getattr(candidate, "scrollIntoView", None)
+			except Exception:
+				continue
+			if not callable(method):
+				continue
+			try:
+				method()
+				return True
+			except Exception:
+				continue
+		return False

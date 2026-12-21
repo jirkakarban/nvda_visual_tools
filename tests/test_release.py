@@ -222,11 +222,18 @@ class ManifestTests(unittest.TestCase):
 		):
 			self.assertIn(snippet, text)
 
-	def test_provider_releases_gdiplus(self):
+	def test_provider_uses_shared_render_service_without_gdiplus_termination(self):
 		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
 		text = provider.read_text(encoding="utf-8")
-		self.assertIn("gdiPlusInitialize", text)
-		self.assertIn("gdiPlusTerminate", text)
+		self.assertIn("renderService", text)
+		self.assertIn("acquireLease", text)
+		self.assertNotIn("gdiPlusTerminate", text)
+		self.assertNotIn("_gdiPlusTokenOwner", text)
+		service = ROOT / "addon/globalPlugins/nvdaVisualTools/renderService.py"
+		serviceText = service.read_text(encoding="utf-8")
+		self.assertIn("gdiPlusInitialize", serviceText)
+		self.assertNotIn("gdiPlusTerminate(", serviceText.replace("never calls gdiPlusTerminate()", ""))
+		self.assertIn("gdiPlusTerminateCalls", serviceText)
 
 	def test_highlighter_set_item_calls_have_required_arguments(self):
 		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
@@ -375,6 +382,93 @@ class ManifestTests(unittest.TestCase):
 		self.assertIn("suppressMagnifier", install)
 		self.assertIn("suppressHighlighter", install)
 
+	def test_single_visual_tools_category_embeds_reading_section(self):
+		plugin = (ROOT / "addon/globalPlugins/nvdaVisualTools/__init__.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertEqual(plugin.count("categoryClasses.append("), 1)
+		self.assertIn("VisualToolsSettingsPanel", plugin)
+		panels = (ROOT / "addon/globalPlugins/nvdaVisualTools/settingsPanels.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertIn("readingSettingsPanel.ReadingSettingsSection", panels)
+		self.assertIn("Magnifier and reading settings", panels)
+		readingPanel = (
+			ROOT / "addon/globalPlugins/nvdaVisualTools/readingSettingsPanel.py"
+		).read_text(encoding="utf-8")
+		self.assertIn('label=_("Reading")', readingPanel)
+		self.assertIn("def isValid(self):", readingPanel)
+		self.assertIn("def onSave(self):", readingPanel)
+
+	def test_reading_default_gestures_and_unbound_optional_commands(self):
+		plugin = ROOT / "addon/globalPlugins/nvdaVisualTools/__init__.py"
+		tree = ast.parse(plugin.read_text(encoding="utf-8"))
+		gestures = {}
+		scripts = set()
+		for node in ast.walk(tree):
+			if not isinstance(node, ast.FunctionDef):
+				continue
+			if not node.name.startswith("script_"):
+				continue
+			scripts.add(node.name)
+			for decorator in node.decorator_list:
+				if not isinstance(decorator, ast.Call):
+					continue
+				if not isinstance(decorator.func, ast.Name) or decorator.func.id != "script":
+					continue
+				for keyword in decorator.keywords:
+					if keyword.arg == "gesture" and isinstance(keyword.value, ast.Constant):
+						gestures[node.name] = keyword.value.value
+		self.assertEqual(gestures.get("script_toggleReadingInPlace"), "kb:NVDA+control+shift+r")
+		self.assertEqual(gestures.get("script_toggleReadingPause"), "kb:NVDA+control+shift+space")
+		self.assertEqual(gestures.get("script_stopReading"), "kb:NVDA+control+shift+x")
+		for optional in (
+			"script_nextReadingSentence",
+			"script_previousReadingSentence",
+			"script_nextReadingParagraph",
+			"script_previousReadingParagraph",
+			"script_increaseReadingRate",
+			"script_decreaseReadingRate",
+			"script_followReadingPosition",
+			"script_returnToReadingPosition",
+		):
+			self.assertIn(optional, scripts)
+			self.assertNotIn(optional, gestures)
+		# C/B gestures stay unbound until their presenters exist.
+		self.assertNotIn("kb:NVDA+control+shift+t", gestures.values())
+		self.assertNotIn("kb:NVDA+control+shift+d", gestures.values())
+
+	def test_manifest_descriptions_mention_reading_and_locale_manifest_matches(self):
+		values = manifest_values()
+		self.assertIn("Read from Here", values["description"])
+		csManifest = (ROOT / "addon/locale/cs/manifest.ini").read_text(encoding="utf-8")
+		self.assertIn("description", csManifest)
+		self.assertIn("Číst odtud", csManifest)
+		self.assertEqual(set(manifest_values()), {"summary", "description", "changelog", "author", "url", "docFileName", "minimumNVDAVersion", "lastTestedNVDAVersion", "version", "name"})
+
+	def test_reading_privacy_no_content_logging_or_persistence(self):
+		readingDir = ROOT / "addon/globalPlugins/nvdaVisualTools/reading"
+		for path in list(readingDir.glob("*.py")) + [
+			ROOT / "addon/globalPlugins/nvdaVisualTools/readingSettingsPanel.py",
+		]:
+			text = path.read_text(encoding="utf-8")
+			self.assertNotIn("log.exception", text, path.name)
+			self.assertNotIn("print(", text, path.name)
+		forbidden = ("clipboard", "OpenClipboard", "SendInput", "ocr", "OCR")
+		for name in ("controller.py", "source.py", "speech.py", "inPlace.py", "model.py", "settings.py"):
+			text = (readingDir / name).read_text(encoding="utf-8")
+			self.assertNotRegex(text, r"(?m)^\s*(?:import|from)\s+_magnifier", name)
+			for token in forbidden:
+				self.assertNotIn(token, text, f"{name}: {token}")
+		# Session/document state is never persisted: only the static settings schema keys exist.
+		settingsText = (readingDir / "settings.py").read_text(encoding="utf-8")
+		for key in ("sessionId", "documentText", "bookmark", "caretPosition"):
+			self.assertNotIn(key, settingsText)
+		# installTasks tears down live reading/rendering before config restoration.
+		install = (ROOT / "addon/installTasks.py").read_text(encoding="utf-8")
+		self.assertIn("shutdownForRemoval", install)
+		self.assertIn("shared.getCoordinator()", install)
+
 
 class DocumentationTests(unittest.TestCase):
 	DOC_IDS = {
@@ -385,6 +479,9 @@ class DocumentationTests(unittest.TestCase):
 		"highlighting",
 		"highlight-settings",
 		"rules",
+		"reading",
+		"reading-commands",
+		"reading-settings",
 		"built-in",
 		"troubleshooting",
 		"limitations",
@@ -408,6 +505,12 @@ class DocumentationTests(unittest.TestCase):
 			"Priority",
 			"Magnifier tracking unavailable",
 			"200 ms",
+			"Read from Here",
+			"NVDA+control+shift+r",
+			"NVDA+control+shift+space",
+			"NVDA+control+shift+x",
+			"Virtual reading",
+			"Reading highlight granularity",
 		),
 		"cs": (
 			"Windows 10 nebo 11",
@@ -423,6 +526,12 @@ class DocumentationTests(unittest.TestCase):
 			"Priorita",
 			"Sledování lupy není dostupné",
 			"200 ms",
+			"Číst odtud",
+			"NVDA+control+shift+r",
+			"NVDA+control+shift+space",
+			"NVDA+control+shift+x",
+			"Virtuální čtení",
+			"Granularita zvýraznění čtení",
 		),
 	}
 

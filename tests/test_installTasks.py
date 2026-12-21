@@ -94,6 +94,36 @@ class _ConfigManagerLike:
 
 
 class UninstallTests(unittest.TestCase):
+	def test_live_coordinator_shutdown_for_removal_runs_before_config_restore(self):
+		config = _config()
+		config.conf["magnifier"]["enabled"] = False
+		tasks = _load_install_tasks(config)
+		calls = []
+		shared = types.ModuleType("shared")
+		shared.getCoordinator = lambda: types.SimpleNamespace(
+			shutdownForRemoval=lambda: calls.append(("shutdown", config.conf["magnifier"]["enabled"])),
+		)
+		pkg = types.ModuleType("globalPlugins")
+		pkg.__path__ = []
+		addonPkg = types.ModuleType("globalPlugins.nvdaVisualTools")
+		addonPkg.__path__ = []
+		addonPkg.shared = shared
+		pkg.nvdaVisualTools = addonPkg
+		saved = {name: sys.modules.get(name) for name in ("globalPlugins", "globalPlugins.nvdaVisualTools")}
+		sys.modules["globalPlugins"] = pkg
+		sys.modules["globalPlugins.nvdaVisualTools"] = addonPkg
+		try:
+			tasks.onUninstall()
+		finally:
+			for name, old in saved.items():
+				if old is None:
+					sys.modules.pop(name, None)
+				else:
+					sys.modules[name] = old
+		self.assertEqual(calls, [("shutdown", False)])
+		self.assertIs(config.conf["magnifier"]["enabled"], True)
+		self.assertNotIn("nvdaVisualTools", config.conf)
+
 	def test_only_suppressed_feature_is_restored(self):
 		config = _config()
 		tasks = _load_install_tasks(config)

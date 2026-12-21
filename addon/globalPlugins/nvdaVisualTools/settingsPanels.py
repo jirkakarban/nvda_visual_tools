@@ -19,7 +19,7 @@ from gui import guiHelper  # noqa: E402
 from gui.settingsDialogs import SettingsPanel  # noqa: E402
 from logHandler import log  # noqa: E402
 
-from . import objectTypes, shared  # noqa: E402
+from . import objectTypes, readingSettingsPanel, shared  # noqa: E402
 
 FILTER_KEYS = ("normal", "grayscale", "inverted")
 FILTER_LABELS = {
@@ -131,7 +131,8 @@ def _addColorRow(parent, helper, label, value):
 
 class VisualToolsSettingsPanel(SettingsPanel):
 	title = _("Visual Tools")
-	panelDescription = _("Magnifier settings for the Visual Tools add-on")
+	# Translators: Description shown in NVDA Settings for the Visual Tools category.
+	panelDescription = _("Magnifier and reading settings for the Visual Tools add-on")
 
 	def makeSettings(self, sizer):
 		self._coordinator = shared.getCoordinator()
@@ -252,6 +253,14 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		)
 		self.restoreButton.Bind(wx.EVT_BUTTON, self._onRestore)
 
+		self.readingSection = readingSettingsPanel.ReadingSettingsSection(
+			self,
+			sizer,
+			coordinator=self._coordinator,
+			colorRowFactory=_addColorRow,
+			outerHelper=sHelper,
+		)
+
 		# Translators: Points users to the provider panel.
 		pointer = sHelper.addItem(
 			wx.StaticText(
@@ -319,6 +328,12 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		}.get(status, _("Could not determine"))
 
 	def _refreshDiagnostics(self):
+		section = getattr(self, "readingSection", None)
+		if section is not None:
+			try:
+				section.refreshDiagnostics()
+			except Exception:
+				log.debugWarning("Visual Tools: could not refresh reading diagnostics", exc_info=True)
 		if not self._coordinator:
 			self.diagnostics.SetLabel(_("Add-on is not initialized."))
 			return
@@ -334,9 +349,23 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		)
 
 	def isValid(self):
+		section = getattr(self, "readingSection", None)
+		if section is not None and not section.isValid():
+			return False
 		return True
 
 	def onSave(self):
+		section = getattr(self, "readingSection", None)
+		if section is not None:
+			try:
+				saved = section.onSave()
+			except Exception:
+				log.error("Visual Tools: could not save reading settings", exc_info=True)
+				saved = False
+			if saved is False:
+				# Translators: Announced when reading preferences could not be saved/applied.
+				ui.message(_("The reading settings could not be applied."))
+				return
 		if not self._coordinator:
 			return
 		settings = self._coordinator.settings
