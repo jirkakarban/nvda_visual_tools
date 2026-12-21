@@ -1645,5 +1645,6 @@ on the v1 release candidate.
 
 ---
 
-**Next step:** finish the open v1 M5 manual matrix and release metadata. After the v1 baseline is frozen,
-run the M6 reading compatibility spike only with explicit user confirmation for installation/restart.
+**Next step:** finish the open v1 M5 manual matrix and release metadata on the release branch. The M6
+reading compatibility spike was executed on 2026-12-21 on NVDA 2026.3.2 (`M6_READING_REPORT.md`);
+after report acceptance, continue with M7 shared reading core + A under the v0.4 design.

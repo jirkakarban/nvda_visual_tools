@@ -31,3 +31,5 @@ and GitHub release tags.
 
 - Added repository disclaimers, third-party notices, security and contribution documentation, and
   workflow/repository hardening for public development.
+- Added the M6 reading compatibility spike (`tools/m6/`), updated the assistive reading design to
+  v0.4 from its findings, and recorded the executed evidence in `docs/M6_READING_REPORT.md`.

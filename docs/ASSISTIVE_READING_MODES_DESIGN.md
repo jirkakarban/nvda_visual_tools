@@ -1,11 +1,14 @@
-# Assistive reading modes — integration design (v0.3, post-v1 feasibility and settings review)
+# Assistive reading modes — integration design (v0.4, post-M6 compatibility update)
 
 > **Status:** proposed post-v1 design, not implemented. Reading work starts only after the v1
-> release baseline is frozen. Task-level work is in `IMPLEMENTATION_PLAN.md` M6–M10.
-> **Basis:** `ASSISTIVE_READING_MODE_RESEARCH.md` options **A → C → B**, NVDA 2026.3.1 public APIs,
+> release baseline is frozen and the M6 compatibility spike is accepted. Task-level work is in
+> `IMPLEMENTATION_PLAN.md` M6–M10; executed M6 evidence is in `M6_READING_REPORT.md`.
+> **Basis:** `ASSISTIVE_READING_MODE_RESEARCH.md` options **A → C → B**, NVDA 2026.3.2 public APIs,
 > `DESIGN.md` D1–D7 and §17. No OCR, audio export, private NVDA imports, or patented UX signatures.
 > **Date:** 2026-12-12; **v0.2:** corrected after API/lifecycle feasibility review.
 > **v0.3:** magnifier and reading share one **Visual Tools** settings category.
+> **v0.4:** M6 findings incorporated (profile identity, zero-height rectangles, password-capability
+> gap, speech callback/thread behavior, wx reader control choice and shared renderer evidence).
 
 ## 1. Product decisions
 
@@ -222,6 +225,12 @@ Introduce one add-on `renderService` with this exact lifecycle:
    M6 must inject this case and prove bounded paint-failure detection, one capped recovery at most, no
    crash/loop, and safe visual shutdown/restoration. If that cannot be demonstrated, A/C must use a
    non-`winGDI` renderer; independently initializing/terminating tokens is not an acceptable fallback.
+   **M6-T4 result:** the spike window, paint and GDI+ use stayed on one render thread; an injected
+   independent `gdiPlusTerminate()` was detected on the next paint, one reinitialization recovered it,
+   and the service never called `gdiPlusTerminate()`. Native GDI measurement/rendering on the render
+   thread succeeded for Czech, combining, RTL, emoji/surrogate and long-word synthetic runs. The
+   shared-service design remains preferred; M7 must move the existing v1 highlighter onto this service
+   (the v1 provider still owns its own token termination until M7-T4 lands).
 
 The service accepts immutable render snapshots through a thread-safe queue. Snapshots contain only plain
 rectangles/styles or the bounded visible ticker text run—never `TextInfo`, NVDAObject, HDC, or callback
@@ -237,8 +246,11 @@ posted back to NVDA's main thread; native paint events are **not** marshalled th
   M6 re-proves this handler order and the synth-change ordering.
 - Object-highlighting and magnifier suppression use **per-profile, memory-only snapshots** keyed by the
   tuple of active public `config.conf.profiles` identities (`profile.name` values only in memory, covering
-  stacked manual/triggered profiles). The previous key is cached before transition; `prevConf` is used
-  only as data and never logged. A snapshot from one profile stack is never restored into another.
+  stacked manual/triggered profiles). **M6-T1 finding:** the base profile object has `profile.name is
+  None` on NVDA 2026.3.2 while overlay profiles have string names; the tuple therefore includes `None`
+  as the base entry, and `config.reset` replaces profile objects. The previous key is cached before
+  transition; `prevConf` is used only as data and never logged. A snapshot from one profile stack is
+  never restored into another.
 - `pre_configReset` performs the same reading suspension before reset; `post_configReset` re-evaluates
   object intent/snapshots and leaves reading paused. Manual built-in re-enable uses existing gesture
   routing plus the public provider/config state mechanism proven in M6 (bounded watcher only if NVDA
@@ -315,6 +327,11 @@ visual preferences only after explicit resume. No source or reading lease is res
   segment, then set the opposite endpoint from the retained range. Cache the resolved live word/chunk
   range for the current position. If this capability fails or returns an inconsistent range, switch and
   return-to-source fail closed; never substitute character-unit arithmetic or an approximate position.
+  **M6-T2/T7 finding:** `OffsetsTextInfo.moveToCodepointOffset` (used by standard Edit controls) does
+  not reject negative, past-end or huge offsets; it clips/accepts them without raising. Always validate
+  `0 <= offset <= len(segmentText)` before the call and validate the returned text/endpoints after it;
+  base `TextInfo` implementations may raise `ValueError`. Exceptions from mapping can contain text and
+  must still be converted to static error IDs without logging exception text.
 - M6 tests surrogate pairs, combining characters, Word bullet prefixes, UIA text, and mapping failures.
   Codepoint mapping runs only on small bounded segments because the public implementation can iterate
   and re-read text. Per-word ranges need not all be retained: paragraph/chunk anchors plus the current
@@ -333,6 +350,13 @@ visual preferences only after explicit resume. No source or reading lease is res
 - Never touch the clipboard, files, network, screen pixels, or application-specific COM models. Refuse
   password/protected sources before reading their text; generic unavailable feedback must not reveal
   whether hidden characters exist or how many there are.
+  **M6-T2 finding:** a native Win32 `ES_PASSWORD` edit control exposed `NVDAObject.isProtected == True`
+  and `State.PROTECTED`, but a WinForms `UseSystemPasswordChar` edit control exposed
+  `isProtected == False`, no `PROTECTED` state and role `EDITABLETEXT`, although its public
+  `windowStyle` retained `ES_PASSWORD` (`0x20`). M7's pre-extraction refusal must combine the public
+  NVDA protected capability (`isProtected`, `State.PROTECTED`, role `PASSWORDEDIT`) with the generic
+  Edit password-style check (`windowStyle & ES_PASSWORD`) and fail closed if the capability query is
+  inconclusive; never extract first and mask later. M6 did not extract the synthetic password value.
 - TextInfos and NVDAObjects are not used on worker threads. Deadlines are **cooperative checks between
   small calls**, not hard timeouts: Python cannot preempt a COM/property call hung on NVDA's main thread.
   Validate sizes immediately after return, cap retries, and release oversized results. A hostile provider
@@ -380,10 +404,21 @@ ambiguity and SSML parser/log content exposure.
 
 `CallbackCommand.run` already executes on NVDA's main thread. It records only a numeric boundary and
 schedules rectangle/source work with `core.callLater(0)`. M6 tests eSpeak, Windows OneCore, and SAPI 5.
-Where word callbacks are unavailable, use whole-chunk highlighting only if chunk completion is available
-from an end `CallbackCommand` or public `synthDriverHandler.synthDoneSpeaking` with M6-proven
-utterance/session association. Without a reliable completion signal, automatic continuous reading is
-unsupported on that synth: A reports the limitation and B stays manual. **Never invent speech timing.**
+**M6-T3 findings:** `CallbackCommand` ran on the main thread for all three output synths, but direct
+`synthIndexReached`/`synthDoneSpeaking` handlers ran on each synth's background notification thread
+(so reading code must marshal them); OneCore and SAPI 5 delivered separate mid/end callbacks, while
+eSpeak coalesced an intermediate mark/callback to the final index in the probe utterance (verify or use
+chunk-level boundaries per synth); `silence` never invokes callbacks or completion. In `off`, `beeps`,
+and `onDemand`, `pre_speech` still fires but callbacks do not; `speak` while pre-paused clears
+`isPaused` and speaks (so refusal/error feedback must not use it); a synchronous `cancelSpeech()` inside
+`pre_speech` yields reading speech before the external sequence is queued; `setSynth` emits
+`synthChanged` on the main thread; native Shift/Control keyboard gestures queue pause/resume/cancel
+speech effects through `inputCore.manager.executeGesture` (which raises `NoInputGestureAction` after
+queuing for modifier keys). Where word callbacks are unavailable, use whole-chunk highlighting only if
+chunk completion is available from an end `CallbackCommand` or public
+`synthDriverHandler.synthDoneSpeaking` with M6-proven utterance/session association. Without a reliable
+completion signal, automatic continuous reading is unsupported on that synth: A reports the limitation
+and B stays manual. **Never invent speech timing.**
 
 - Starting or resuming owned reading speech cancels conflicting speech deliberately. Stop/switch calls
   the global cancellation API only while this session owns the active utterance; visual cleanup alone
@@ -409,6 +444,12 @@ unsupported on that synth: A reports the limitation and B stays manual. **Never 
 - Re-query `boundingRects` for the acknowledged word/sentence; draw every rectangle of a multi-line
   range, deduplicated, with a solid configurable outline. Do not add a background fill to object
   outlines.
+  **M6-T2 finding:** standard Edit `EditTextInfo.boundingRects` returned correct left/top/width but
+  `height == 0` for every line/word rectangle (7 of 7 multi-line rects and 1 of 1 word rect) on NVDA
+  2026.3.2. Validate positive width and height; when height is zero, derive a generic line-height
+  fallback from measured neighboring line-rect spacing/control line metrics where possible, otherwise
+  continue speech without a visual outline and report the visual limitation once instead of drawing a
+  zero-height or invented rectangle.
 - Supply a temporary reading lease to `MagnifierController`, not merely another `FocusManager` point.
   While active, `_applyTransform` uses an explicit reading source-rectangle path **before** ordinary
   focus/review/mouse sources, including relative-mode mouse tracking. Persisted follow/tracking settings
@@ -466,6 +507,14 @@ unsupported on that synth: A reports the limitation and B stays manual. **Never 
 - M9 chooses the text control only after the M6 wx probe proves styling, range geometry, keyboard
   navigation, NVDA accessibility, Czech text, and magnifier behavior. Public Windows edit-control
   measurements may be used if wx does not expose range geometry.
+  **M6-T5 result:** `wx.richtext` is not importable in NVDA 2026.3.2; an ordinary `wx.TextCtrl` with
+  `TE_MULTILINE | TE_READONLY | TE_RICH2` is exposed to NVDA as a focused read-only
+  `EDITABLETEXT` RichEdit control. `SetStyle` applies foreground/background attributes without
+  changing selection/insertion point; `GetStyle(position, outAttr)` requires the two-argument
+  (output-attribute) form; `GetTextExtent(position)` is unsupported but `GetTextExtent(text)` works;
+  `PositionToXY`/`XYToPosition` and `ShowPosition` auto-scroll work; normal framed windows keep caption,
+  resize and non-topmost behavior, return focus to the source window, and coexist with the add-on
+  magnifier. Use this control choice for M9 unless a later compatibility check disproves it.
 - The reader is already font-scaled but remains subject to active full-screen magnification like any
   other window; v1 does not promise a per-window exclusion from the OS full-screen transform.
 - Closing destroys the window and releases the snapshot. If the reader had focus, restore the previous

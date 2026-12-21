@@ -1,7 +1,8 @@
 # Visual Tools add-on (development)
 
 NVDA add-on providing a public-API full-screen magnifier and per-object outline highlighting.
-Post-v1 reading modes A/C/B are designed but not implemented. Design and approvals are in
+Post-v1 reading modes A/C/B are designed but not implemented; the M6 compatibility spike has been
+executed and is recorded in `docs/M6_READING_REPORT.md`. Design and approvals are in
 `docs/DESIGN.md`; execution evidence is in `docs/M0_REPORT.md` and `docs/SECURITY_AUDIT.md`.
 
 > **Disclaimer:** Visual Tools is an independent add-on and is not affiliated with or endorsed by
@@ -17,7 +18,8 @@ Post-v1 reading modes A/C/B are designed but not implemented. Design and approva
 | M3 highlighter | **done** (provider, rules, click-through overlay, failure recovery) |
 | M4 coordinator/UI | **done** (panels, rule editor, installTasks, profile guards) |
 | M5 release | **in progress** (docs, catalog, bundle, audit #2; manual matrix/Store pending) |
-| M6–M10 reading modes A→C→B | **designed, not started** (`docs/ASSISTIVE_READING_MODES_DESIGN.md`) |
+| M6 reading compatibility spike | **done** (NVDA 2026.3.2; `docs/M6_READING_REPORT.md`) |
+| M7–M10 reading modes A→C→B | **designed, not started** (`docs/ASSISTIVE_READING_MODES_DESIGN.md` v0.4) |
 
 See `CHANGELOG.md` for notable changes.
 
@@ -48,14 +50,15 @@ files.
 - `tools/update-translations.ps1` - refresh `addon/locale/nvda.pot` and merge the Czech catalog.
 - `tools/logaudit/run.ps1` - log-privacy audit: runs the add-on at verbose logging over a window
   with marker text and fails if application content appears in the log or config.
-- `tools/m0/`, `tools/m1/`, `tools/m3/` - milestone scenario runners (dev tooling; not bundled).
-  `tools/m0/` is **historical**: its `M0PROBE` hooks were spike scaffolding that no longer exists
-  in the add-on; the executed evidence is recorded in `docs/M0_REPORT.md`. Current harness:
-  `tools/m3/run.ps1`.
+- `tools/m0/`, `tools/m1/`, `tools/m3/`, `tools/m6/` - milestone scenario runners (dev tooling;
+  not bundled). `tools/m0/` is **historical**: its `M0PROBE` hooks were spike scaffolding that no
+  longer exists in the add-on; the executed evidence is recorded in `docs/M0_REPORT.md`.
+  Current harness: `tools/m3/run.ps1` and `tools/m6/run.ps1` (test-only reading/gesture probes).
 - `docs/` - design, implementation, research, and milestone reports:
   `DESIGN.md` (design document and implementation guardrails), `SECURITY_AUDIT.md`,
   `IMPLEMENTATION_PLAN.md`, `M1_NOTES.md`, `NVDA_HIGHLIGHTING.md`, `M0_REPORT.md`,
   `M5_REPORT.md` (release candidate report and manual matrix status),
+  `M6_READING_REPORT.md` (reading compatibility spike evidence and design updates),
   `ASSISTIVE_READING_MODE_RESEARCH.md` (commercial reading-mode and patent research),
   `ASSISTIVE_READING_MODES_DESIGN.md` (post-v1 A/C/B integration design; implementation M6–M10 in
   `IMPLEMENTATION_PLAN.md`),

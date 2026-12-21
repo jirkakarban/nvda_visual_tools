@@ -1,8 +1,8 @@
 # NVDA Visual Tools — Implementation Plan
 
 > Basis: `DESIGN.md` **v0.16** (D1–D7 resolved, D1 = Option A public-API magnifier) and
-> `ASSISTIVE_READING_MODES_DESIGN.md` **v0.3** (post-v1 reading integration, feasibility, and settings
-> review).
+> `ASSISTIVE_READING_MODES_DESIGN.md` **v0.4** (post-v1 reading integration, feasibility, settings
+> review, and M6 compatibility findings).
 > This plan turns the designs into ordered, verifiable work packages. Task IDs (`M1-T3` etc.) are
 > stable and should appear in commit messages. Milestone gates match DESIGN §15; M0 exit criteria
 > match DESIGN §13 and the `M0_REPORT.md` template.
@@ -209,6 +209,9 @@ pass; bundle submitted to add-on store.
 > `ASSISTIVE_READING_MODES_DESIGN.md`. Entry: the v1 baseline is frozen and the user approves installing
 > the spike/restarting NVDA. Exit: every probe is recorded in `docs/M6_READING_REPORT.md`; failed
 > assumptions change the reading design before M7.
+>
+> **Executed 2026-12-21 (NVDA 2026.3.2):** automated T1–T7 probes pass; evidence and manual-only limits
+> are recorded in `docs/M6_READING_REPORT.md`; the design was updated to v0.4.
 
 | ID | Task | Size | Verifies / produces |
 |---|---|---|---|
@@ -293,10 +296,10 @@ pass; the feature release is packaged with current NVDA compatibility metadata.
 | Vision `enabled` spec-safe reads | M0-T3 | spike evidence | **mandatory guardrail** (§7.5) |
 | Reading architecture: one session, A→C→B, independent v1 features | M7 entry | reading design R1–R5 | **resolved** (`ASSISTIVE_READING_MODES_DESIGN.md`) |
 | Reading settings placement: one Visual Tools category vs a second category | M7 entry | **user** | **resolved** (2026-12-12): one **Visual Tools** category; reading is an embedded section, highlighter stays in Vision |
-| Reading default gestures: NVDA+Control+Shift+R/T/D/Space/X | M6-T6 | compatibility evidence | **stock-verified free** in NVDA 2026.1–2026.3.2 and current add-on; M6 rechecks the pinned release and actual third-party/user remaps |
-| Reading renderer: shared service, no add-on GDI+ termination, reason-based built-in leases | M6-T4 | compatibility evidence | **preferred design**; independent-provider fault must recover safely or select non-`winGDI` renderer |
-| Speech availability and word sync per synth | M6-T3 | compatibility evidence | open; Talk + output-capable synth only for automatic A/B, Manual B fallback, whole-chunk highlighting only with completion notification; no estimated timing/direct Index/SSML |
-| C/B materialized snapshot cap (proposed 250,000 chars) | M6-T2/T7 | measurement | open; post-return bounds and non-mutating Continue after snapshot using retained endpoint; no hard hang guarantee |
+| Reading default gestures: NVDA+Control+Shift+R/T/D/Space/X | M6-T6 | compatibility evidence | **confirmed free** in NVDA 2026.3.2 runtime (403 commands, 22 categories); runtime script dispatch, user-map remap, Input Help suppression and desktop/laptop layouts passed; real UI/menus/third-party add-ons remain manual |
+| Reading renderer: shared service, no add-on GDI+ termination, reason-based built-in leases | M6-T4 | compatibility evidence | **confirmed by M6-T4**: render thread/window/paint, immutable snapshots, GDI+ independent termination detected with one capped re-init recovery, no service `gdiPlusTerminate`; GDI Unicode measurement/render works; M7 must migrate v1 highlighter onto shared service |
+| Speech availability and word sync per synth | M6-T3 | compatibility evidence | **M6-T3 verified**: CallbackCommand main thread, direct synth notifications background thread; OneCore/SAPI5 separate mid/end; eSpeak coalesced an intermediate mark (use chunk fallback/recheck); silence no callbacks; pre-pause cleared by `speak`; external `pre_speech` handoff and native Shift/Control effects verified; no estimated timing/direct Index/SSML |
+| C/B materialized snapshot cap (proposed 250,000 chars) | M6-T2/T7 | measurement | **250,000 retained**: 300k Edit extraction 3.3 ms but eager line-chunk iteration 2.1 s; post-return size/endpoint validation required; `OffsetsTextInfo.moveToCodepointOffset` accepts out-of-range offsets so client bounds checks are mandatory; no hard hang guarantee |
 
 ## 15. Cross-cutting workstreams
 

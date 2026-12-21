@@ -20,6 +20,12 @@ screenCurtainModule = None
 preHandleWindowMessage = None
 WindowMessage = None
 CustomWindow = None
+api = None
+textInfos = None
+speech = None
+speechCommands = None
+speechExtensions = None
+synthDriverHandler = None
 _screenCurtainUnavailableWarned = False
 
 try:
@@ -71,6 +77,38 @@ try:
 	)
 except Exception:
 	log.debugWarning("Visual Tools: winAPI.messageWindow unavailable", exc_info=True)
+
+# Accepted reading-layer public imports (M6-T1). Reading modules consume these module
+# references through nvdaCompat so refactor-prone NVDA APIs stay isolated.
+try:
+	import api  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: api unavailable", exc_info=True)
+
+try:
+	import textInfos  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: textInfos unavailable", exc_info=True)
+
+try:
+	import speech  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: speech unavailable", exc_info=True)
+
+try:
+	import speech.commands as speechCommands  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: speech.commands unavailable", exc_info=True)
+
+try:
+	import speech.extensions as speechExtensions  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: speech.extensions unavailable", exc_info=True)
+
+try:
+	import synthDriverHandler  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: synthDriverHandler unavailable", exc_info=True)
 
 
 #: NVDA 2026.1's winBindings.magnification only wraps the color-effect functions.
