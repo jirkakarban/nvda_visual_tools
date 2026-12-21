@@ -1,9 +1,10 @@
 # Visual Tools add-on (development)
 
 NVDA add-on providing a public-API full-screen magnifier, per-object outline highlighting, and
-post-v1 assistive reading (Read from Here). The M6 compatibility spike is recorded in
+post-v1 assistive reading (Read from Here and Ticker). The M6 compatibility spike is recorded in
 `docs/M6_READING_REPORT.md`; M7 shared reading core + Read from Here implementation status is in
-`docs/M7_READING_REPORT.md` (verified on NVDA 2026.3.2, including live scenarios and 30-minute soak).
+`docs/M7_READING_REPORT.md` (verified on NVDA 2026.3.2, including live scenarios and 30-minute soak);
+M8 Ticker implementation and verification are in `docs/M8_TICKER_REPORT.md`.
 Design and approvals are in `docs/DESIGN.md`; execution evidence is in `docs/M0_REPORT.md` and
 `docs/SECURITY_AUDIT.md`.
 
@@ -22,7 +23,8 @@ Design and approvals are in `docs/DESIGN.md`; execution evidence is in `docs/M0_
 | M5 release | **in progress** (docs, catalog, bundle, audit #2; manual matrix/Store pending) |
 | M6 reading compatibility spike | **done** (NVDA 2026.3.2; `docs/M6_READING_REPORT.md`) |
 | M7 shared reading core + A (Read from Here) | **done** (automated checks + full v1 live regression 23/23 + 12 M7 live scenarios + 30-minute soak; `docs/M7_READING_REPORT.md`) |
-| M8–M10 C → B → combined release | **designed, not started** (`docs/ASSISTIVE_READING_MODES_DESIGN.md` v0.4) |
+| M8 C (Ticker) | **done** (bounded snapshot/Continue, elapsed visual clock, native measurement/render strip, A/C switching, magnifier fixed strip, settings/help/localization, live scenarios + 30-minute visual soak; `docs/M8_TICKER_REPORT.md`) |
+| M9 B (Document Reader) / M10 combined release | **designed, not started** (`docs/ASSISTIVE_READING_MODES_DESIGN.md` v0.4) |
 
 See `CHANGELOG.md` for notable changes.
 
@@ -37,8 +39,9 @@ files.
 - `addon/manifest.ini` - add-on metadata (required).
 - `addon/globalPlugins/nvdaVisualTools/` - global plugin, coordinator, settings panels, public-API
   magnifier (`magnifier/`), shared lazy renderer (`renderService.py`), highlighter window
-  (`highlightWindow.py`), rule engine (`objectTypes.py`), reading core and Read from Here presenter
-  (`reading/` + `readingSettingsPanel.py`), shared config/helpers, `nvdaCompat.py` isolated imports.
+  (`highlightWindow.py`), rule engine (`objectTypes.py`), reading core with Read from Here and
+  Ticker presenters (`reading/` + `readingSettingsPanel.py`), shared config/helpers,
+  `nvdaCompat.py` isolated imports.
 - `addon/visionEnhancementProviders/` - the highlighter provider (M3 core; panel/rule editor M4).
 - `addon/installTasks.py` - restores built-in features on uninstall.
 - `addon/appModules/` - app modules (not used yet).
@@ -57,15 +60,18 @@ files.
 - `tools/m0/`, `tools/m1/`, `tools/m3/`, `tools/m6/` - milestone scenario runners (dev tooling;
   not bundled). `tools/m0/` is **historical**: its `M0PROBE` hooks were spike scaffolding that no
   longer exists in the add-on; the executed evidence is recorded in `docs/M0_REPORT.md`.
-  Current harness: `tools/m3/run.ps1`, `tools/m6/run.ps1` (M6 compatibility/gesture probes), and
+  Current harness: `tools/m3/run.ps1`, `tools/m6/run.ps1` (M6 compatibility/gesture probes),
   `tools/reading/run.ps1` (M7 Read from Here live scenarios and A soak using the isolated
-  `vtReadingM7Probe` add-on and WinForms text fixture).
+  `vtReadingM7Probe` add-on and WinForms text fixture), and `tools/ticker/run.ps1` (M8 Ticker live
+  scenarios, Continue/source-close/curtain/magnifier/leases/privacy checks, and visual soak using
+  the isolated `vtTickerM8Probe` add-on and fixture).
 - `docs/` - design, implementation, research, and milestone reports:
   `DESIGN.md` (design document and implementation guardrails), `SECURITY_AUDIT.md`,
   `IMPLEMENTATION_PLAN.md`, `M1_NOTES.md`, `NVDA_HIGHLIGHTING.md`, `M0_REPORT.md`,
   `M5_REPORT.md` (release candidate report and manual matrix status),
   `M6_READING_REPORT.md` (reading compatibility spike evidence and design updates),
   `M7_READING_REPORT.md` (shared reading core + Read from Here implementation and verification),
+  `M8_TICKER_REPORT.md` (Ticker implementation, live verification and visual soak report),
   `ASSISTIVE_READING_MODE_RESEARCH.md` (commercial reading-mode and patent research),
   `ASSISTIVE_READING_MODES_DESIGN.md` (post-v1 A/C/B integration design; implementation M6–M10 in
   `IMPLEMENTATION_PLAN.md`),
@@ -122,7 +128,8 @@ The live suite covers the log-privacy audit, magnifier scenarios (`tools/m1`), h
 scenarios with screenshot color checks, built-in suppression, rule/context/follow behavior and
 click-through (`tools/m3`), restart persistence and stale-snapshot repair, the isolated uninstall
 restore check, Windows Magnifier conflict refusal, and live construction of the settings panels and
-rule dialog in English and Czech (`tools/verify/panel-probe.ps1`). Per-step logs are saved under a
+rule dialog in English and Czech (`tools/verify/panel-probe.ps1`). Additional milestone harnesses
+are `tools/reading/run.ps1` for Read from Here (A) and `tools/ticker/run.ps1` for Ticker (C). Per-step logs are saved under a
 timestamped directory in `%TEMP%\opencode\vt-verify-run-*`; the command exits non-zero if any step
 fails. Physical multi-monitor/DPI rendering, secure-desktop/UAC behavior, real Add-on Manager GUI
 install/uninstall, and native Czech proofreading still require the manual matrix in

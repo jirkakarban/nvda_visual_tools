@@ -5,7 +5,7 @@ import re
 import time
 from dataclasses import dataclass
 
-from .model import SourceChunk, WordSpan
+from .model import SourceChunk, SourceSnapshot, WordSpan
 
 ES_PASSWORD = 0x20
 DEFAULT_MAX_CHUNK_CHARACTERS = 1200
@@ -267,6 +267,7 @@ class ReadingSource:
 		maxChunkCharacters=DEFAULT_MAX_CHUNK_CHARACTERS,
 		kind="caret",
 		object=None,
+		generation=0,
 	):
 		if startInfo is None:
 			raise SourceError("unavailable")
@@ -284,7 +285,7 @@ class ReadingSource:
 			self._limitInfo.collapse()
 		self._kind = kind
 		self.object = object
-		self._generation = 0
+		self._generation = int(generation)
 		self._invalidated = False
 		self._finished = False
 		self._chunkIndex = 0
@@ -413,6 +414,227 @@ class ReadingSource:
 			return chunk
 		self._finished = True
 		return None
+
+	def load_snapshot(self, maxCharacters):
+		"""Materialize a bounded in-memory snapshot with retained live ranges.
+
+		Loading never mutates the application caret/review position. Reaching the
+		character cap stops at the last retained endpoint and marks the snapshot as
+		truncated so Continue after snapshot can start a new generation there.
+		"""
+		if self._invalidated:
+			raise SourceError("stale")
+		try:
+			limit = int(maxCharacters)
+		except Exception:
+			raise SourceError("invalid_limit")
+		limit = max(1, limit)
+		chunks = []
+		total = 0
+		truncated = False
+		while True:
+			if self._invalidated:
+				raise SourceError("stale")
+			if total >= limit:
+				truncated = not self._finished
+				break
+			priorStart = self.currentStart.copy()
+			priorChunkIndex = self._chunkIndex
+			priorFinished = self._finished
+			try:
+				chunk = self.next_chunk()
+			except SourceError:
+				raise
+			except Exception:
+				raise SourceError("source_error")
+			if chunk is None:
+				break
+			remaining = limit - total
+			if len(chunk.text) <= remaining:
+				chunks.append(chunk)
+				total += len(chunk.text)
+				if total >= limit and not self._finished:
+					truncated = True
+					break
+				continue
+			if chunks:
+				# Stop before this chunk; restore the source cursor so a caller can
+				# continue from the same point if needed.
+				self.currentStart = priorStart
+				self.currentStart.collapse()
+				self._chunkIndex = priorChunkIndex
+				self._finished = priorFinished
+				truncated = True
+				break
+			# A single first chunk exceeds the configured limit: trim it at a
+			# validated codepoint boundary and retain the trimmed end range.
+			keep = max(1, remaining)
+			trimmedRange = self.resolve_range(chunk, 0, keep)
+			if trimmedRange is None:
+				self.currentStart = priorStart
+				self.currentStart.collapse()
+				self._chunkIndex = priorChunkIndex
+				self._finished = priorFinished
+				raise SourceError("mapping_failed")
+			trimmedText = chunk.text[:keep]
+			words = tuple(
+				WordSpan(match.start(), match.end()) for match in _WORD_RE.finditer(trimmedText)
+			)
+			bookmark = None
+			try:
+				bookmark = trimmedRange.bookmark
+			except Exception:
+				pass
+			chunks.append(
+				SourceChunk(
+					index=chunk.index,
+					text=trimmedText,
+					startInfo=chunk.startInfo.copy() if chunk.startInfo is not None else trimmedRange.copy(),
+					rangeInfo=trimmedRange.copy(),
+					bookmark=bookmark,
+					words=words,
+					generation=self._generation,
+				),
+			)
+			total += keep
+			endPoint = trimmedRange.copy()
+			endPoint.collapse(end=True)
+			self.currentStart = endPoint
+			self._finished = self._atOrPastLimit(endPoint)
+			truncated = True
+			break
+		if self._invalidated:
+			raise SourceError("stale")
+		if not chunks:
+			return SourceSnapshot(
+				chunks=(),
+				generation=self._generation,
+				truncated=False,
+				startInfo=self._startInfo.copy(),
+				endpointInfo=self._startInfo.copy(),
+				limitInfo=self._limitInfo.copy() if self._limitInfo is not None else None,
+				object=self.object,
+				kind=self._kind,
+				totalCharacters=0,
+			)
+		firstRange = chunks[0].rangeInfo
+		startPoint = firstRange.copy() if firstRange is not None else chunks[0].startInfo.copy()
+		startPoint.collapse()
+		lastRange = chunks[-1].rangeInfo
+		endPoint = lastRange.copy()
+		endPoint.collapse(end=True)
+		return SourceSnapshot(
+			chunks=tuple(chunks),
+			generation=self._generation,
+			truncated=truncated,
+			startInfo=startPoint,
+			endpointInfo=endPoint,
+			limitInfo=self._limitInfo.copy() if self._limitInfo is not None else None,
+			object=self.object,
+			kind=self._kind,
+			totalCharacters=total,
+		)
+
+	def _validatePoint(self, pointInfo, startPoint=None):
+		if pointInfo is None:
+			return None
+		try:
+			point = pointInfo.copy()
+			point.collapse()
+		except Exception:
+			return None
+		if self._compare(point, point) is None:
+			return None
+		if startPoint is not None:
+			comparison = self._compare(point, startPoint)
+			if comparison is None or comparison < 0:
+				return None
+		return point
+
+	def continue_after_snapshot(self, snapshot):
+		"""Return a new source generation starting at the retained snapshot endpoint.
+
+		The operation reads only retained TextInfo copies; it never consults or
+		mutates the application caret. A stale/invalid endpoint fails closed.
+		"""
+		if self._invalidated or snapshot is None:
+			raise SourceError("stale")
+		if snapshot.generation != self._generation:
+			raise SourceError("stale")
+		startPoint = self._validatePoint(snapshot.endpointInfo)
+		if startPoint is None:
+			raise SourceError("stale_endpoint")
+		if snapshot.startInfo is not None:
+			startCompare = self._compare(startPoint, snapshot.startInfo)
+			if startCompare is not None and startCompare < 0:
+				raise SourceError("stale_endpoint")
+		limitInfo = snapshot.limitInfo if snapshot.limitInfo is not None else self._limitInfo
+		return ReadingSource(
+			startPoint,
+			limitInfo.copy() if limitInfo is not None else None,
+			textInfos=self._textInfos,
+			maxChunkCharacters=self._maxChunkCharacters,
+			kind=self._kind,
+			object=snapshot.object if snapshot.object is not None else self.object,
+			generation=self._generation + 1,
+		)
+
+	def source_from_range(self, rangeInfo, generation=None):
+		"""Create a new source generation starting at a retained range (non-mutating)."""
+		if self._invalidated or rangeInfo is None:
+			raise SourceError("mapping_failed")
+		try:
+			startPoint = rangeInfo.copy()
+			startPoint.collapse()
+		except Exception:
+			raise SourceError("mapping_failed")
+		return ReadingSource(
+			startPoint,
+			self._limitInfo.copy() if self._limitInfo is not None else None,
+			textInfos=self._textInfos,
+			maxChunkCharacters=self._maxChunkCharacters,
+			kind=self._kind,
+			object=self.object,
+			generation=self._generation + 1 if generation is None else int(generation),
+		)
+
+	def source_after_range(self, rangeInfo, generation=None):
+		"""Create a new source generation starting just after a retained range."""
+		if self._invalidated or rangeInfo is None:
+			raise SourceError("mapping_failed")
+		try:
+			startPoint = rangeInfo.copy()
+			startPoint.collapse(end=True)
+		except Exception:
+			raise SourceError("mapping_failed")
+		return ReadingSource(
+			startPoint,
+			self._limitInfo.copy() if self._limitInfo is not None else None,
+			textInfos=self._textInfos,
+			maxChunkCharacters=self._maxChunkCharacters,
+			kind=self._kind,
+			object=self.object,
+			generation=self._generation + 1 if generation is None else int(generation),
+		)
+
+	def resume_after_chunk(self, chunk):
+		"""Reposition an existing source to continue after a retained snapshot chunk."""
+		if self._invalidated or chunk is None or chunk.rangeInfo is None:
+			return False
+		if chunk.generation != self._generation:
+			return False
+		try:
+			anchor = chunk.rangeInfo.copy()
+			anchor.collapse(end=True)
+		except Exception:
+			return False
+		if self._compare(anchor, anchor) is None:
+			return False
+		self.currentStart = anchor.copy()
+		self.currentStart.collapse()
+		self._finished = self._atOrPastLimit(self.currentStart)
+		self._chunkIndex = max(self._chunkIndex, int(getattr(chunk, "index", 0) or 0) + 1)
+		return True
 
 	def seek_chunk(self, currentChunk, direction, unitName="UNIT_SENTENCE"):
 		if currentChunk is None or direction == 0 or self._invalidated:

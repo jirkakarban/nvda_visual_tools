@@ -558,6 +558,31 @@ class RenderService:
 
 	def _registerWindow(self, lease, window):
 		self._windows[lease] = window
+		setService = getattr(window, "setService", None)
+		if callable(setService):
+			try:
+				setService(self, lease)
+			except Exception:
+				pass
+
+	def _notifyWindowDpiChanged(self, lease):
+		"""Render-thread window notification marshalled back to NVDA's main thread."""
+		with self._lock:
+			listener = self._listener
+		if listener is None:
+			return
+		callback = getattr(listener, "onRenderWindowDpiChanged", None)
+		if not callable(callback):
+			return
+		self._dispatchMain(lambda: self._invokeWindowDpiChanged(listener, lease))
+
+	def _invokeWindowDpiChanged(self, listener, lease):
+		try:
+			callback = getattr(listener, "onRenderWindowDpiChanged", None)
+			if callable(callback):
+				callback(lease)
+		except Exception:
+			log.debug("Visual Tools: render window DPI listener failed")
 
 	def _unregisterWindow(self, lease, window):
 		self._windows.pop(lease, None)

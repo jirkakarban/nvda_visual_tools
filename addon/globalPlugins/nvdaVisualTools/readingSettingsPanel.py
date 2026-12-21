@@ -14,6 +14,8 @@ from .reading.settings import (  # noqa: E402
 	GRANULARITIES,
 	MAX_SPEECH_RATE,
 	MIN_SPEECH_RATE,
+	TICKER_MONITORS,
+	TICKER_POSITIONS,
 	InPlaceSettings,
 	load_reading_settings,
 	parse_reading_settings,
@@ -30,6 +32,57 @@ CARET_MODE_LABELS = {
 	"virtual": pgettext("reading source caret mode", "Virtual reading"),
 	"follow": pgettext("reading source caret mode", "Follow source caret"),
 }
+TICKER_POSITION_LABELS = {
+	"top": pgettext("ticker position", "Top"),
+	"bottom": pgettext("ticker position", "Bottom"),
+	"center": pgettext("ticker position", "Center"),
+}
+TICKER_MONITOR_LABELS = {
+	"source": pgettext("ticker monitor", "Source monitor"),
+	"primary": pgettext("ticker monitor", "Primary monitor"),
+}
+
+
+def _availableFontFamilies():
+	try:
+		enumerator = getattr(wx, "FontEnumerator", None)
+		if enumerator is None:
+			return []
+		families = []
+		getter = getattr(enumerator, "GetFacetFamilies", None)
+		if callable(getter):
+			try:
+				families = list(getter(""))
+			except Exception:
+				families = []
+		if not families:
+			getter = getattr(enumerator, "GetFacenames", None)
+			if callable(getter):
+				try:
+					families = list(getter())
+				except Exception:
+					families = []
+		result = []
+		seen = set()
+		for family in families:
+			if not isinstance(family, str):
+				continue
+			name = family.strip()
+			if (
+				not name
+				or name in seen
+				or len(name) > 100
+				or "/" in name
+				or "\\" in name
+				or any(ord(char) < 32 for char in name)
+			):
+				continue
+			seen.add(name)
+			result.append(name)
+		result.sort(key=str.casefold)
+		return result
+	except Exception:
+		return []
 
 
 class ReadingSettingsSection:
@@ -108,6 +161,89 @@ class ReadingSettingsSection:
 			initial=int(self._loaded.inPlace.highlightWidth),
 		)
 		helper.addItem(inPlaceBox, flag=wx.EXPAND)
+		tickerBox = wx.StaticBoxSizer(wx.VERTICAL, boxControl, label=_("Ticker"))
+		tickerControl = tickerBox.GetStaticBox()
+		tickerHelper = guiHelper.BoxSizerHelper(tickerControl, sizer=tickerBox)
+		self.tickerPositionChoice = tickerHelper.addLabeledControl(
+			_("Ticker position"),
+			wx.Choice,
+			choices=[TICKER_POSITION_LABELS[key] for key in TICKER_POSITIONS],
+		)
+		self.tickerPositionChoice.SetSelection(
+			TICKER_POSITIONS.index(self._loaded.ticker.position)
+			if self._loaded.ticker.position in TICKER_POSITIONS
+			else TICKER_POSITIONS.index("bottom"),
+		)
+		self.tickerMonitorChoice = tickerHelper.addLabeledControl(
+			_("Ticker monitor"),
+			wx.Choice,
+			choices=[TICKER_MONITOR_LABELS[key] for key in TICKER_MONITORS],
+		)
+		self.tickerMonitorChoice.SetSelection(
+			TICKER_MONITORS.index(self._loaded.ticker.monitor)
+			if self._loaded.ticker.monitor in TICKER_MONITORS
+			else TICKER_MONITORS.index("source"),
+		)
+		self.tickerWpmSpin = tickerHelper.addLabeledControl(
+			_("Ticker speed (words per minute)"),
+			wx.SpinCtrl,
+			min=20,
+			max=1000,
+			initial=int(self._loaded.ticker.wordsPerMinute),
+		)
+		self.tickerIntervalSpin = tickerHelper.addLabeledControl(
+			_("Ticker update interval (ms)"),
+			wx.SpinCtrl,
+			min=20,
+			max=60,
+			initial=int(self._loaded.ticker.updateIntervalMs),
+		)
+		fontFamilies = _availableFontFamilies()
+		currentFont = self._loaded.ticker.fontFamily
+		if currentFont and currentFont not in fontFamilies:
+			fontFamilies.insert(0, currentFont)
+		if not fontFamilies:
+			fontFamilies = ["Segoe UI"]
+		self.tickerFontChoice = tickerHelper.addLabeledControl(
+			_("Ticker font"),
+			wx.Choice,
+			choices=fontFamilies,
+		)
+		self.tickerFontChoice.SetSelection(
+			fontFamilies.index(currentFont) if currentFont in fontFamilies else 0,
+		)
+		self.tickerFontSizeSpin = tickerHelper.addLabeledControl(
+			_("Ticker font size (pt)"),
+			wx.SpinCtrl,
+			min=8,
+			max=200,
+			initial=int(self._loaded.ticker.fontSizePt),
+		)
+		if colorRowFactory is not None:
+			self.tickerForegroundColorText = colorRowFactory(
+				tickerControl,
+				tickerHelper,
+				_("Ticker foreground color (#RRGGBB)"),
+				self._loaded.ticker.foregroundColor,
+			)
+			self.tickerBackgroundColorText = colorRowFactory(
+				tickerControl,
+				tickerHelper,
+				_("Ticker background color (#RRGGBB)"),
+				self._loaded.ticker.backgroundColor,
+			)
+		else:
+			self.tickerForegroundColorText = tickerHelper.addLabeledControl(
+				_("Ticker foreground color (#RRGGBB)"),
+				wx.TextCtrl,
+				value=self._loaded.ticker.foregroundColor,
+			)
+			self.tickerBackgroundColorText = tickerHelper.addLabeledControl(
+				_("Ticker background color (#RRGGBB)"),
+				wx.TextCtrl,
+				value=self._loaded.ticker.backgroundColor,
+			)
+		helper.addItem(tickerBox, flag=wx.EXPAND)
 		if outerHelper is not None:
 			outerHelper.addItem(box, flag=wx.EXPAND)
 		else:
@@ -161,9 +297,16 @@ class ReadingSettingsSection:
 
 	def isValid(self):
 		color = self.highlightColorText.GetValue().strip()
+		message = None
 		if not shared.isValidColor(color):
 			# Translators: Shown when the reading highlight color field is invalid.
 			message = _("Reading highlight color must use #RRGGBB format.")
+		elif not shared.isValidColor(self.tickerForegroundColorText.GetValue().strip()) or not shared.isValidColor(
+			self.tickerBackgroundColorText.GetValue().strip(),
+		):
+			# Translators: Shown when a ticker color field is invalid.
+			message = _("Ticker colors must use #RRGGBB format.")
+		if message is not None:
 			try:
 				import gui
 				import wx
@@ -193,6 +336,22 @@ class ReadingSettingsSection:
 			highlightWidth=int(self.highlightWidthSpin.GetValue()),
 		)
 		raw = base.to_config_dict()
+		fontSelection = self.tickerFontChoice.GetSelection()
+		fontFamily = (
+			self.tickerFontChoice.GetString(fontSelection)
+			if fontSelection != wx.NOT_FOUND
+			else base.ticker.fontFamily
+		)
+		ticker = {
+			"position": TICKER_POSITIONS[max(0, self.tickerPositionChoice.GetSelection())],
+			"monitor": TICKER_MONITORS[max(0, self.tickerMonitorChoice.GetSelection())],
+			"wordsPerMinute": int(self.tickerWpmSpin.GetValue()),
+			"updateIntervalMs": int(self.tickerIntervalSpin.GetValue()),
+			"fontFamily": fontFamily,
+			"fontSizePt": int(self.tickerFontSizeSpin.GetValue()),
+			"foregroundColor": self.tickerForegroundColorText.GetValue().strip().upper(),
+			"backgroundColor": self.tickerBackgroundColorText.GetValue().strip().upper(),
+		}
 		raw.update(
 			{
 				"followMagnifier": bool(self.followCheck.GetValue()),
@@ -205,6 +364,7 @@ class ReadingSettingsSection:
 					"highlightColor": inPlace.highlightColor,
 					"highlightWidth": inPlace.highlightWidth,
 				},
+				"ticker": ticker,
 			},
 		)
 		settings, errors = parse_reading_settings(raw)

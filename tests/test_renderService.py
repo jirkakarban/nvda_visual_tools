@@ -118,6 +118,7 @@ class FakeListener:
 		self.acquired = []
 		self.released = []
 		self.releaseThreads = []
+		self.dpiChanged = []
 
 	def onRenderLeaseAcquired(self, lease):
 		self.acquired.append(lease)
@@ -125,6 +126,9 @@ class FakeListener:
 	def onRenderLeaseReleased(self, lease):
 		self.released.append(lease)
 		self.releaseThreads.append(threading.get_ident())
+
+	def onRenderWindowDpiChanged(self, lease):
+		self.dpiChanged.append(lease)
 
 
 def _makeWindowClass(records):
@@ -275,6 +279,26 @@ class RenderServiceTests(unittest.TestCase):
 		late = service.acquireLease("reading", Window)
 		self.assertTrue(late.isReleased)
 		self.assertEqual(late.errorType, "service_shutdown")
+
+	def test_window_dpi_notification_is_dispatched_to_listener(self):
+		service, listener = self._service()
+		records = _records()
+		delivered = []
+
+		class WindowWithService(_makeWindowClass(records)):
+			def setService(self, renderService, lease=None):
+				self.renderService = renderService
+				self.lease = lease
+				delivered.append(threading.get_ident())
+
+		lease = service.acquireLease("reading", WindowWithService)
+		self.assertTrue(lease.update(("frame",)))
+		self.assertTrue(records["updated"].wait(2.0))
+		self.assertEqual(len(delivered), 1)
+		service._notifyWindowDpiChanged(lease)
+		self.assertEqual(listener.dpiChanged, [lease])
+		lease.release()
+		self.assertTrue(lease.waitReleased(2.0))
 
 	def test_gdiplus_recovery_is_capped_at_one_per_active_interval(self):
 		service, _listener = self._service()

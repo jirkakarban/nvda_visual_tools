@@ -170,10 +170,30 @@ class Coordinator:
 			object=resolved.object,
 		)
 
-	def _createReadingPresenter(self, controller):
+	def _createReadingPresenter(self, controller, mode=None):
+		from .reading.model import ReadingMode
+
+		if mode == ReadingMode.TICKER:
+			from .reading.ticker import TickerPresenter
+
+			return TickerPresenter(
+				controller,
+				self.renderService,
+				self.magnifier,
+				call_later=wx.CallLater,
+			)
 		from .reading.inPlace import InPlacePresenter
 
 		return InPlacePresenter(controller, self.renderService, self.magnifier)
+
+	def onRenderWindowDpiChanged(self, lease):
+		if self._terminated:
+			return
+		try:
+			if self.reading is not None:
+				self.reading.on_display_change()
+		except Exception:
+			log.debug("Visual Tools: reading DPI change handling failed")
 
 	def _announceReading(self, message):
 		try:
@@ -1156,6 +1176,11 @@ class Coordinator:
 				self.magnifier.refreshDisplay()
 			except Exception:
 				log.debugWarning("Visual Tools: display refresh failed", exc_info=True)
+			try:
+				if self.reading is not None:
+					self.reading.on_display_change()
+			except Exception:
+				log.debugWarning("Visual Tools: reading display refresh failed", exc_info=True)
 
 	# --- profile switches ------------------------------------------------------------------
 

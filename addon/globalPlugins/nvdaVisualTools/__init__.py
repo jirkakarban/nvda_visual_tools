@@ -380,6 +380,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._readingAction("toggle_in_place")
 
 	@script(
+		description=_("Starts or stops Ticker"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+t",
+	)
+	def script_toggleReadingTicker(self, gesture):
+		self._readingAction("toggle_ticker")
+
+	@script(
 		description=_("Pauses or resumes reading"),
 		category=shared.SCRCAT_VISUAL_TOOLS,
 		gesture="kb:NVDA+control+shift+space",
@@ -450,3 +458,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	)
 	def script_returnToReadingPosition(self, gesture):
 		self._readingAction("return_to_source")
+
+	@script(
+		description=_("Continues reading after the current snapshot"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_continueReadingAfterSnapshot(self, gesture):
+		self._readingAction("continue_after_snapshot")

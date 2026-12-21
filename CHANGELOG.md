@@ -33,3 +33,14 @@ and GitHub release tags.
   workflow/repository hardening for public development.
 - Added the M6 reading compatibility spike (`tools/m6/`), updated the assistive reading design to
   v0.4 from its findings, and recorded the executed evidence in `docs/M6_READING_REPORT.md`.
+- Added M7 shared reading core and Read from Here (Read from Here gesture `NVDA+control+shift+r`,
+  live outline and magnifier follow, speech arbitration, Reading settings, privacy/help/catalogs)
+  with evidence in `docs/M7_READING_REPORT.md`.
+- Added M8 Ticker (mode C): bounded in-memory source snapshots with retained endpoints and
+  non-mutating Continue after snapshot, monotonic elapsed-time horizontal ticker with native
+  word-width measurement/cache and visible-run-only rendering, fixed click-through strip layout
+  across work areas, transactional A↔C switching, fixed-strip magnifier follow with manual
+  pan/overview latch, Ticker settings and localized help/catalogs, and the `NVDA+control+shift+t`
+  gesture.
+- Added isolated live probes for Ticker (`tools/ticker/`) covering rendering/focus safety,
+  Continue, curtain, magnifier, nested leases, privacy and the 30-minute visual soak.

@@ -141,6 +141,15 @@ def main():
 		("Reading highlight granularity", None),
 		("Reading highlight color (#RRGGBB)", None),
 		("Reading highlight width (px)", None),
+		("Ticker", None),
+		("Ticker position", None),
+		("Ticker monitor", None),
+		("Ticker speed (words per minute)", None),
+		("Ticker update interval (ms)", None),
+		("Ticker font", None),
+		("Ticker font size (pt)", None),
+		("Ticker foreground color (#RRGGBB)", None),
+		("Ticker background color (#RRGGBB)", None),
 		("Reading diagnostics", None),
 		("Diagnostics", None),
 		("Zoom level (percent)", None),
@@ -200,6 +209,35 @@ def main():
 	]
 	if readingSection.get("caretModeChoices") != expectedCaretModes:
 		failures.append(f"unexpected reading caret mode choices: {readingSection.get('caretModeChoices')!r}")
+	expectedTickerPositions = [
+		expected("Top", "ticker position"),
+		expected("Bottom", "ticker position"),
+		expected("Center", "ticker position"),
+	]
+	if readingSection.get("tickerPositionChoices") != expectedTickerPositions:
+		failures.append(
+			f"unexpected ticker position choices: {readingSection.get('tickerPositionChoices')!r}",
+		)
+	expectedTickerMonitors = [
+		expected("Source monitor", "ticker monitor"),
+		expected("Primary monitor", "ticker monitor"),
+	]
+	if readingSection.get("tickerMonitorChoices") != expectedTickerMonitors:
+		failures.append(
+			f"unexpected ticker monitor choices: {readingSection.get('tickerMonitorChoices')!r}",
+		)
+	if readingSection.get("tickerFontCount", 0) < 1:
+		failures.append("ticker font choices are empty")
+	if not str(readingSection.get("tickerFontChoice") or "").strip():
+		failures.append("ticker font has no selected value")
+	if readingSection.get("tickerWpmRange") != [20, 1000]:
+		failures.append(f"unexpected ticker WPM range: {readingSection.get('tickerWpmRange')!r}")
+	if readingSection.get("tickerIntervalRange") != [20, 60]:
+		failures.append(f"unexpected ticker interval range: {readingSection.get('tickerIntervalRange')!r}")
+	if readingSection.get("tickerFontSizeRange") != [8, 200]:
+		failures.append(
+			f"unexpected ticker font size range: {readingSection.get('tickerFontSizeRange')!r}",
+		)
 	if readingSection.get("rateRange") != [50, 200]:
 		failures.append(f"unexpected reading rate range: {readingSection.get('rateRange')!r}")
 	if readingSection.get("maxSnapshotRange") != [1000, 500000]:

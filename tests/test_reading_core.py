@@ -527,6 +527,127 @@ class SourceTests(unittest.TestCase):
 			)
 		self.assertEqual(raised.exception.reason, "protected")
 
+	def test_bounded_snapshot_cap_continuation_and_non_mutating_endpoint(self):
+		text = "První věta. Druhá věta. Třetí věta. Čtvrtá věta."
+		focus = FakeFocus(text)
+		start = FakeTextInfo(text, 0, 0, obj=focus)
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS, maxChunkCharacters=200)
+		snapshot = source.load_snapshot(20)
+		self.assertTrue(snapshot.truncated)
+		self.assertGreaterEqual(len(snapshot.chunks), 1)
+		self.assertLessEqual(snapshot.totalCharacters, 20)
+		self.assertEqual(snapshot.generation, source.generation)
+		self.assertEqual("".join(chunk.text for chunk in snapshot.chunks), text[: snapshot.totalCharacters])
+		self.assertIsNone(focus.lastCaret)
+		self.assertNotIn("První", repr(snapshot))
+		firstGeneration = source.generation
+		continued = source.continue_after_snapshot(snapshot)
+		self.assertEqual(continued.generation, firstGeneration + 1)
+		rest = continued.load_snapshot(1000)
+		self.assertGreaterEqual(rest.totalCharacters, 1)
+		self.assertEqual(snapshot.chunks[0].generation, firstGeneration)
+		self.assertEqual(rest.chunks[0].generation, continued.generation)
+		self.assertIsNone(focus.lastCaret)
+		# Every chunk maps its words through its own retained live range.
+		for chunk in list(snapshot.chunks) + list(rest.chunks):
+			sourceForChunk = source if chunk in snapshot.chunks else continued
+			mapped = sourceForChunk.resolve_word(chunk, 0)
+			self.assertIsNotNone(mapped)
+			span = chunk.words[0]
+			self.assertEqual(mapped.text, chunk.text[span.start:span.end])
+		# Snapshot repr never leaks document text or live objects.
+		self.assertNotIn("Druhá", repr(rest))
+
+	def test_snapshot_trims_oversized_first_chunk_and_continues_from_endpoint(self):
+		text = "Alpha beta gamma delta."
+		focus = FakeFocus(text)
+		start = FakeTextInfo(text, 0, 0, obj=focus)
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS, maxChunkCharacters=100)
+		snapshot = source.load_snapshot(10)
+		self.assertTrue(snapshot.truncated)
+		self.assertEqual(snapshot.totalCharacters, 10)
+		self.assertEqual(snapshot.chunks[0].text, "Alpha beta")
+		self.assertEqual(snapshot.chunks[0].words[1], model.WordSpan(6, 10))
+		rest = source.continue_after_snapshot(snapshot).load_snapshot(100)
+		self.assertEqual(rest.totalCharacters, len(text) - 10)
+		self.assertTrue(rest.chunks[0].text.startswith(" "))
+		self.assertEqual(rest.chunks[0].text.strip(), "gamma delta.")
+		self.assertIsNone(focus.lastCaret)
+
+	def test_snapshot_selection_limit_and_stale_endpoint_fail_closed(self):
+		text = "First sentence. Second sentence."
+		start = FakeTextInfo(text, 0, 0)
+		limit = FakeTextInfo(text, 15, 15)
+		source = sourceMod.ReadingSource(start, limit, textInfos=TEXTINFOS)
+		snapshot = source.load_snapshot(1000)
+		self.assertFalse(snapshot.truncated)
+		self.assertEqual("".join(chunk.text for chunk in snapshot.chunks), text[:15])
+		self.assertIsNotNone(snapshot.endpointInfo)
+		# Invalidated source and missing endpoint fail closed.
+		source.invalidate("source changed")
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			source.continue_after_snapshot(snapshot)
+		self.assertEqual(raised.exception.reason, "stale")
+		source2 = sourceMod.ReadingSource(FakeTextInfo(text, 0, 0), textInfos=TEXTINFOS)
+		snapshot2 = model.SourceSnapshot(
+			chunks=(),
+			generation=source2.generation,
+			endpointInfo=None,
+		)
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			source2.continue_after_snapshot(snapshot2)
+		self.assertEqual(raised.exception.reason, "stale_endpoint")
+
+	def test_snapshot_mapping_failure_and_range_sources(self):
+		text = "Broken mapping target."
+		start = FakeTextInfo(text, 0, 0, failure="mapping")
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS, maxChunkCharacters=100)
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			source.load_snapshot(8)
+		self.assertEqual(raised.exception.reason, "mapping_failed")
+		# Valid snapshot chunks can seed range sources and resume after a chunk.
+		text2 = "One sentence. Two sentence."
+		source2 = sourceMod.ReadingSource(FakeTextInfo(text2, 0, 0), textInfos=TEXTINFOS)
+		snapshot = source2.load_snapshot(1000)
+		chunk = snapshot.chunks[0]
+		wordRange = source2.resolve_word(chunk, 0)
+		fromRange = source2.source_from_range(wordRange)
+		self.assertEqual(fromRange.generation, source2.generation + 1)
+		resumed = fromRange.next_chunk()
+		self.assertIsNotNone(resumed)
+		self.assertTrue(resumed.text.startswith("One"))
+		self.assertTrue(source2.resume_after_chunk(chunk))
+		after = source2.next_chunk()
+		self.assertIsNotNone(after)
+		self.assertTrue(after.text.startswith("Two") or after.text.strip().startswith("Two"))
+
+	def test_large_document_bounded_snapshot_and_repeated_continuation(self):
+		text = ("Large sentence with words and Czech těžký text. " * 120).strip()
+		focus = FakeFocus(text)
+		start = FakeTextInfo(text, 0, 0, obj=focus)
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS, maxChunkCharacters=180)
+		current = source
+		snapshots = []
+		while True:
+			snapshot = current.load_snapshot(1000)
+			self.assertLessEqual(snapshot.totalCharacters, 1000)
+			snapshots.append(snapshot)
+			if not snapshot.truncated:
+				break
+			current = current.continue_after_snapshot(snapshot)
+			self.assertLessEqual(len(snapshots), 40)
+		self.assertGreaterEqual(len(snapshots), 3)
+		# Generations strictly increase and no snapshot expansion exceeded the cap.
+		generations = [snapshot.generation for snapshot in snapshots]
+		self.assertEqual(generations, sorted(set(generations)))
+		self.assertEqual(generations[-1] - generations[0], len(snapshots) - 1)
+		self.assertIsNone(focus.lastCaret)
+		# Every retained chunk maps its endpoints inside its own generation.
+		for snapshot in snapshots:
+			chunk = snapshot.chunks[0]
+			self.assertIsNotNone(chunk.rangeInfo)
+			self.assertEqual(chunk.generation, snapshot.generation)
+
 	def test_scroll_range_into_view_is_best_effort_and_non_mutating(self):
 		class ScrollObj:
 			def __init__(self):
@@ -974,10 +1095,19 @@ class FakeChunk:
 
 
 class FakeSource:
-	def __init__(self, chunks=None, mappingFailure=False, caretFailure=False):
+	def __init__(
+		self,
+		chunks=None,
+		mappingFailure=False,
+		caretFailure=False,
+		generation=0,
+		snapshotTruncated=False,
+		continuationChunks=None,
+		continuationTruncated=False,
+	):
 		self.chunks = list(chunks or [])
 		self.index = 0
-		self.generation = 0
+		self.generation = generation
 		self._invalidated = False
 		self.mappingFailure = mappingFailure
 		self.caretFailure = caretFailure
@@ -985,12 +1115,24 @@ class FakeSource:
 		self.returnedPositions = []
 		self.invalidations = []
 		self.seekCalls = []
+		self.snapshotTruncated = snapshotTruncated
+		self.continuationChunks = continuationChunks
+		self.continuationTruncated = continuationTruncated
+		self.snapshotLoads = []
+		self.snapshotError = None
+		self.continueError = None
+		self.continueCalls = 0
+		self.resumeChunkCalls = []
+		self.resumeFailure = False
+		self.sourceFromRangeCalls = []
+		self.nextChunkCalls = 0
 
 	@property
 	def finished(self):
 		return self.index >= len(self.chunks)
 
 	def next_chunk(self, preferred_unit=None):
+		self.nextChunkCalls += 1
 		if self._invalidated or self.index >= len(self.chunks):
 			return None
 		chunk = self.chunks[self.index]
@@ -998,6 +1140,74 @@ class FakeSource:
 		chunk.generation = self.generation
 		self.index += 1
 		return chunk
+
+	def load_snapshot(self, maxCharacters):
+		self.snapshotLoads.append(maxCharacters)
+		if self.snapshotError is not None:
+			raise sourceMod.SourceError(self.snapshotError)
+		if self._invalidated:
+			raise sourceMod.SourceError("stale")
+		sourceChunks = list(self.chunks[self.index :]) if self.index < len(self.chunks) else list(self.chunks)
+		selected = []
+		total = 0
+		for chunk in sourceChunks:
+			if total >= maxCharacters:
+				break
+			chunk.generation = self.generation
+			selected.append(chunk)
+			total += len(chunk.text)
+		truncated = bool(self.snapshotTruncated and self.index < len(self.chunks))
+		if self.index >= len(self.chunks) and len(sourceChunks) > len(selected):
+			truncated = True
+		self.index = len(self.chunks)
+		return model.SourceSnapshot(
+			chunks=tuple(selected),
+			generation=self.generation,
+			truncated=truncated or (self.snapshotTruncated and self.continuationChunks is not None),
+			startInfo="start",
+			endpointInfo="endpoint" if selected else None,
+			limitInfo=None,
+			object=None,
+			kind="caret",
+			totalCharacters=total,
+		)
+
+	def continue_after_snapshot(self, snapshot):
+		self.continueCalls += 1
+		if self._invalidated:
+			raise sourceMod.SourceError("stale")
+		if self.continueError is not None:
+			raise sourceMod.SourceError(self.continueError)
+		if snapshot is None or snapshot.endpointInfo is None:
+			raise sourceMod.SourceError("stale_endpoint")
+		chunks = (
+			list(self.continuationChunks)
+			if self.continuationChunks is not None
+			else list(self.chunks[self.index :])
+		)
+		return FakeSource(
+			chunks,
+			generation=self.generation + 1,
+			snapshotTruncated=self.continuationTruncated,
+		)
+
+	def source_from_range(self, rangeInfo, generation=None):
+		self.sourceFromRangeCalls.append(rangeInfo)
+		if self._invalidated or rangeInfo is None:
+			raise sourceMod.SourceError("mapping_failed")
+		return FakeSource(
+			list(self.chunks[self.index :] if self.index < len(self.chunks) else self.chunks),
+			mappingFailure=self.mappingFailure,
+			caretFailure=self.caretFailure,
+			generation=self.generation + 1 if generation is None else int(generation),
+			snapshotTruncated=self.snapshotTruncated,
+			continuationChunks=self.continuationChunks,
+			continuationTruncated=self.continuationTruncated,
+		)
+
+	def resume_after_chunk(self, chunk):
+		self.resumeChunkCalls.append(chunk)
+		return not self.resumeFailure
 
 	def seek_chunk(self, currentChunk, direction, unitName="UNIT_SENTENCE"):
 		self.seekCalls.append((direction, unitName))
@@ -1032,6 +1242,9 @@ class FakeSource:
 		self._invalidated = True
 		return self.generation
 
+	def resume_from_snapshot(self, snapshot):
+		return True
+
 
 class FakePresenter:
 	def __init__(self):
@@ -1062,6 +1275,85 @@ class FakePresenter:
 
 	def set_follow_magnifier(self, enabled):
 		self.calls.append(("set_follow", enabled))
+
+
+class FakePresenterError(Exception):
+	def __init__(self, reason):
+		super().__init__(reason)
+		self.reason = reason
+
+
+class FakeTickerPresenter:
+	def __init__(self):
+		self.calls = []
+		self.stageError = None
+		self.commitError = None
+		self.openError = None
+		self.resumeResult = True
+		self.seekResult = True
+		self.openCalls = []
+		self.seekCalls = []
+		self.prepareSnapshots = []
+
+	def prepare(self, **kwargs):
+		self.calls.append(("prepare", kwargs))
+		self.prepareSnapshots.append(kwargs.get("snapshot"))
+		if self.stageError is not None and kwargs.get("snapshot") is not None:
+			raise self.stageError
+
+	def stage(self, linearWord=0, now=None):
+		self.calls.append(("stage", linearWord))
+		if self.stageError is not None:
+			raise self.stageError
+		return True
+
+	def commit(self, *, playing=True, visible=True, now=None):
+		self.calls.append(("commit", playing, visible))
+		if self.commitError is not None:
+			raise self.commitError
+		return True
+
+	def open(self, linearWord=0, *, visible=True, playing=True, now=None):
+		self.calls.append(("open", linearWord, visible, playing))
+		self.openCalls.append((linearWord, visible, playing))
+		if self.openError is not None:
+			raise self.openError
+		return True
+
+	def pause_clock(self, **kwargs):
+		self.calls.append(("pause_clock",))
+
+	def resume_clock(self, **kwargs):
+		self.calls.append(("resume_clock",))
+		return self.resumeResult
+
+	def show_strip(self):
+		self.calls.append(("show_strip",))
+		return True
+
+	def seek(self, linearWord, *, playing=None, now=None):
+		self.calls.append(("seek", linearWord, playing))
+		self.seekCalls.append((linearWord, playing))
+		return self.seekResult
+
+	def apply_settings(self, **kwargs):
+		self.calls.append(("apply_settings", kwargs))
+
+	def follow_reading_position(self):
+		self.calls.append(("follow",))
+
+	def set_follow_magnifier(self, enabled):
+		self.calls.append(("set_follow", enabled))
+
+	def on_display_change(self):
+		self.calls.append(("display_change",))
+		return True
+
+	def hide(self):
+		self.calls.append(("hide",))
+
+	def release(self):
+		self.calls.append(("release",))
 
 
 class FakeSpeechEngine:
@@ -1555,7 +1847,7 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 
 	def test_switch_mode_failure_rolls_back_paused_and_shutdown_idempotent(self):
 		self.assertTrue(self.controller.start())
-		self.assertFalse(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.READER))
 		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
 		self.assertEqual(self.controller.diagnostics()["errorId"], "mode_unavailable")
 		self.assertTrue(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
@@ -1563,6 +1855,351 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 		self.controller.shutdown_for_removal()
 		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
 		self.assertGreaterEqual(self.speech.unregistered, 1)
+
+
+class TickerControllerTests(ControllerTestCase):
+	def setUp(self):
+		super().setUp()
+		self.tickerPresenter = FakeTickerPresenter()
+		self.source.snapshotTruncated = True
+		self.source.continuationChunks = _chunks()
+		self.controller = self._makeTickerController()
+
+	def _makeTickerController(self, source_factory=None, tickerPresenter=None, presenter=None):
+		ticker = tickerPresenter or self.tickerPresenter
+		basePresenter = presenter or self.presenter
+
+		def factory(controller, mode=None):
+			if mode == model.ReadingMode.TICKER:
+				return ticker
+			return basePresenter
+
+		return controllerMod.ReadingController(
+			source_factory=source_factory or (lambda: self.source),
+			speech_engine=self.speech,
+			presenter_factory=factory,
+			settings_provider=lambda: self.settings,
+			announce=self.announcements.append,
+			show_unavailable_dialog=self.dialogs.append,
+			call_later=self.scheduler,
+			curtain_query=lambda: self.curtain,
+		)
+
+	def test_ticker_start_is_visual_only_without_speech_or_dialog(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.speech.calls, [])
+		self.assertEqual(self.dialogs, [])
+		self.assertEqual(self.source.snapshotLoads, [250000])
+		prepare = [call for call in self.tickerPresenter.calls if call[0] == "prepare"]
+		self.assertEqual(len(prepare), 1)
+		self.assertIsNotNone(prepare[0][1]["snapshot"])
+		self.assertEqual(self.tickerPresenter.openCalls, [(0, True, True)])
+		state = self.controller.diagnostics()
+		self.assertEqual(state["mode"], "ticker")
+		self.assertTrue(state["snapshotTruncated"])
+		self.assertEqual(state["snapshotCharacters"], sum(len(chunk.text) for chunk in _chunks()))
+		self.assertFalse(state["speechAvailable"])
+		self.assertEqual(state["speechReason"], "not_applicable")
+		self.assertEqual(state["counts"]["snapshots"], 1)
+		live = self.scheduler.live()
+		self.assertEqual(len(live), 1)
+		self.assertEqual(live[0].delay, controllerMod.CURTAIN_POLL_MS)
+		self.assertNotIn("Hello", repr(state))
+		# Same-mode activation is idempotent; toggling stops cleanly.
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.toggle_ticker())
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertTrue(any(call[0] == "release" for call in self.tickerPresenter.calls))
+		self.assertEqual(self.scheduler.live(), [])
+		self.assertIsNone(self.controller._snapshot)
+
+	def test_ticker_pause_resume_and_external_speech_is_ignored(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.pause("user"))
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertTrue(any(call[0] == "pause_clock" for call in self.tickerPresenter.calls))
+		self.assertFalse(any(call[0] == "hide" for call in self.tickerPresenter.calls))
+		# External announcements, speech-mode changes, and synth changes do not affect C.
+		self.controller.on_external_speech()
+		self.controller.on_speech_paused(True)
+		self.controller.on_speech_canceled(False)
+		self.controller.on_synth_changed()
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.speech.calls, [])
+		self.assertTrue(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertTrue(any(call[0] == "resume_clock" for call in self.tickerPresenter.calls))
+		self.controller.on_external_speech()
+		self.controller.on_synth_changed()
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.speech.calls, [])
+
+	def test_ticker_anchor_navigation_return_and_end(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.controller._onTickerAnchor(self.tickerPresenter, 1, 0, 1)
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], 1)
+		self.assertGreaterEqual(self.controller.diagnostics()["counts"]["words"], 1)
+		self.assertTrue(self.controller.return_to_source())
+		self.assertEqual(self.source.returnedPositions[-1], (0, 1, False))
+		self.assertIn("Returned to the reading position.", self.announcements)
+		self.assertTrue(self.controller.next_sentence())
+		self.assertEqual(self.tickerPresenter.seekCalls[-1], (2, True))
+		self.assertEqual(self.controller.diagnostics()["chunkIndex"], 1)
+		self.assertTrue(self.controller.previous_sentence())
+		self.assertEqual(self.tickerPresenter.seekCalls[-1], (0, True))
+		self.assertEqual(self.controller.diagnostics()["chunkIndex"], 0)
+		self.assertFalse(self.controller.previous_sentence())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertTrue(self.controller.next_sentence())
+		self.assertFalse(self.controller.next_sentence())
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.announcements.count("Reading finished."), 1)
+		# Stale presenter end callback after stop is ignored.
+		self.controller._onTickerEnd(self.tickerPresenter)
+		self.assertEqual(self.announcements.count("Reading finished."), 1)
+
+	def test_ticker_source_change_hides_pauses_and_resume_stops(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.on_foreground_change())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")
+		self.assertEqual(self.controller.diagnostics()["errorId"], "source_changed")
+		self.assertTrue(any(call[0] == "hide" for call in self.tickerPresenter.calls))
+		self.assertEqual(self.source.invalidations, ["foreground_changed"])
+		self.assertFalse(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertIn("The reading position is no longer available.", self.announcements)
+		self.assertEqual(self.speech.calls, [])
+
+	def test_ticker_curtain_suspend_and_explicit_resume_recreates_at_current_word(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.controller._onTickerAnchor(self.tickerPresenter, 1, 0, 1)
+		self.curtain = True
+		timer = self.controller._curtainTimer
+		self.scheduler.fire(timer)
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "screen_curtain")
+		self.assertTrue(any(call[0] == "release" for call in self.tickerPresenter.calls))
+		self.curtain = False
+		self.assertFalse(self.controller.on_secure_desktop(False))
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+		self.assertTrue(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.tickerPresenter.openCalls[-1], (1, True, True))
+		self.assertEqual(self.speech.calls, [])
+
+	def test_ticker_continue_after_snapshot_replaces_generation_transactionally(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.controller._onTickerAnchor(self.tickerPresenter, 1, 0, 1)
+		oldSource = self.source
+		oldGeneration = self.controller.diagnostics()["generation"]
+		self.assertTrue(self.controller.continue_after_snapshot())
+		self.assertEqual(oldSource.continueCalls, 1)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(self.controller.diagnostics()["generation"], oldGeneration + 1)
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], 0)
+		self.assertEqual(self.controller.diagnostics()["chunkIndex"], 0)
+		self.assertEqual(self.controller.diagnostics()["counts"]["continues"], 1)
+		self.assertGreater(self.tickerPresenter.calls.count(("stage", 0)), 0)
+		self.assertTrue(any(call[0] == "commit" for call in self.tickerPresenter.calls))
+		self.assertTrue(any(call[0] == "release" for call in self.tickerPresenter.calls))
+		self.assertEqual(oldSource.returnedPositions, [])
+		self.assertEqual(self.speech.calls, [])
+		# Stale generation cannot continue again from a non-truncated snapshot.
+		self.assertFalse(self.controller.continue_after_snapshot())
+		self.assertIn("No further snapshot is available to continue.", self.announcements)
+
+	def test_ticker_continue_paused_keeps_paused_state(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.pause("user"))
+		self.assertTrue(self.controller.continue_after_snapshot())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		commit = [call for call in self.tickerPresenter.calls if call[0] == "commit"][-1]
+		self.assertEqual(commit, ("commit", False, True))
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "user")
+
+	def test_ticker_continue_mapping_or_stale_failure_rolls_back_paused(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.controller._onTickerAnchor(self.tickerPresenter, 1, 0, 1)
+		generation = self.controller.diagnostics()["generation"]
+		self.source.continueError = "mapping_failed"
+		releaseBefore = sum(1 for call in self.tickerPresenter.calls if call[0] == "release")
+		self.assertFalse(self.controller.continue_after_snapshot())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["generation"], generation)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "mapping_failed")
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "continue_failed")
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], 1)
+		self.assertIn("The reading position could not be mapped.", self.announcements)
+		# The old presenter is paused at the same word and was not released.
+		self.assertEqual(sum(1 for call in self.tickerPresenter.calls if call[0] == "release"), releaseBefore)
+		self.assertTrue(any(call[0] == "pause_clock" for call in self.tickerPresenter.calls))
+		self.source.continueError = "stale_endpoint"
+		self.assertFalse(self.controller.continue_after_snapshot())
+		self.assertEqual(self.controller.diagnostics()["errorId"], "stale_endpoint")
+		self.assertIn("The reading position is no longer available.", self.announcements)
+
+	def test_ticker_continue_presenter_failure_rolls_back_and_stops_at_end(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.tickerPresenter.stageError = FakePresenterError("visual_unavailable")
+		self.assertFalse(self.controller.continue_after_snapshot())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "visual_unavailable")
+		self.assertIn("Ticker is unavailable for this text.", self.announcements)
+		# Empty continuation snapshot at the document end finishes normally once.
+		self.tickerPresenter.stageError = None
+		self.source.continuationChunks = []
+		self.controller.resume()
+		self.assertFalse(self.controller.continue_after_snapshot())
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.announcements.count("Reading finished."), 1)
+
+	def test_ticker_switch_from_a_uses_current_acknowledged_word(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.IN_PLACE))
+		token = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.controller.on_speech_boundary(token, 1)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(len(self.source.sourceFromRangeCalls), 1)
+		self.assertEqual(self.source.sourceFromRangeCalls[0], "word:6:12")
+		self.assertTrue(any(call[0] == "release" for call in self.presenter.calls))
+		self.assertTrue(any(call[0] == "stage" for call in self.tickerPresenter.calls))
+		self.assertTrue(any(call[0] == "commit" for call in self.tickerPresenter.calls))
+		self.assertEqual(self.controller.diagnostics()["counts"]["switches"], 1)
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], 0)
+		self.assertFalse(self.speech.ownsUtterance)
+		self.assertEqual(self.controller.diagnostics()["speechReason"], "not_applicable")
+		# Switching back to A verifies mapping and speech start at the current visual word.
+		self.controller._onTickerAnchor(self.tickerPresenter, 0, 0, 0)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
+		self.assertEqual(self.controller.mode, model.ReadingMode.IN_PLACE)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertTrue(self.controller._source.resumeChunkCalls)
+		speak = [call for call in self.speech.calls if call[0] == "speak"][-1][1]
+		self.assertEqual(speak["startWordIndex"], 0)
+		self.assertTrue(self.speech.ownsUtterance)
+		self.assertEqual(self.controller.diagnostics()["counts"]["switches"], 2)
+		self.assertEqual(len(self.scheduler.live()), 2)
+
+	def test_ticker_switch_failures_roll_back_old_view_paused(self):
+		# A -> C presenter failure keeps A paused and does not release its presenter.
+		self.assertTrue(self.controller.start(model.ReadingMode.IN_PLACE))
+		self.tickerPresenter.stageError = FakePresenterError("visual_unavailable")
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.IN_PLACE)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "visual_unavailable")
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "switch_failed")
+		self.assertFalse(any(call[0] == "release" for call in self.presenter.calls))
+		self.assertIn("Ticker is unavailable for this text.", self.announcements)
+		# A -> C mapping failure leaves A paused with mapping_failed.
+		self.tickerPresenter.stageError = None
+		self.controller.resume()
+		self.source.mappingFailure = True
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.IN_PLACE)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "mapping_failed")
+		self.assertIn("The reading position could not be mapped.", self.announcements)
+
+	def test_ticker_to_a_failure_and_speech_unavailable_roll_back_paused(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.presenter.showResult = False
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "mapping_failed")
+		self.assertFalse(any(call[0] == "release" for call in self.tickerPresenter.calls))
+		# Explicit resume can switch once mapping works.
+		self.presenter.showResult = True
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
+		self.assertEqual(self.controller.mode, model.ReadingMode.IN_PLACE)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		# Speech unavailable refuses C -> A and leaves C paused at the same position.
+		self.controller.stop("user")
+		self.tickerPresenter = FakeTickerPresenter()
+		self.source = FakeSource(_chunks(), snapshotTruncated=True)
+		self.controller = self._makeTickerController()
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.speech._availability = model.SpeechAvailability(False, "mode_off")
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "speech_unavailable")
+		self.assertIn("Speech is not available for reading right now.", self.announcements)
+
+	def test_ticker_presenter_start_failure_cleans_up_without_speech(self):
+		self.tickerPresenter.stageError = FakePresenterError("unrenderable")
+		self.assertFalse(self.controller.start(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "unrenderable")
+		self.assertTrue(any(call[0] == "release" for call in self.tickerPresenter.calls))
+		self.assertEqual(self.speech.calls, [])
+		self.assertEqual(self.dialogs, [])
+		# Renderer/window failure during open fails closed with a static message.
+		self.tickerPresenter = FakeTickerPresenter()
+		self.tickerPresenter.openError = FakePresenterError("visual_unavailable")
+		self.controller = self._makeTickerController()
+		self.assertFalse(self.controller.start(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "visual_unavailable")
+		self.assertIn("Ticker is unavailable for this text.", self.announcements)
+
+	def test_ticker_return_on_stop_uses_current_visual_word_and_error_is_generic(self):
+		self.settings = settingsMod.ReadingSettings(returnToSourceOnStop=True)
+		self.controller = self._makeTickerController()
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.controller._onTickerAnchor(self.tickerPresenter, 1, 0, 1)
+		self.assertTrue(self.controller.stop("user"))
+		self.assertEqual(self.source.returnedPositions, [(0, 1, False)])
+		self.settings = settingsMod.ReadingSettings(returnToSourceOnStop=True)
+		self.source = FakeSource(_chunks(), snapshotTruncated=True)
+		self.tickerPresenter = FakeTickerPresenter()
+		self.controller = self._makeTickerController()
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.controller._onTickerAnchor(self.tickerPresenter, 0, 0, 0)
+		self.controller._onTickerFailed(self.tickerPresenter, "update_failed")
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "update_failed")
+		self.assertTrue(any(call[0] == "hide" for call in self.tickerPresenter.calls))
+		self.assertTrue(self.controller.stop("user"))
+		self.assertEqual(self.source.returnedPositions, [])
+
+	def test_ticker_live_settings_display_change_and_follow(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		updated = self.settings.with_updates(
+			sourceCaretMode="follow",
+			maxSnapshotCharacters=1000,
+			returnToSourceOnStop=True,
+			followMagnifier=False,
+			ticker=settingsMod.TickerSettings(position="top", wordsPerMinute=240, fontSizePt=48),
+		)
+		self.assertTrue(self.controller.update_settings(updated))
+		live = self.controller.settings
+		self.assertEqual(live.ticker.position, "top")
+		self.assertEqual(live.ticker.wordsPerMinute, 240)
+		self.assertEqual(live.ticker.fontSizePt, 48)
+		self.assertFalse(self.controller.diagnostics()["followMagnifier"])
+		self.assertEqual(live.sourceCaretMode, "virtual")
+		self.assertEqual(live.maxSnapshotCharacters, 250000)
+		self.assertFalse(live.returnToSourceOnStop)
+		self.assertTrue(any(call[0] == "apply_settings" for call in self.tickerPresenter.calls))
+		self.assertIn(("set_follow", False), self.tickerPresenter.calls)
+		self.assertTrue(self.controller.on_display_change())
+		self.assertIn(("display_change",), self.tickerPresenter.calls)
+		self.assertTrue(self.controller.follow_reading_position())
+		self.assertIn(("follow",), self.tickerPresenter.calls)
+		self.assertIn("Following reading position.", self.announcements)
+		# Slower/faster adjusts the visual ticker rate for C without speech changes.
+		before = self.controller.settings.ticker.wordsPerMinute
+		self.assertTrue(self.controller.change_rate(10))
+		self.assertEqual(self.controller.settings.ticker.wordsPerMinute, before + 10)
+		self.assertIn("Ticker speed 250 words per minute", self.announcements)
+		self.assertEqual(self.speech.calls, [])
 
 
 if __name__ == "__main__":

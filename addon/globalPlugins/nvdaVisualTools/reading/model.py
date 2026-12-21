@@ -130,6 +130,73 @@ class SourceChunk:
 
 
 @dataclass
+class SourceSnapshot:
+	"""Bounded, memory-only snapshot shared by C (Ticker) and B (Document Reader).
+
+	Chunks retain their bounded live source ranges for mapping, switching, and
+	return-to-source. The snapshot never stores application titles, bookmarks, or
+	session identifiers, and its repr omits all document text and live objects.
+	"""
+
+	chunks: tuple = ()
+	generation: int = 0
+	truncated: bool = False
+	startInfo: Any = field(default=None, repr=False)
+	endpointInfo: Any = field(default=None, repr=False)
+	limitInfo: Any = field(default=None, repr=False)
+	object: Any = field(default=None, repr=False)
+	kind: str = "caret"
+	totalCharacters: int = 0
+
+	def __post_init__(self):
+		self.chunks = tuple(self.chunks)
+
+	@property
+	def wordCount(self):
+		return sum(len(chunk.words) for chunk in self.chunks)
+
+	def __repr__(self):
+		return "<SourceSnapshot chunks=%d generation=%d truncated=%s characters=%d>" % (
+			len(self.chunks),
+			self.generation,
+			self.truncated,
+			self.totalCharacters,
+		)
+
+
+@dataclass(frozen=True)
+class TickerSnapshot:
+	"""Immutable plain-data snapshot for the render thread (bounded visible run only)."""
+
+	sequence: int
+	bounds: tuple
+	words: tuple
+	progress: float = 0.0
+	fontFamily: str = "Segoe UI"
+	fontSizePt: int = 36
+	foregroundColor: str = "#FFFFFF"
+	backgroundColor: str = "#000000"
+	padding: int = 0
+
+	def __post_init__(self):
+		object.__setattr__(self, "bounds", tuple(int(value) for value in self.bounds))
+		object.__setattr__(self, "words", tuple(str(word) for word in self.words))
+		try:
+			progress = float(self.progress)
+		except Exception:
+			progress = 0.0
+		object.__setattr__(self, "progress", max(0.0, min(1.0, progress)))
+
+	def __repr__(self):
+		return "<TickerSnapshot sequence=%d bounds=%r words=%d progress=%.3f>" % (
+			self.sequence,
+			self.bounds,
+			len(self.words),
+			self.progress,
+		)
+
+
+@dataclass
 class ReadingSession:
 	sessionId: int
 	mode: ReadingMode = ReadingMode.IN_PLACE
@@ -143,6 +210,8 @@ class ReadingSession:
 	wordIndex: int = 0
 	chunkIndex: int = 0
 	followMagnifier: bool = True
+	snapshotTruncated: bool = False
+	snapshotCharacters: int = 0
 
 	def diagnostic_state(self):
 		return {
@@ -156,4 +225,6 @@ class ReadingSession:
 			"errorId": self.errorId,
 			"wordIndex": self.wordIndex,
 			"chunkIndex": self.chunkIndex,
+			"snapshotTruncated": self.snapshotTruncated,
+			"snapshotCharacters": self.snapshotCharacters,
 		}

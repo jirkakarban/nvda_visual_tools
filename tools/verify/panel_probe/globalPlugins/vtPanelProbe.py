@@ -89,6 +89,14 @@ def _readingSectionSummary(section):
 				"granularityChoice",
 				"highlightColorText",
 				"highlightWidthSpin",
+				"tickerPositionChoice",
+				"tickerMonitorChoice",
+				"tickerWpmSpin",
+				"tickerIntervalSpin",
+				"tickerFontChoice",
+				"tickerFontSizeSpin",
+				"tickerForegroundColorText",
+				"tickerBackgroundColorText",
 				"diagnostics",
 			)
 		},
@@ -100,6 +108,18 @@ def _readingSectionSummary(section):
 		"caretModeChoices": section.caretModeChoice.GetStrings()
 		if hasattr(section, "caretModeChoice")
 		else [],
+		"tickerPositionChoices": section.tickerPositionChoice.GetStrings()
+		if hasattr(section, "tickerPositionChoice")
+		else [],
+		"tickerMonitorChoices": section.tickerMonitorChoice.GetStrings()
+		if hasattr(section, "tickerMonitorChoice")
+		else [],
+		"tickerFontChoice": section.tickerFontChoice.GetStringSelection()
+		if hasattr(section, "tickerFontChoice")
+		else "",
+		"tickerFontCount": section.tickerFontChoice.GetCount()
+		if hasattr(section, "tickerFontChoice")
+		else 0,
 		"rateRange": [section.rateSpin.GetMin(), section.rateSpin.GetMax()]
 		if hasattr(section, "rateSpin")
 		else [],
@@ -108,6 +128,15 @@ def _readingSectionSummary(section):
 		else [],
 		"highlightWidthRange": [section.highlightWidthSpin.GetMin(), section.highlightWidthSpin.GetMax()]
 		if hasattr(section, "highlightWidthSpin")
+		else [],
+		"tickerWpmRange": [section.tickerWpmSpin.GetMin(), section.tickerWpmSpin.GetMax()]
+		if hasattr(section, "tickerWpmSpin")
+		else [],
+		"tickerIntervalRange": [section.tickerIntervalSpin.GetMin(), section.tickerIntervalSpin.GetMax()]
+		if hasattr(section, "tickerIntervalSpin")
+		else [],
+		"tickerFontSizeRange": [section.tickerFontSizeSpin.GetMin(), section.tickerFontSizeSpin.GetMax()]
+		if hasattr(section, "tickerFontSizeSpin")
 		else [],
 	}
 

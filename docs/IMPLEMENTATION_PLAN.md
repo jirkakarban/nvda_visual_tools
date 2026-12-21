@@ -247,6 +247,12 @@ foundation needed by C/B. C/B gestures are not bound until their presenters exis
 
 ## 11. M8 — C (Ticker)
 
+> **Status (2026-12-22):** M8-T1–T6 complete on `feature/assistive_reading`; 291 unit/static/release
+> tests, bundle build (152,581 bytes), full v1/panel live regression (23/23), M7 Read from Here
+> regression (12/12 functional scenarios), all seven M8 Ticker live scenarios, and the 30-minute
+> visual soak pass on NVDA 2026.3.2. Evidence and remaining manual matrix items are in
+> `M8_TICKER_REPORT.md`.
+
 **Entry:** M7 gate passed. **Exit:** C starts/switches/stops from the shared position, scrolls without
 speech or focus theft, and preserves rendering/magnifier safety.
 

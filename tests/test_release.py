@@ -420,6 +420,7 @@ class ManifestTests(unittest.TestCase):
 					if keyword.arg == "gesture" and isinstance(keyword.value, ast.Constant):
 						gestures[node.name] = keyword.value.value
 		self.assertEqual(gestures.get("script_toggleReadingInPlace"), "kb:NVDA+control+shift+r")
+		self.assertEqual(gestures.get("script_toggleReadingTicker"), "kb:NVDA+control+shift+t")
 		self.assertEqual(gestures.get("script_toggleReadingPause"), "kb:NVDA+control+shift+space")
 		self.assertEqual(gestures.get("script_stopReading"), "kb:NVDA+control+shift+x")
 		for optional in (
@@ -431,19 +432,21 @@ class ManifestTests(unittest.TestCase):
 			"script_decreaseReadingRate",
 			"script_followReadingPosition",
 			"script_returnToReadingPosition",
+			"script_continueReadingAfterSnapshot",
 		):
 			self.assertIn(optional, scripts)
 			self.assertNotIn(optional, gestures)
-		# C/B gestures stay unbound until their presenters exist.
-		self.assertNotIn("kb:NVDA+control+shift+t", gestures.values())
+		# B stays unbound until its presenter exists.
 		self.assertNotIn("kb:NVDA+control+shift+d", gestures.values())
 
 	def test_manifest_descriptions_mention_reading_and_locale_manifest_matches(self):
 		values = manifest_values()
 		self.assertIn("Read from Here", values["description"])
+		self.assertIn("Ticker", values["description"])
 		csManifest = (ROOT / "addon/locale/cs/manifest.ini").read_text(encoding="utf-8")
 		self.assertIn("description", csManifest)
 		self.assertIn("Číst odtud", csManifest)
+		self.assertIn("Běžící řádek", csManifest)
 		self.assertEqual(set(manifest_values()), {"summary", "description", "changelog", "author", "url", "docFileName", "minimumNVDAVersion", "lastTestedNVDAVersion", "version", "name"})
 
 	def test_reading_privacy_no_content_logging_or_persistence(self):
@@ -455,7 +458,16 @@ class ManifestTests(unittest.TestCase):
 			self.assertNotIn("log.exception", text, path.name)
 			self.assertNotIn("print(", text, path.name)
 		forbidden = ("clipboard", "OpenClipboard", "SendInput", "ocr", "OCR")
-		for name in ("controller.py", "source.py", "speech.py", "inPlace.py", "model.py", "settings.py"):
+		for name in (
+			"controller.py",
+			"source.py",
+			"speech.py",
+			"inPlace.py",
+			"ticker.py",
+			"readingOverlay.py",
+			"model.py",
+			"settings.py",
+		):
 			text = (readingDir / name).read_text(encoding="utf-8")
 			self.assertNotRegex(text, r"(?m)^\s*(?:import|from)\s+_magnifier", name)
 			for token in forbidden:
@@ -507,10 +519,15 @@ class DocumentationTests(unittest.TestCase):
 			"200 ms",
 			"Read from Here",
 			"NVDA+control+shift+r",
+			"NVDA+control+shift+t",
 			"NVDA+control+shift+space",
 			"NVDA+control+shift+x",
 			"Virtual reading",
 			"Reading highlight granularity",
+			"Ticker",
+			"NVDA+control+shift+t",
+			"Ticker position",
+			"Ticker speed (words per minute)",
 		),
 		"cs": (
 			"Windows 10 nebo 11",
@@ -528,10 +545,14 @@ class DocumentationTests(unittest.TestCase):
 			"200 ms",
 			"Číst odtud",
 			"NVDA+control+shift+r",
+			"NVDA+control+shift+t",
 			"NVDA+control+shift+space",
 			"NVDA+control+shift+x",
 			"Virtuální čtení",
 			"Granularita zvýraznění čtení",
+			"Běžící řádek",
+			"Umístění běžícího řádku",
+			"Rychlost běžícího řádku (slova za minutu)",
 		),
 	}
 
