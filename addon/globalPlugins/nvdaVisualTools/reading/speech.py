@@ -63,6 +63,10 @@ def evaluate_speech_availability(speechModule, synthModule, ignorePause=False):
 			return SpeechAvailability(False, "unsupported")
 		if done not in notifications or indexReached not in notifications:
 			return SpeechAvailability(False, "unsupported")
+		# Completion is driven by the end CallbackCommand (index callback path).
+		# synthDoneSpeaking is only a required notification capability here: it has no
+		# public utterance identifier, and using it for completion caused a stale done
+		# from the previous utterance to complete a newly started chunk on OneCore.
 		return SpeechAvailability(True, "ok")
 	except Exception:
 		return SpeechAvailability(False, "error")
@@ -117,6 +121,7 @@ class SpeechEngine:
 		self._expectOwnSpeech = 0
 		self._expectOwnPause = 0
 		self._announcementDepth = 0
+		self._modalDialogDepth = 0
 		self._externalSpeechEpoch = 0
 		self._suppressSpeechCanceled = False
 		self._ownsUtterance = False
@@ -162,7 +167,6 @@ class SpeechEngine:
 			(getattr(self._extensions, "pre_speechCanceled", None), self._onPreSpeechCanceled),
 			(getattr(self._extensions, "speechCanceled", None), self._onSpeechCanceled),
 			(getattr(self._extensions, "post_speechPaused", None), self._onPostSpeechPaused),
-			(getattr(self._synthModule, "synthDoneSpeaking", None), self._onSynthDoneSpeaking),
 			(getattr(self._synthModule, "synthChanged", None), self._onSynthChanged),
 		)
 		for action, handler in targets:
@@ -199,6 +203,14 @@ class SpeechEngine:
 		finally:
 			self._announcementDepth = max(0, self._announcementDepth - 1)
 
+	def runModalDialog(self, callback):
+		"""Run a modal NVDA dialog; its own focus/speech announcements are not external speech."""
+		self._modalDialogDepth += 1
+		try:
+			return callback()
+		finally:
+			self._modalDialogDepth = max(0, self._modalDialogDepth - 1)
+
 	def captureGlobalPause(self):
 		state = self._currentState()
 		wasPaused = bool(state is not None and getattr(state, "isPaused", False))
@@ -219,12 +231,10 @@ class SpeechEngine:
 		if state is None or bool(getattr(state, "isPaused", False)):
 			return False
 		try:
-			isSpeaking = getattr(self._speech, "isSpeaking", None)
-			if callable(isSpeaking) and isSpeaking():
-				return False
-		except Exception:
-			return False
-		try:
+			# A modal NVDA error dialog (and our own status fallback) may itself speak while
+			# the pre-existing pause is temporarily cleared; those announcements are guarded
+			# as dialog/own speech and do not increment the external-speech epoch. Restoring
+			# the user's paused state may therefore stop that dialog announcement.
 			self._speech.pauseSpeech(True)
 			return True
 		except Exception:
@@ -436,8 +446,8 @@ class SpeechEngine:
 	# --- public notification handlers -----------------------------------------------------
 
 	def _onPreSpeech(self, speechSequence=None, **kwargs):
-		if self._announcementDepth > 0:
-			# One of the add-on's own status announcements; it is not external speech.
+		if self._modalDialogDepth > 0 or self._announcementDepth > 0:
+			# Modal NVDA dialog announcements or one of our own status announcements; not external.
 			return
 		if self._expectOwnSpeech > 0:
 			self._expectOwnSpeech -= 1
@@ -452,7 +462,10 @@ class SpeechEngine:
 	def _onSpeechCanceled(self, **kwargs):
 		if self._suppressSpeechCanceled:
 			return
-		self._externalSpeechEpoch += 1
+		if self._modalDialogDepth == 0:
+			# A modal dialog's own speech may cancel the pre-existing pause as part of
+			# displaying the dialog; that is not an external announcement takeover.
+			self._externalSpeechEpoch += 1
 		wasOwned = self._ownsUtterance or self._ownsPause
 		self._activeToken = None
 		self._activeSynth = None
@@ -472,26 +485,6 @@ class SpeechEngine:
 		else:
 			self._ownsPause = False
 		self._notify("on_speech_paused", switch, owned)
-
-	def _onSynthDoneSpeaking(self, synth=None, **kwargs):
-		if synth is not None:
-			try:
-				if synth is not self._synthModule.getSynth():
-					return
-			except Exception:
-				return
-		if not self._isMainThread():
-			self._callAfter(lambda: self._handleSynthDone(synth))
-		else:
-			self._handleSynthDone(synth)
-
-	def _handleSynthDone(self, synth):
-		token = self._activeToken
-		if token is None or not self._ownsUtterance:
-			return
-		if synth is not None and self._activeSynth is not None and synth is not self._activeSynth:
-			return
-		self._schedule(lambda: self._deliverComplete(token, "synth_done"))
 
 	def _onSynthChanged(self, synth=None, audioOutputDevice=None, isFallback=False, **kwargs):
 		if not self._isMainThread():

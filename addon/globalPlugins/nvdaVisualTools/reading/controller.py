@@ -187,6 +187,12 @@ class ReadingController:
 					self._logger.debug("Visual Tools: reading announcement guard failed")
 		return callback()
 
+	def _runModalDialog(self, callback):
+		runner = getattr(self._speechEngine, "runModalDialog", None)
+		if callable(runner):
+			return runner(callback)
+		return callback()
+
 	def _speechAvailability(self):
 		try:
 			result = self._speechEngine.availability()
@@ -209,7 +215,7 @@ class ReadingController:
 		try:
 			if callable(self._showUnavailableDialog):
 				try:
-					self._showUnavailableDialog(message)
+					self._runModalDialog(lambda: self._showUnavailableDialog(message))
 					return
 				except Exception:
 					if self._logger is not None:

@@ -504,10 +504,12 @@ class SourceTests(unittest.TestCase):
 		now = [10.0]
 		guard = sourceMod.OwnCaretGuard(timeout=0.25, clock=lambda: now[0])
 		guard.expect()
+		# One updateCaret can emit multiple caret/selection events within the window.
 		self.assertTrue(guard.consume())
-		self.assertFalse(guard.consume())
+		self.assertTrue(guard.consume())
 		guard.expect()
 		now[0] = 11.0
+		self.assertFalse(guard.consume())
 		self.assertFalse(guard.consume())
 
 	def test_is_password_capability_is_refused_before_extraction(self):
@@ -715,21 +717,35 @@ class SpeechTests(unittest.TestCase):
 		env.synthEvents.synthDoneSpeaking.notify(synth=env.engine._synthModule.getSynth())
 		self.assertEqual(sum(1 for event in self.logs if event[0] == "complete"), 1)
 
-	def test_synth_done_completion_is_marshaled_and_associated(self):
+	def test_stale_synth_done_speaking_cannot_complete_current_or_next_utterance(self):
 		env = self._makeEngine()
 		events = []
 		env.engine.set_listener(
 			SimpleNamespace(on_speech_complete=lambda *args: events.append(args)),
 		)
-		env.engine._isMainThread = lambda: False
-		env.engine.speak_chunk(token=2, text="Hi", words=(model.WordSpan(0, 2),))
+		env.engine.speak_chunk(token=1, text="Hi", words=(model.WordSpan(0, 2),))
+		seq = env.calls["speak"][-1]
+		callbacks = [item for item in seq if isinstance(item, env.commands.CallbackCommand)]
+		callbacks[-1].run()
+		for callback in env.scheduled:
+			callback()
+		env.scheduled.clear()
+		self.assertEqual(events, [(1, "end_callback")])
+		env.engine.speak_chunk(token=2, text="Next", words=(model.WordSpan(0, 4),))
+		# A synthDoneSpeaking notification without a public utterance ID must not complete the
+		# newly started chunk (OneCore can deliver the previous utterance's done late).
 		env.synthEvents.synthDoneSpeaking.notify(synth=env.engine._synthModule.getSynth())
-		self.assertEqual(env.after, env.after)
-		self.assertTrue(env.after)
-		env.after.pop()()
-		self.assertTrue(env.scheduled)
-		env.scheduled.pop()()
-		self.assertEqual(events, [(2, "synth_done")])
+		for callback in env.scheduled:
+			callback()
+		env.scheduled.clear()
+		self.assertEqual(events, [(1, "end_callback")])
+		self.assertTrue(env.engine.ownsUtterance)
+		seq = env.calls["speak"][-1]
+		callbacks = [item for item in seq if isinstance(item, env.commands.CallbackCommand)]
+		callbacks[-1].run()
+		for callback in env.scheduled:
+			callback()
+		self.assertEqual(events, [(1, "end_callback"), (2, "end_callback")])
 
 	def test_pause_resume_cancel_native_and_cancel_owned_safety(self):
 		env = self._makeEngine()
@@ -832,6 +848,40 @@ class SpeechTests(unittest.TestCase):
 		token2 = env.engine.captureGlobalPause()
 		env.state.isPaused = False
 		self.assertTrue(env.engine.restoreGlobalPause(token2))
+		self.assertEqual(env.calls["pause"], [True])
+
+	def test_modal_dialog_speech_is_not_external_and_pause_can_be_restored(self):
+		env = self._makeEngine()
+		events = []
+		env.engine.set_listener(
+			SimpleNamespace(
+				on_external_speech=lambda: events.append("external"),
+				on_speech_boundary=lambda *args: None,
+			),
+		)
+		env.state.isPaused = True
+		token = env.engine.captureGlobalPause()
+		env.state.isPaused = False
+		env.speech.isSpeaking = lambda: True
+
+		def showDialog():
+			# NVDA dialog speech while paused first cancels the pre-existing pause.
+			env.engine._onSpeechCanceled()
+			env.speech.speak(["Visual Tools Reading dialog"])
+
+		env.engine.runModalDialog(showDialog)
+		self.assertEqual(events, [])
+		epochBefore = env.engine._externalSpeechEpoch
+		self.assertTrue(env.engine.restoreGlobalPause(token))
+		self.assertEqual(env.calls["pause"], [True])
+		self.assertEqual(env.engine._externalSpeechEpoch, epochBefore)
+		# Genuine external speech after the modal still blocks pause restoration.
+		env.state.isPaused = True
+		token2 = env.engine.captureGlobalPause()
+		env.state.isPaused = False
+		env.speech.speak(["External announcement"])
+		self.assertEqual(events, ["external"])
+		self.assertFalse(env.engine.restoreGlobalPause(token2))
 		self.assertEqual(env.calls["pause"], [True])
 
 	def test_boundary_callback_ignores_stale_lower_word_index(self):
@@ -1364,6 +1414,8 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 		self.assertFalse(self.controller.on_caret_event())
 		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
 		self.assertEqual(self.source.invalidations, [])
+		# Expire the own-caret expectation window; a later caret event is user/source activity.
+		self.controller._ownCaretGuard._until = 0.0
 		self.assertTrue(self.controller.on_caret_event())
 		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
 		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")

@@ -3,7 +3,7 @@
 NVDA add-on providing a public-API full-screen magnifier, per-object outline highlighting, and
 post-v1 assistive reading (Read from Here). The M6 compatibility spike is recorded in
 `docs/M6_READING_REPORT.md`; M7 shared reading core + Read from Here implementation status is in
-`docs/M7_READING_REPORT.md` (automated verification green; live NVDA verification pending approval).
+`docs/M7_READING_REPORT.md` (verified on NVDA 2026.3.2, including live scenarios and 30-minute soak).
 Design and approvals are in `docs/DESIGN.md`; execution evidence is in `docs/M0_REPORT.md` and
 `docs/SECURITY_AUDIT.md`.
 
@@ -21,7 +21,7 @@ Design and approvals are in `docs/DESIGN.md`; execution evidence is in `docs/M0_
 | M4 coordinator/UI | **done** (panels, rule editor, installTasks, profile guards) |
 | M5 release | **in progress** (docs, catalog, bundle, audit #2; manual matrix/Store pending) |
 | M6 reading compatibility spike | **done** (NVDA 2026.3.2; `docs/M6_READING_REPORT.md`) |
-| M7 shared reading core + A (Read from Here) | **implementation complete; automated checks green; live NVDA verification pending approval** (`docs/M7_READING_REPORT.md`) |
+| M7 shared reading core + A (Read from Here) | **done** (automated checks + full v1 live regression 23/23 + 12 M7 live scenarios + 30-minute soak; `docs/M7_READING_REPORT.md`) |
 | M8–M10 C → B → combined release | **designed, not started** (`docs/ASSISTIVE_READING_MODES_DESIGN.md` v0.4) |
 
 See `CHANGELOG.md` for notable changes.
@@ -57,7 +57,9 @@ files.
 - `tools/m0/`, `tools/m1/`, `tools/m3/`, `tools/m6/` - milestone scenario runners (dev tooling;
   not bundled). `tools/m0/` is **historical**: its `M0PROBE` hooks were spike scaffolding that no
   longer exists in the add-on; the executed evidence is recorded in `docs/M0_REPORT.md`.
-  Current harness: `tools/m3/run.ps1` and `tools/m6/run.ps1` (test-only reading/gesture probes).
+  Current harness: `tools/m3/run.ps1`, `tools/m6/run.ps1` (M6 compatibility/gesture probes), and
+  `tools/reading/run.ps1` (M7 Read from Here live scenarios and A soak using the isolated
+  `vtReadingM7Probe` add-on and WinForms text fixture).
 - `docs/` - design, implementation, research, and milestone reports:
   `DESIGN.md` (design document and implementation guardrails), `SECURITY_AUDIT.md`,
   `IMPLEMENTATION_PLAN.md`, `M1_NOTES.md`, `NVDA_HIGHLIGHTING.md`, `M0_REPORT.md`,

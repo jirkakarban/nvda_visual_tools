@@ -217,6 +217,25 @@ class RenderServiceTests(unittest.TestCase):
 		self.assertEqual(compatState.terminateCalls, 0)
 		self.assertTrue(compatState.tokenActive)
 
+	def test_update_accepts_immutable_snapshot_object(self):
+		from dataclasses import dataclass
+
+		@dataclass(frozen=True)
+		class Snapshot:
+			sequence: int
+			rects: tuple = ()
+
+		service, _listener = self._service()
+		records = _records()
+		Window = _makeWindowClass(records)
+		lease = service.acquireLease("reading", Window)
+		snapshot = Snapshot(1, ((1, 2, 3, 4),))
+		self.assertTrue(lease.update(snapshot))
+		self.assertTrue(records["updated"].wait(2.0))
+		self.assertIs(lease.snapshot, snapshot)
+		lease.release()
+		self.assertTrue(lease.waitReleased(2.0))
+
 	def test_releasing_one_reason_keeps_other_lease_outstanding(self):
 		service, listener = self._service()
 		records = _records()

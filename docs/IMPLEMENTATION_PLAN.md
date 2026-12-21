@@ -225,9 +225,10 @@ pass; bundle submitted to add-on store.
 
 ## 10. M7 - Shared reading core + A (Read from Here)
 
-> **Status (2026-12-21):** M7-T1–T7 implemented on `feature/assistive_reading`; unit/static/release
-> checks and bundle build pass (243 tests). Live NVDA verification and soak (M7-T8) are pending
-> explicit approval; see `M7_READING_REPORT.md`.
+> **Status (2026-12-21):** M7-T1–T8 complete on `feature/assistive_reading`; 247 unit/static/release
+> tests, bundle build, full v1 live regression (23/23), all M7 Read from Here live scenarios, and
+> the 30-minute A soak pass on NVDA 2026.3.2. Evidence and remaining manual matrix items are in
+> `M7_READING_REPORT.md`.
 
 **Entry:** M6 report accepted; v1 regression tests still green. **Exit:** A works end-to-end with public
 APIs, safe lifecycle, direct gestures, English/Czech UI, and the shared session/source/speech/renderer

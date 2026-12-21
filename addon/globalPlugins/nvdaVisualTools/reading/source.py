@@ -28,27 +28,27 @@ class ResolvedStart:
 
 
 class OwnCaretGuard:
-	"""Tag controller-initiated caret updates so their events do not invalidate the source."""
+	"""Tag controller-initiated caret updates so their events do not invalidate the source.
+
+	A single public TextInfo.updateCaret() call can emit more than one caret/selection event
+	on real controls, so the guard accepts any caret event within its short expectation window.
+	"""
 
 	def __init__(self, timeout=0.25, clock=time.monotonic):
 		self._timeout = timeout
 		self._clock = clock
-		self._pending = 0
 		self._until = 0.0
 
 	def expect(self):
-		self._pending += 1
 		self._until = self._clock() + self._timeout
 
 	def consume(self):
-		if self._pending > 0 and self._clock() <= self._until:
-			self._pending -= 1
+		if self._until and self._clock() <= self._until:
 			return True
-		self._pending = 0
+		self._until = 0.0
 		return False
 
 	def reset(self):
-		self._pending = 0
 		self._until = 0.0
 
 

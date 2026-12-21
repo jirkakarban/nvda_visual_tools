@@ -103,7 +103,14 @@ class RenderLease:
 		return getattr(window, "handle", None) if window is not None else None
 
 	def update(self, items):
-		snapshot = items if isinstance(items, tuple) else tuple(items)
+		if isinstance(items, tuple):
+			snapshot = items
+		elif isinstance(items, list):
+			snapshot = tuple(items)
+		else:
+			# Frozen primitive snapshot objects (for example ReadingSnapshot) are immutable
+			# by contract and are passed through unchanged to the owning window.
+			snapshot = items
 		with self._lock:
 			if self._releaseRequested or self._releasedEvent.is_set():
 				return False
