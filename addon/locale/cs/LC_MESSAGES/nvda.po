@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: nvdaVisualTools 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/jirkakarban/nvda_visual_tools/"
 "issues\n"
-"POT-Creation-Date: 2026-12-21 23:30+0100\n"
+"POT-Creation-Date: 2026-12-22 01:04+0100\n"
 "PO-Revision-Date: 2026-12-14 00:00+0100\n"
 "Last-Translator: Jiri Karban <jirka.karban@gmail.com>\n"
 "Language-Team: Czech\n"
@@ -171,6 +171,30 @@ msgstr "Barva textu běžícího řádku (#RRGGBB)"
 msgid "Ticker background color (#RRGGBB)"
 msgstr "Barva pozadí běžícího řádku (#RRGGBB)"
 
+msgid "Document Reader"
+msgstr "Čtečka dokumentů"
+
+msgid "Read Document Reader aloud when speech is available"
+msgstr "Číst Čtečku dokumentů nahlas, když je řeč dostupná"
+
+msgid "Auto-scroll Document Reader during automatic reading"
+msgstr "Automaticky posouvat Čtečku dokumentů při automatickém čtení"
+
+msgid "Document Reader font"
+msgstr "Písmo Čtečky dokumentů"
+
+msgid "Document Reader font size (pt)"
+msgstr "Velikost písma Čtečky dokumentů (pt)"
+
+msgid "Document Reader foreground color (#RRGGBB)"
+msgstr "Barva textu Čtečky dokumentů (#RRGGBB)"
+
+msgid "Document Reader background color (#RRGGBB)"
+msgstr "Barva pozadí Čtečky dokumentů (#RRGGBB)"
+
+msgid "Document Reader highlight color (#RRGGBB)"
+msgstr "Barva zvýraznění Čtečky dokumentů (#RRGGBB)"
+
 msgid "Reading diagnostics"
 msgstr "Diagnostika čtení"
 
@@ -240,6 +264,10 @@ msgstr "Barva zvýraznění čtení musí mít formát #RRGGBB."
 #. Translators: Shown when a ticker color field is invalid.
 msgid "Ticker colors must use #RRGGBB format."
 msgstr "Barvy běžícího řádku musí být ve formátu #RRGGBB."
+
+#. Translators: Shown when a Document Reader color field is invalid.
+msgid "Document Reader colors must use #RRGGBB format."
+msgstr "Barvy Čtečky dokumentů musí být ve formátu #RRGGBB."
 
 #. Translators: Title of the invalid reading color message.
 msgid "Invalid color"
@@ -652,6 +680,9 @@ msgstr "Spustí nebo zastaví Číst odtud"
 msgid "Starts or stops Ticker"
 msgstr "Spustí nebo zastaví Běžící řádek"
 
+msgid "Starts or stops Document Reader"
+msgstr "Spustí nebo zastaví Čtečku dokumentů"
+
 msgid "Pauses or resumes reading"
 msgstr "Pozastaví nebo obnoví čtení"
 
@@ -743,6 +774,21 @@ msgstr "Na aktuální pozici není dostupný žádný čitelný text."
 msgid "The reading position could not be mapped."
 msgstr "Pozici čtení se nepodařilo namapovat."
 
+msgid "Document Reader settings are invalid."
+msgstr "Nastavení Čtečky dokumentů je neplatné."
+
+msgid "Document Reader is unavailable."
+msgstr "Čtečka dokumentů není dostupná."
+
+msgid "Manual reading."
+msgstr "Ruční čtení."
+
+msgid "The reading position is no longer available."
+msgstr "Pozice čtení již není dostupná."
+
+msgid "End of snapshot. Use Continue after snapshot to read further."
+msgstr "Konec snímku. Pro další čtení použijte Pokračovat po snímku."
+
 #. Translators: Ticker cannot render readable text for this position.
 msgid "Ticker is unavailable for this text."
 msgstr "Běžící řádek není pro tento text dostupný."
@@ -755,9 +801,6 @@ msgstr "Tento režim čtení zatím není dostupný."
 
 msgid "Reading finished."
 msgstr "Čtení dokončeno."
-
-msgid "The reading position is no longer available."
-msgstr "Pozice čtení již není dostupná."
 
 #, python-brace-format
 msgid "Ticker speed {speed} words per minute"
@@ -782,6 +825,42 @@ msgstr "Obrys čtení není pro tento text dostupný."
 #. Translators: Ticker magnifier follow limitation on a secondary display.
 msgid "Magnifier reading follow is available on the primary display only."
 msgstr "Sledování čtení lupou je dostupné pouze na primárním displeji."
+
+msgid "Reader text"
+msgstr "Text čtečky"
+
+msgid "Manual"
+msgstr "Ruční"
+
+msgid "Reading status"
+msgstr "Stav čtení"
+
+msgid "Play/Pause"
+msgstr "Přehrát/Pozastavit"
+
+msgid "Stop"
+msgstr "Zastavit"
+
+msgid "Previous"
+msgstr "Předchozí"
+
+msgid "Next"
+msgstr "Další"
+
+msgid "Slower"
+msgstr "Pomaleji"
+
+msgid "Faster"
+msgstr "Rychleji"
+
+msgid "Close"
+msgstr "Zavřít"
+
+msgid "Automatic"
+msgstr "Automatické"
+
+msgid "Visual Tools Document Reader"
+msgstr "Čtečka dokumentů Vizuálních nástrojů"
 
 msgid "Visual Tools Reading Highlight"
 msgstr "Zvýraznění čtení Vizuálních nástrojů"

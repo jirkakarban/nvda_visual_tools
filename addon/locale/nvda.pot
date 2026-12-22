@@ -9,7 +9,7 @@ msgstr ""
 "Project-Id-Version: nvdaVisualTools 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/jirkakarban/nvda_visual_tools/"
 "issues\n"
-"POT-Creation-Date: 2026-12-21 23:30+0100\n"
+"POT-Creation-Date: 2026-12-22 01:04+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -164,6 +164,30 @@ msgstr ""
 msgid "Ticker background color (#RRGGBB)"
 msgstr ""
 
+msgid "Document Reader"
+msgstr ""
+
+msgid "Read Document Reader aloud when speech is available"
+msgstr ""
+
+msgid "Auto-scroll Document Reader during automatic reading"
+msgstr ""
+
+msgid "Document Reader font"
+msgstr ""
+
+msgid "Document Reader font size (pt)"
+msgstr ""
+
+msgid "Document Reader foreground color (#RRGGBB)"
+msgstr ""
+
+msgid "Document Reader background color (#RRGGBB)"
+msgstr ""
+
+msgid "Document Reader highlight color (#RRGGBB)"
+msgstr ""
+
 msgid "Reading diagnostics"
 msgstr ""
 
@@ -227,6 +251,10 @@ msgstr ""
 
 #. Translators: Shown when a ticker color field is invalid.
 msgid "Ticker colors must use #RRGGBB format."
+msgstr ""
+
+#. Translators: Shown when a Document Reader color field is invalid.
+msgid "Document Reader colors must use #RRGGBB format."
 msgstr ""
 
 #. Translators: Title of the invalid reading color message.
@@ -603,6 +631,9 @@ msgstr ""
 msgid "Starts or stops Ticker"
 msgstr ""
 
+msgid "Starts or stops Document Reader"
+msgstr ""
+
 msgid "Pauses or resumes reading"
 msgstr ""
 
@@ -692,6 +723,21 @@ msgstr ""
 msgid "The reading position could not be mapped."
 msgstr ""
 
+msgid "Document Reader settings are invalid."
+msgstr ""
+
+msgid "Document Reader is unavailable."
+msgstr ""
+
+msgid "Manual reading."
+msgstr ""
+
+msgid "The reading position is no longer available."
+msgstr ""
+
+msgid "End of snapshot. Use Continue after snapshot to read further."
+msgstr ""
+
 #. Translators: Ticker cannot render readable text for this position.
 msgid "Ticker is unavailable for this text."
 msgstr ""
@@ -703,9 +749,6 @@ msgid "This reading mode is not available yet."
 msgstr ""
 
 msgid "Reading finished."
-msgstr ""
-
-msgid "The reading position is no longer available."
 msgstr ""
 
 #, python-brace-format
@@ -730,6 +773,42 @@ msgstr ""
 
 #. Translators: Ticker magnifier follow limitation on a secondary display.
 msgid "Magnifier reading follow is available on the primary display only."
+msgstr ""
+
+msgid "Reader text"
+msgstr ""
+
+msgid "Manual"
+msgstr ""
+
+msgid "Reading status"
+msgstr ""
+
+msgid "Play/Pause"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Previous"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Slower"
+msgstr ""
+
+msgid "Faster"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Automatic"
+msgstr ""
+
+msgid "Visual Tools Document Reader"
 msgstr ""
 
 msgid "Visual Tools Reading Highlight"

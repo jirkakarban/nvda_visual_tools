@@ -648,6 +648,127 @@ class SourceTests(unittest.TestCase):
 			self.assertIsNotNone(chunk.rangeInfo)
 			self.assertEqual(chunk.generation, snapshot.generation)
 
+	def test_structured_snapshot_whitelists_fields_and_degrades_safely(self):
+		import re as regex
+
+		class FieldCommand:
+			def __init__(self, command, field):
+				self.command = command
+				self.field = field
+
+		text = "Title\r\nBody text. Item one\r\nLink here."
+		rangeInfo = SimpleNamespace(
+			getTextWithFields=lambda: [
+				FieldCommand("formatChange", {"role": "HEADING"}),
+				FieldCommand("controlStart", {"role": SimpleNamespace(name="HEADING"), "level": 2}),
+				"Title\r\n",
+				FieldCommand("controlEnd", None),
+				"Body text. ",
+				FieldCommand("controlStart", {"role": "LISTITEM", "level": 1}),
+				"Item one\r\n",
+				FieldCommand("controlEnd", None),
+				FieldCommand("controlStart", {"role": "LINK", "value": "https://example.invalid/secret"}),
+				"Link here.",
+				FieldCommand("controlEnd", None),
+			],
+		)
+		words = tuple(
+			model.WordSpan(match.start(), match.end()) for match in regex.finditer(r"\S+", text)
+		)
+		chunk = model.SourceChunk(
+			index=0,
+			text=text,
+			rangeInfo=rangeInfo,
+			words=words,
+			generation=0,
+		)
+		blocks = sourceMod.extractStructureBlocks([chunk])
+		self.assertTrue(blocks)
+		kinds = [(block.kind, block.level) for block in blocks]
+		self.assertIn(("heading", 2), kinds)
+		self.assertIn(("listItem", 1), kinds)
+		self.assertTrue(all(block.kind != "heading" or block.level == 2 for block in blocks))
+		document = model.ReaderDocument(
+			model.SourceSnapshot(chunks=(chunk,), blocks=blocks, structured=True),
+		)
+		self.assertEqual(document.text, "Title\nBody text. Item one\nLink here.")
+		self.assertNotIn("https://example", document.text)
+		# Link text remains plain paragraph text and mapping follows normalized offsets.
+		self.assertEqual(document.wordRange(chunk, 0), (0, 5))
+		self.assertEqual(document.wordRange(chunk, 2), (11, 16))
+		self.assertEqual(document.locateOffset(12), (0, 2))
+		self.assertEqual(document.blocks[0].kind, "heading")
+
+	def test_structured_snapshot_table_degradation_and_malformed_fallback(self):
+		import re as regex
+
+		class FieldCommand:
+			def __init__(self, command, field):
+				self.command = command
+				self.field = field
+
+		text = "A1\tA2\r\nB1\tB2"
+		words = tuple(
+			model.WordSpan(match.start(), match.end()) for match in regex.finditer(r"\S+", text)
+		)
+		rangeInfo = SimpleNamespace(
+			getTextWithFields=lambda: [
+				FieldCommand(
+					"controlStart",
+					{
+						"role": "TABLECELL",
+						"table-cell-info": {"rowIndex": 0, "columnIndex": 0},
+					},
+				),
+				"A1\tA2\r\n",
+				FieldCommand("controlEnd", None),
+				FieldCommand(
+					"controlStart",
+					{
+						"role": "TABLECELL",
+						"table-cell-info": {"rowNumber": 1, "columnNumber": 1},
+					},
+				),
+				"B1\tB2",
+				FieldCommand("controlEnd", None),
+			],
+		)
+		chunk = model.SourceChunk(index=0, text=text, rangeInfo=rangeInfo, words=words)
+		blocks = sourceMod.extractStructureBlocks([chunk])
+		tableBlocks = [block for block in blocks if block.kind == "table"]
+		self.assertEqual(len(tableBlocks), 2)
+		self.assertEqual((tableBlocks[0].row, tableBlocks[0].column), (0, 0))
+		self.assertEqual((tableBlocks[1].row, tableBlocks[1].column), (1, 1))
+		# Malformed or mismatched getTextWithFields degrades to safe paragraphs.
+		badRange = SimpleNamespace(getTextWithFields=lambda: ["wrong text"])
+		badChunk = model.SourceChunk(index=0, text=text, rangeInfo=badRange, words=words)
+		fallback = sourceMod.extractStructureBlocks([badChunk])
+		self.assertTrue(fallback)
+		self.assertTrue(all(block.kind == "paragraph" for block in fallback))
+		raisingRange = SimpleNamespace(
+			getTextWithFields=lambda: (_ for _ in ()).throw(RuntimeError("malformed SECRET")),
+		)
+		raisingChunk = model.SourceChunk(index=0, text=text, rangeInfo=raisingRange, words=words)
+		self.assertTrue(all(block.kind == "paragraph" for block in sourceMod.extractStructureBlocks([raisingChunk])))
+
+	def test_reader_document_blocks_navigation_and_lookup(self):
+		text = "First line.\r\nSecond line."
+		start = FakeTextInfo(text, 0, 0)
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS, maxChunkCharacters=200)
+		snapshot = source.load_snapshot(1000, includeStructure=True)
+		self.assertTrue(snapshot.structured)
+		document = model.ReaderDocument(snapshot)
+		self.assertEqual(document.text, "First line.\nSecond line.")
+		self.assertEqual(len(document.blocks), 2)
+		self.assertIsNone(document.nextBlockOffset(-1, 0))
+		self.assertEqual(document.nextBlockOffset(1, 0), len("First line.") + 1)
+		self.assertEqual(document.nextBlockOffset(-1, len(document.text) - 1), 0)
+		chunk = snapshot.chunks[0]
+		self.assertEqual(document.wordRange(chunk, 0)[0], 0)
+		self.assertGreaterEqual(document.locateOffset(document.nextBlockOffset(1, 0))[0], 0)
+		self.assertGreaterEqual(document.locateOffset(len(document.text) - 1)[1], 0)
+		self.assertNotIn("First", repr(document))
+
 	def test_scroll_range_into_view_is_best_effort_and_non_mutating(self):
 		class ScrollObj:
 			def __init__(self):
@@ -837,6 +958,28 @@ class SpeechTests(unittest.TestCase):
 		# Duplicate completion from synthDoneSpeaking is ignored after completion.
 		env.synthEvents.synthDoneSpeaking.notify(synth=env.engine._synthModule.getSynth())
 		self.assertEqual(sum(1 for event in self.logs if event[0] == "complete"), 1)
+
+	def test_speak_chunk_replaces_prior_announcement_without_cancel_handoff(self):
+		env = self._makeEngine()
+		events = []
+		env.engine.set_listener(
+			SimpleNamespace(
+				on_speech_canceled=lambda *args: events.append(("canceled", args)),
+				on_external_speech=lambda: events.append(("external",)),
+			),
+		)
+		# Simulate the prior focus announcement that the reader start replaces.
+		env.speech.speak(["Focus announcement."])
+		events.clear()
+		result = env.engine.speak_chunk(token=1, text="Hello", words=(model.WordSpan(0, 5),))
+		self.assertTrue(result.ok)
+		self.assertTrue(env.engine.ownsUtterance)
+		self.assertEqual(events, [])
+		self.assertEqual(env.calls["cancel"], 1)
+		# A later user cancel is still observed as cancellation of owned speech.
+		env.speech.cancelSpeech()
+		self.assertEqual(events, [("canceled", (True,))])
+		self.assertFalse(env.engine.ownsUtterance)
 
 	def test_stale_synth_done_speaking_cannot_complete_current_or_next_utterance(self):
 		env = self._makeEngine()
@@ -1141,7 +1284,7 @@ class FakeSource:
 		self.index += 1
 		return chunk
 
-	def load_snapshot(self, maxCharacters):
+	def load_snapshot(self, maxCharacters, includeStructure=False):
 		self.snapshotLoads.append(maxCharacters)
 		if self.snapshotError is not None:
 			raise sourceMod.SourceError(self.snapshotError)
@@ -1160,6 +1303,7 @@ class FakeSource:
 		if self.index >= len(self.chunks) and len(sourceChunks) > len(selected):
 			truncated = True
 		self.index = len(self.chunks)
+		blocks = sourceMod.extractStructureBlocks(selected) if includeStructure else ()
 		return model.SourceSnapshot(
 			chunks=tuple(selected),
 			generation=self.generation,
@@ -1170,6 +1314,8 @@ class FakeSource:
 			object=None,
 			kind="caret",
 			totalCharacters=total,
+			blocks=blocks,
+			structured=bool(includeStructure),
 		)
 
 	def continue_after_snapshot(self, snapshot):
@@ -1220,7 +1366,7 @@ class FakeSource:
 		return chunk
 
 	def resolve_word(self, chunk, wordIndex):
-		if self.mappingFailure or wordIndex < 0 or wordIndex >= len(chunk.words):
+		if self._invalidated or self.mappingFailure or wordIndex < 0 or wordIndex >= len(chunk.words):
 			return None
 		span = chunk.words[wordIndex]
 		return "word:%d:%d" % (span.start, span.end)
@@ -1354,6 +1500,123 @@ class FakeTickerPresenter:
 
 	def release(self):
 		self.calls.append(("release",))
+
+
+class FakeReaderPresenter:
+	def __init__(self):
+		self.calls = []
+		self.prepareSnapshots = []
+		self.openCalls = []
+		self.showCalls = []
+		self.modeCalls = []
+		self.manualOffsets = []
+		self.showResult = True
+		self.prepareError = None
+		self.stageError = None
+		self.commitError = None
+		self.openError = None
+		self.mode = None
+		self.manualOffset = 0
+		self.document = None
+		self._lastChunk = None
+		self._lastWord = 0
+		self._snapshot = None
+		self.ownsObjects = set()
+
+	@property
+	def mode(self):
+		return self._mode
+
+	@mode.setter
+	def mode(self, value):
+		self._mode = value
+
+	def prepare(self, **kwargs):
+		self.calls.append(("prepare", kwargs))
+		self.prepareSnapshots.append(kwargs.get("snapshot"))
+		self._snapshot = kwargs.get("snapshot")
+		if self.prepareError is not None:
+			raise self.prepareError
+		self.document = model.ReaderDocument(self._snapshot) if self._snapshot is not None else None
+
+	def stage(self, readerMode=model.ReaderMode.MANUAL, offset=0):
+		self.calls.append(("stage", readerMode, offset))
+		if self.stageError is not None:
+			raise self.stageError
+		self.mode = readerMode
+		self.manualOffset = offset
+		return True
+
+	def commit(self, *, focus=True):
+		self.calls.append(("commit", focus))
+		if self.commitError is not None:
+			raise self.commitError
+		return True
+
+	def open(self, readerMode=model.ReaderMode.MANUAL, *, offset=0, focus=True):
+		self.calls.append(("open", readerMode, offset, focus))
+		self.openCalls.append((readerMode, offset, focus))
+		if self.openError is not None:
+			raise self.openError
+		self.mode = readerMode
+		self.manualOffset = offset
+		return True
+
+	def show_position(self, chunk, wordIndex):
+		self.calls.append(("show_position", chunk, wordIndex))
+		self.showCalls.append((chunk, wordIndex))
+		self._lastChunk = chunk
+		self._lastWord = wordIndex
+		return self.showResult
+
+	def clear_highlight(self):
+		self.calls.append(("clear_highlight",))
+
+	def set_reader_mode(self, readerMode, *, offset=None):
+		self.calls.append(("set_reader_mode", readerMode, offset))
+		self.modeCalls.append((readerMode, offset))
+		self.mode = readerMode
+		if offset is not None:
+			self.manualOffset = offset
+		elif readerMode == model.ReaderMode.MANUAL and self.document is not None and self._lastChunk is not None:
+			self.manualOffset = self.document.offsetForChunkWord(self._lastChunk, self._lastWord)
+		return True
+
+	def set_manual_offset(self, offset, *, focus=False):
+		self.calls.append(("set_manual_offset", offset, focus))
+		self.manualOffsets.append(offset)
+		self.manualOffset = offset
+		return True
+
+	def navigation_target(self, direction, chunk=None, wordIndex=None):
+		self.calls.append(("navigation_target", direction))
+		if self.document is None:
+			return None
+		if self.mode == model.ReaderMode.MANUAL:
+			currentOffset = self.manualOffset
+		elif chunk is not None:
+			currentOffset = self.document.offsetForChunkWord(chunk, wordIndex or 0)
+		else:
+			currentOffset = 0
+		target = self.document.nextBlockOffset(direction, currentOffset)
+		if target is None:
+			return None
+		located = self.document.locateOffset(target)
+		if located is None:
+			return None
+		return located[0], located[1], target
+
+	def apply_settings(self, **kwargs):
+		self.calls.append(("apply_settings", kwargs))
+
+	def release(self):
+		self.calls.append(("release",))
+
+	def hide(self):
+		self.calls.append(("hide",))
+
+	def ownsWindowObject(self, obj):
+		return obj == "reader-window" or obj in self.ownsObjects
 
 
 class FakeSpeechEngine:
@@ -1847,9 +2110,11 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 
 	def test_switch_mode_failure_rolls_back_paused_and_shutdown_idempotent(self):
 		self.assertTrue(self.controller.start())
+		self.source.snapshotError = "mapping_failed"
 		self.assertFalse(self.controller.switch_mode(model.ReadingMode.READER))
 		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
-		self.assertEqual(self.controller.diagnostics()["errorId"], "mode_unavailable")
+		self.assertEqual(self.controller.diagnostics()["errorId"], "mapping_failed")
+		self.source.snapshotError = None
 		self.assertTrue(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
 		self.controller.shutdown()
 		self.controller.shutdown_for_removal()
@@ -2200,6 +2465,424 @@ class TickerControllerTests(ControllerTestCase):
 		self.assertEqual(self.controller.settings.ticker.wordsPerMinute, before + 10)
 		self.assertIn("Ticker speed 250 words per minute", self.announcements)
 		self.assertEqual(self.speech.calls, [])
+
+
+class ReaderControllerTests(ControllerTestCase):
+	def setUp(self):
+		super().setUp()
+		self.readerPresenter = FakeReaderPresenter()
+		self.tickerPresenter = FakeTickerPresenter()
+		self.controller = self._makeReaderController()
+
+	def _makeReaderController(self, source_factory=None, presenter=None, readerPresenter=None, tickerPresenter=None, settings_provider=None):
+		basePresenter = presenter or self.presenter
+		reader = readerPresenter or self.readerPresenter
+		ticker = tickerPresenter or self.tickerPresenter
+
+		def factory(controller, mode=None):
+			if mode == model.ReadingMode.READER:
+				return reader
+			if mode == model.ReadingMode.TICKER:
+				return ticker
+			return basePresenter
+
+		return controllerMod.ReadingController(
+			source_factory=source_factory or (lambda: self.source),
+			speech_engine=self.speech,
+			presenter_factory=factory,
+			settings_provider=settings_provider or (lambda: self.settings),
+			announce=self.announcements.append,
+			show_unavailable_dialog=self.dialogs.append,
+			call_later=self.scheduler,
+			curtain_query=lambda: self.curtain,
+		)
+
+	def _readerSettings(self, **readerOverrides):
+		reader = settingsMod.ReaderSettings(**readerOverrides)
+		return self.settings.with_updates(reader=reader)
+
+	def _fireDeferredSpeechStart(self):
+		fired = False
+		for attr in ("_readerStartTimer", "_inlineStartTimer"):
+			timer = getattr(self.controller, attr)
+			if timer is not None:
+				self.scheduler.fire(timer)
+				fired = True
+		return fired
+
+	def test_reader_start_manual_on_speech_disabled_or_unavailable(self):
+		self.settings = self._readerSettings(speechEnabled=False)
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["mode"], "reader")
+		self.assertEqual(diag["readerMode"], "manual")
+		self.assertEqual(diag["state"], "paused")
+		self.assertEqual(diag["pausedReason"], "manual")
+		self.assertEqual(diag["speechReason"], "disabled")
+		self.assertEqual(self.readerPresenter.openCalls, [(model.ReaderMode.MANUAL, 0, True)])
+		self.assertIn(["250000"], [str(load) for load in self.source.snapshotLoads]) if False else None
+		self.assertEqual(self.speech.calls, [])
+		self.assertEqual(self.dialogs, [])
+		live = self.scheduler.live()
+		self.assertEqual(len(live), 1)
+		self.assertEqual(live[0].delay, controllerMod.CURTAIN_POLL_MS)
+		self.assertEqual(self.source.snapshotLoads, [250000])
+		self.assertTrue(self.controller.stop("user"))
+		self.assertEqual(self.speech.calls, [])
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+
+		# Speech enabled but unavailable opens manual with the availability reason.
+		self.settings = self._readerSettings(speechEnabled=True)
+		self.speech._availability = model.SpeechAvailability(False, "mode_off")
+		self.source = FakeSource(_chunks())
+		self.readerPresenter = FakeReaderPresenter()
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["readerMode"], "manual")
+		self.assertEqual(diag["speechReason"], "mode_off")
+		self.assertEqual(self.speech.calls, [])
+		self.assertEqual(self.dialogs, [])
+
+	def test_reader_automatic_speaks_snapshot_chunks_highlights_and_finishes(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		# Opening the focused reader delays speech ownership until focus speech settles.
+		self.assertEqual(self.controller.state, model.ReadingState.STARTING)
+		self.assertEqual(self.speech.calls, [])
+		self.assertTrue(self._fireDeferredSpeechStart())
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["mode"], "reader")
+		self.assertEqual(diag["readerMode"], "automatic")
+		self.assertEqual(diag["state"], "playing")
+		self.assertEqual(self.readerPresenter.openCalls, [(model.ReaderMode.AUTOMATIC, 0, True)])
+		self.assertEqual(self.readerPresenter.showCalls[0][1], 0)
+		speak = [call for call in self.speech.calls if call[0] == "speak"]
+		self.assertEqual(len(speak), 1)
+		self.assertEqual(speak[0][1]["text"], "Hello world.")
+		token = speak[0][1]["token"]
+		self.controller.on_speech_boundary(token, 1)
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], 1)
+		self.assertEqual(self.readerPresenter.showCalls[-1][1], 1)
+		self.assertEqual(self.controller.diagnostics()["counts"]["boundaries"], 1)
+		self.controller.on_speech_complete(token, "end_callback")
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		speak = [call for call in self.speech.calls if call[0] == "speak"]
+		self.assertEqual(len(speak), 2)
+		self.assertEqual(speak[1][1]["text"], "Second sentence.")
+		self.assertEqual(self.controller.diagnostics()["chunkIndex"], 1)
+		secondToken = speak[1][1]["token"]
+		self.controller.on_speech_complete(secondToken, "end_callback")
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.announcements.count("Reading finished."), 1)
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+		self.assertIsNone(self.controller._snapshot)
+
+	def test_reader_pause_resume_external_speech_and_manual_fallback(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		firstToken = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.controller.on_speech_boundary(firstToken, 1)
+		self.assertTrue(self.controller.pause("user"))
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "user")
+		self.assertEqual(self.speech.calls[-1], ("pause",))
+		self.assertFalse(any(call[0] == "hide" for call in self.readerPresenter.calls))
+		self.assertTrue(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.speech.calls[-1], ("resume",))
+		# External speech pauses automatic B without canceling external speech.
+		self.speech.ownsUtterance = False
+		self.controller.on_external_speech()
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "external_speech")
+		self.assertTrue(self.controller.resume())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		lastSpeak = [call for call in self.speech.calls if call[0] == "speak"][-1][1]
+		self.assertEqual(lastSpeak["startWordIndex"], 1)
+		# Mode availability loss falls back to Manual at the acknowledged range.
+		self.speech._availability = model.SpeechAvailability(False, "mode_off")
+		self.controller._pollSpeech()
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["state"], "paused")
+		self.assertEqual(diag["readerMode"], "manual")
+		self.assertEqual(diag["speechReason"], "mode_off")
+		self.assertEqual(diag["pausedReason"], "speech_unavailable")
+		self.assertEqual(self.readerPresenter.mode, model.ReaderMode.MANUAL)
+		self.assertTrue(any(call[0] == "set_reader_mode" for call in self.readerPresenter.calls))
+		self.assertIn("Manual reading.", self.announcements)
+		# Returning to Talk never auto-resumes and Play is refused in Manual mode.
+		self.speech._availability = model.SpeechAvailability(True, "ok")
+		self.assertFalse(self.controller.toggle_pause())
+		self.assertEqual(self.controller.diagnostics()["readerMode"], "manual")
+		self.assertFalse(self.controller.change_rate(10))
+
+	def test_reader_synth_change_falls_back_to_manual(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		self.speech._availability = model.SpeechAvailability(False, "no_synth")
+		self.controller.on_synth_changed()
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["readerMode"], "manual")
+		self.assertEqual(diag["state"], "paused")
+		self.assertEqual(diag["pausedReason"], "synth_changed")
+		self.assertEqual(self.readerPresenter.mode, model.ReaderMode.MANUAL)
+		self.assertFalse(self.controller.resume())
+
+	def test_reader_manual_caret_navigation_and_return_to_source(self):
+		self.settings = self._readerSettings(speechEnabled=False)
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self.assertFalse(self.controller.toggle_pause())
+		self.assertFalse(self.controller.change_rate(10))
+		self.controller._onReaderManualPosition(self.readerPresenter, 1, 0, 25)
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["chunkIndex"], 1)
+		self.assertEqual(diag["wordIndex"], 0)
+		# The manual reader navigation moves to the next document block.
+		doc = self.readerPresenter.document
+		firstNext = doc.nextBlockOffset(1, 0)
+		self.assertIsNotNone(firstNext)
+		located = doc.locateOffset(firstNext)
+		self.assertTrue(self.controller.next_paragraph())
+		self.assertEqual(self.readerPresenter.manualOffsets[-1], firstNext)
+		self.assertEqual(self.controller.diagnostics()["chunkIndex"], located[0])
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], located[1])
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.speech.calls, [])
+		self.assertTrue(self.controller.return_to_source())
+		self.assertTrue(self.source.returnedPositions)
+		self.assertEqual(self.source.returnedPositions[-1][1], 0)
+		# Source generation invalidation makes return fail closed but keeps B open.
+		before = self.source.invalidations[:]
+		self.controller.on_foreground_change("reader-window")
+		self.assertEqual(self.source.invalidations, before)
+		self.controller.on_foreground_change(object())
+		self.assertTrue(self.source.invalidations)
+		self.assertEqual(self.controller.mode, model.ReadingMode.READER)
+		self.assertFalse(any(call[0] == "release" for call in self.readerPresenter.calls))
+		self.assertFalse(self.controller.return_to_source())
+		self.assertIn("The reading position is no longer available.", self.announcements)
+
+	def test_reader_own_window_events_are_ignored(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		self.controller.on_foreground_change("reader-window")
+		self.controller.on_focus_change("reader-window")
+		self.controller.on_caret_event("reader-window")
+		self.controller.on_document_reload("reader-window")
+		self.assertEqual(self.source.invalidations, [])
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+
+	def test_reader_switch_a_to_b_and_b_to_ticker_with_rollbacks(self):
+		# A -> B automatic starts at the acknowledged word and releases A.
+		self.assertTrue(self.controller.start(model.ReadingMode.IN_PLACE))
+		token = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.controller.on_speech_boundary(token, 1)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.READER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.READER)
+		self.assertEqual(self.controller.diagnostics()["readerMode"], "automatic")
+		self.assertEqual(self.controller.state, model.ReadingState.STARTING)
+		self.assertTrue(self._fireDeferredSpeechStart())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.source.sourceFromRangeCalls[-1], "word:6:12")
+		self.assertTrue(any(call[0] == "release" for call in self.presenter.calls))
+		self.assertIn(("stage", model.ReaderMode.AUTOMATIC, 0), self.readerPresenter.calls)
+		self.assertIn(("commit", True), self.readerPresenter.calls)
+		self.assertTrue(self.controller.diagnostics()["counts"]["switches"] >= 1)
+		self.assertEqual(self.controller.diagnostics()["speechReason"], "ok")
+		self.assertFalse(self.controller._utteranceActive is False)
+		# B -> Ticker starts from the current acknowledged word, then rolls back on failure.
+		self.controller._readerShowCurrentPosition()
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+		self.assertTrue(any(call[0] == "commit" for call in self.tickerPresenter.calls))
+		self.assertFalse(self.speech.ownsUtterance)
+		# Now force Ticker -> B failure and verify paused rollback without losing Ticker.
+		self.controller._source.mappingFailure = True
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.READER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "mapping_failed")
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "switch_failed")
+		self.assertIn("The reading position could not be mapped.", self.announcements)
+
+	def test_reader_manual_b_to_a_unavailable_keeps_reader_unchanged(self):
+		self.settings = self._readerSettings(speechEnabled=False)
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self.readerPresenter.calls.clear()
+		self.speech._availability = model.SpeechAvailability(False, "paused")
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
+		self.assertEqual(self.controller.mode, model.ReadingMode.READER)
+		self.assertEqual(self.controller.diagnostics()["readerMode"], "manual")
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "")
+		self.assertEqual(self.readerPresenter.calls, [])
+		self.assertIn("Speech is not available for reading right now.", self.announcements)
+		# With speech available, Manual B -> A switches from the explicit reader position.
+		self.speech._availability = model.SpeechAvailability(True, "ok")
+		self.controller._onReaderManualPosition(self.readerPresenter, 1, 0, 20)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
+		self.assertEqual(self.controller.mode, model.ReadingMode.IN_PLACE)
+		self.assertEqual(self.source.sourceFromRangeCalls[-1], "word:0:6")
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+		# B -> A waits for the expected source focus restore before speaking.
+		self.assertEqual(self.controller.state, model.ReadingState.STARTING)
+		self.assertTrue(self._fireDeferredSpeechStart())
+		self.assertEqual(self.controller.diagnostics()["state"], "playing")
+
+	def test_reader_manual_b_to_ticker_and_a_to_b_manual(self):
+		self.settings = self._readerSettings(speechEnabled=False)
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self.controller._onReaderManualPosition(self.readerPresenter, 1, 0, 20)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertEqual(self.source.sourceFromRangeCalls[-1], "word:0:6")
+		self.assertEqual(self.speech.calls, [])
+		self.controller.stop("user")
+		# A -> B with speech disabled opens Manual without speech/dialog.
+		self.source = FakeSource(_chunks())
+		self.speech.calls = []
+		self.readerPresenter = FakeReaderPresenter()
+		self.tickerPresenter = FakeTickerPresenter()
+		self.controller = self._makeReaderController()
+		self.speech._availability = model.SpeechAvailability(True, "ok")
+		self.assertTrue(self.controller.start(model.ReadingMode.IN_PLACE))
+		self.settings = self._readerSettings(speechEnabled=False)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.READER))
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["mode"], "reader")
+		self.assertEqual(diag["readerMode"], "manual")
+		self.assertEqual(diag["state"], "paused")
+		self.assertEqual(diag["speechReason"], "disabled")
+
+	def test_reader_continue_manual_and_automatic_snapshot_end(self):
+		self.settings = self._readerSettings(speechEnabled=False)
+		self.source = FakeSource(_chunks(), snapshotTruncated=True, continuationChunks=_chunks())
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		oldSource = self.source
+		self.assertTrue(self.controller.continue_after_snapshot())
+		self.assertEqual(oldSource.continueCalls, 1)
+		self.assertEqual(self.controller.mode, model.ReadingMode.READER)
+		self.assertEqual(self.controller.diagnostics()["readerMode"], "manual")
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertGreaterEqual(self.controller.diagnostics()["generation"], 1)
+		self.assertEqual(self.controller.diagnostics()["counts"]["continues"], 1)
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+		# Automatic B pauses at snapshot_end and Continue resumes new generation speech.
+		self.controller.stop("user")
+		self.settings = self._readerSettings(speechEnabled=True)
+		self.speech._availability = model.SpeechAvailability(True, "ok")
+		self.source = FakeSource(
+			[_chunks()[0]],
+			snapshotTruncated=True,
+			continuationChunks=[_chunks()[1]],
+		)
+		self.readerPresenter = FakeReaderPresenter()
+		self.tickerPresenter = FakeTickerPresenter()
+		self.speech.calls = []
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		token = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.controller.on_speech_complete(token, "end_callback")
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["state"], "paused")
+		self.assertEqual(diag["pausedReason"], "snapshot_end")
+		self.assertEqual(diag["readerMode"], "automatic")
+		self.assertIn("End of snapshot. Use Continue after snapshot to read further.", self.announcements)
+		self.assertFalse(self.controller.resume())
+		self.assertTrue(self.controller.continue_after_snapshot())
+		self.assertEqual(self.controller.state, model.ReadingState.STARTING)
+		self.assertTrue(self._fireDeferredSpeechStart())
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["state"], "playing")
+		self.assertEqual(diag["readerMode"], "automatic")
+		self.assertEqual(diag["counts"]["continues"], 1)
+		self.assertEqual([call for call in self.speech.calls if call[0] == "speak"][-1][1]["text"], "Second sentence.")
+
+	def test_reader_suspend_curtain_profile_and_resume_with_manual_settings(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		leaseToken = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.controller.on_speech_boundary(leaseToken, 1)
+		self.curtain = True
+		self.scheduler.fire(self.controller._curtainTimer)
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+		self.curtain = False
+		self.assertFalse(self.controller.on_secure_desktop(False))
+		# Static manual fallback opens same document when speech is disabled on resume.
+		self.settings = self._readerSettings(speechEnabled=False)
+		self.controller._settings = self.settings
+		self.readerPresenter = FakeReaderPresenter()
+		# Keep same controller but presenter factory returns a fresh reader presenter.
+		self.controller._presenterFactory = lambda c, mode=None: self.readerPresenter if mode == model.ReadingMode.READER else self.presenter
+		self.assertFalse(self.controller.resume())
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["state"], "paused")
+		self.assertEqual(diag["readerMode"], "manual")
+		self.assertEqual(diag["pausedReason"], "speech_disabled")
+		self.assertEqual(self.readerPresenter.openCalls[-1][0], model.ReaderMode.MANUAL)
+		self.assertEqual(self.readerPresenter.openCalls[-1][1], self.controller._readerCurrentOffset())
+		self.assertTrue(self.readerPresenter.calls[0][0] == "prepare")
+		# Explicit resume in manual opens/reopens static reader only when presenter released.
+		self.controller.stop("user")
+		self.readerPresenter = FakeReaderPresenter()
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self.assertTrue(self.controller.suspend("secure_desktop"))
+		self.assertTrue(self.controller.resume())
+		self.assertEqual(self.readerPresenter.openCalls[-1][0], model.ReaderMode.MANUAL)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+
+	def test_reader_close_callback_and_presenter_failure_cleanup(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self.assertTrue(self.controller._onReaderClose(self.readerPresenter))
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+		# Presenter prepare failure cleans source/snapshot without speech or dialog.
+		self.speech.calls = []
+		self.readerPresenter = FakeReaderPresenter()
+		self.readerPresenter.prepareError = FakePresenterError("window_unavailable")
+		self.source = FakeSource(_chunks())
+		self.controller = self._makeReaderController()
+		self.assertFalse(self.controller.start(model.ReadingMode.READER))
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "window_unavailable")
+		self.assertIn("Document Reader is unavailable.", self.announcements)
+		self.assertEqual(self.speech.calls, [])
+		self.assertEqual(self.dialogs, [])
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+
+	def test_reader_update_settings_live_and_auto_to_manual_disabled(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		updated = self.settings.with_updates(
+			reader=settingsMod.ReaderSettings(
+				speechEnabled=False,
+				autoScroll=False,
+				fontFamily="Tahoma",
+				fontSizePt=40,
+				foregroundColor="#112233",
+				backgroundColor="#FFFFFF",
+				highlightColor="#00FF00",
+			),
+		)
+		self.assertTrue(self.controller.update_settings(updated))
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["readerMode"], "manual")
+		self.assertEqual(diag["pausedReason"], "speech_disabled")
+		self.assertTrue(any(call[0] == "apply_settings" for call in self.readerPresenter.calls))
+		self.assertTrue(any(call[0] == "set_reader_mode" for call in self.readerPresenter.calls))
+		self.assertEqual(self.controller.settings.reader.fontFamily, "Tahoma")
+		self.assertFalse(self.controller.settings.reader.speechEnabled)
 
 
 if __name__ == "__main__":

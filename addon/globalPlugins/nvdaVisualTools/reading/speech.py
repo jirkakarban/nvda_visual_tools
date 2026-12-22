@@ -123,7 +123,7 @@ class SpeechEngine:
 		self._announcementDepth = 0
 		self._modalDialogDepth = 0
 		self._externalSpeechEpoch = 0
-		self._suppressSpeechCanceled = False
+		self._suppressSpeechCanceled = 0
 		self._ownsUtterance = False
 		self._ownsPause = False
 		self._activeToken = None
@@ -352,7 +352,17 @@ class SpeechEngine:
 		self._ownsUtterance = True
 		self._ownsPause = False
 		self._expectOwnSpeech += 1
+		# Deliberately replace any prior announcement (for example the expected
+		# window/control focus announcement when Document Reader opens). Cancelling it
+		# explicitly inside the guard prevents its speechCanceled notification (which
+		# may arrive after the new utterance is queued) from being attributed to the
+		# newly owned reading utterance.
+		self._suppressSpeechCanceled += 1
 		try:
+			try:
+				self._speech.cancelSpeech()
+			except Exception:
+				pass
 			self._speech.speak(sequence)
 		except Exception:
 			if self._expectOwnSpeech > 0:
@@ -363,6 +373,8 @@ class SpeechEngine:
 			self._ownsUtterance = False
 			self._ownsPause = False
 			return SpeechStartResult(False, "error")
+		finally:
+			self._suppressSpeechCanceled = max(0, self._suppressSpeechCanceled - 1)
 		return SpeechStartResult(True, "ok")
 
 	def pause(self):
@@ -416,13 +428,13 @@ class SpeechEngine:
 		self._ownsUtterance = False
 		self._ownsPause = False
 		self._expectOwnPause = 0
-		self._suppressSpeechCanceled = True
+		self._suppressSpeechCanceled += 1
 		try:
 			self._speech.cancelSpeech()
 		except Exception:
 			pass
 		finally:
-			self._suppressSpeechCanceled = False
+			self._suppressSpeechCanceled = max(0, self._suppressSpeechCanceled - 1)
 		return True
 
 	def _yieldOwnedForExternal(self):
@@ -434,13 +446,13 @@ class SpeechEngine:
 		self._ownsUtterance = False
 		self._ownsPause = False
 		self._expectOwnPause = 0
-		self._suppressSpeechCanceled = True
+		self._suppressSpeechCanceled += 1
 		try:
 			self._speech.cancelSpeech()
 		except Exception:
 			pass
 		finally:
-			self._suppressSpeechCanceled = False
+			self._suppressSpeechCanceled = max(0, self._suppressSpeechCanceled - 1)
 		return True
 
 	# --- public notification handlers -----------------------------------------------------
@@ -460,7 +472,7 @@ class SpeechEngine:
 		return
 
 	def _onSpeechCanceled(self, **kwargs):
-		if self._suppressSpeechCanceled:
+		if self._suppressSpeechCanceled > 0:
 			return
 		if self._modalDialogDepth == 0:
 			# A modal dialog's own speech may cancel the pre-existing pause as part of

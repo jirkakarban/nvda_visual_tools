@@ -97,6 +97,13 @@ def _readingSectionSummary(section):
 				"tickerFontSizeSpin",
 				"tickerForegroundColorText",
 				"tickerBackgroundColorText",
+				"readerSpeechCheck",
+				"readerAutoScrollCheck",
+				"readerFontChoice",
+				"readerFontSizeSpin",
+				"readerForegroundColorText",
+				"readerBackgroundColorText",
+				"readerHighlightColorText",
 				"diagnostics",
 			)
 		},
@@ -137,6 +144,15 @@ def _readingSectionSummary(section):
 		else [],
 		"tickerFontSizeRange": [section.tickerFontSizeSpin.GetMin(), section.tickerFontSizeSpin.GetMax()]
 		if hasattr(section, "tickerFontSizeSpin")
+		else [],
+		"readerFontChoice": section.readerFontChoice.GetStringSelection()
+		if hasattr(section, "readerFontChoice")
+		else "",
+		"readerFontCount": section.readerFontChoice.GetCount()
+		if hasattr(section, "readerFontChoice")
+		else 0,
+		"readerFontSizeRange": [section.readerFontSizeSpin.GetMin(), section.readerFontSizeSpin.GetMax()]
+		if hasattr(section, "readerFontSizeSpin")
 		else [],
 	}
 

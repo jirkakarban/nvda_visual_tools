@@ -267,6 +267,11 @@ speech or focus theft, and preserves rendering/magnifier safety.
 
 ## 12. M9 — B (Document Reader)
 
+> **Status (2026-12-22):** M9-T1–T6 complete on `feature/assistive_reading`; 317 unit/static/release
+> tests, bundle build (170,515 bytes), full v1/panel live regression (23/23), M7 Read from Here
+> regression (12/12 functional scenarios), all seven M8 Ticker live scenarios, all nine M9 Document
+> Reader live scenarios, and the 30-minute speech/window soak pass. Evidence: `M9_READER_REPORT.md`.
+
 **Entry:** M8 gate passed and the M6 wx choice remains valid. **Exit:** B provides an accessible
 reflowed window with optional synchronized speech and safe focus/source return; all three views share
 one session.

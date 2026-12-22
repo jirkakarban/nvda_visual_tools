@@ -123,25 +123,25 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 	def event_foreground(self, obj, nextHandler):
 		try:
-			self._forwardReadingEvent("on_foreground_change")
+			self._forwardReadingEvent("on_foreground_change", obj)
 		finally:
 			nextHandler()
 
 	def event_gainFocus(self, obj, nextHandler):
 		try:
-			self._forwardReadingEvent("on_focus_change")
+			self._forwardReadingEvent("on_focus_change", obj)
 		finally:
 			nextHandler()
 
 	def event_caret(self, obj, nextHandler):
 		try:
-			self._forwardReadingEvent("on_caret_event")
+			self._forwardReadingEvent("on_caret_event", obj)
 		finally:
 			nextHandler()
 
 	def event_documentLoadComplete(self, obj, nextHandler):
 		try:
-			self._forwardReadingEvent("on_document_reload")
+			self._forwardReadingEvent("on_document_reload", obj)
 		finally:
 			nextHandler()
 
@@ -386,6 +386,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	)
 	def script_toggleReadingTicker(self, gesture):
 		self._readingAction("toggle_ticker")
+
+	@script(
+		description=_("Starts or stops Document Reader"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+d",
+	)
+	def script_toggleReadingDocumentReader(self, gesture):
+		self._readingAction("toggle_reader")
 
 	@script(
 		description=_("Pauses or resumes reading"),

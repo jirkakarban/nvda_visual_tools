@@ -182,6 +182,10 @@ class Coordinator:
 				self.magnifier,
 				call_later=wx.CallLater,
 			)
+		if mode == ReadingMode.READER:
+			from .reading.readerWindow import ReaderPresenter
+
+			return ReaderPresenter(controller)
 		from .reading.inPlace import InPlacePresenter
 
 		return InPlacePresenter(controller, self.renderService, self.magnifier)

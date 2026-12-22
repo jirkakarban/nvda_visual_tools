@@ -244,6 +244,74 @@ class ReadingSettingsSection:
 				value=self._loaded.ticker.backgroundColor,
 			)
 		helper.addItem(tickerBox, flag=wx.EXPAND)
+		readerBox = wx.StaticBoxSizer(wx.VERTICAL, boxControl, label=_("Document Reader"))
+		readerControl = readerBox.GetStaticBox()
+		readerHelper = guiHelper.BoxSizerHelper(readerControl, sizer=readerBox)
+		self.readerSpeechCheck = readerHelper.addItem(
+			wx.CheckBox(readerControl, label=_("Read Document Reader aloud when speech is available")),
+		)
+		self.readerSpeechCheck.SetValue(bool(self._loaded.reader.speechEnabled))
+		self.readerAutoScrollCheck = readerHelper.addItem(
+			wx.CheckBox(readerControl, label=_("Auto-scroll Document Reader during automatic reading")),
+		)
+		self.readerAutoScrollCheck.SetValue(bool(self._loaded.reader.autoScroll))
+		readerFontFamilies = list(fontFamilies)
+		readerCurrentFont = self._loaded.reader.fontFamily
+		if readerCurrentFont and readerCurrentFont not in readerFontFamilies:
+			readerFontFamilies.insert(0, readerCurrentFont)
+		if not readerFontFamilies:
+			readerFontFamilies = ["Segoe UI"]
+		self.readerFontChoice = readerHelper.addLabeledControl(
+			_("Document Reader font"),
+			wx.Choice,
+			choices=readerFontFamilies,
+		)
+		self.readerFontChoice.SetSelection(
+			readerFontFamilies.index(readerCurrentFont) if readerCurrentFont in readerFontFamilies else 0,
+		)
+		self.readerFontSizeSpin = readerHelper.addLabeledControl(
+			_("Document Reader font size (pt)"),
+			wx.SpinCtrl,
+			min=8,
+			max=200,
+			initial=int(self._loaded.reader.fontSizePt),
+		)
+		if colorRowFactory is not None:
+			self.readerForegroundColorText = colorRowFactory(
+				readerControl,
+				readerHelper,
+				_("Document Reader foreground color (#RRGGBB)"),
+				self._loaded.reader.foregroundColor,
+			)
+			self.readerBackgroundColorText = colorRowFactory(
+				readerControl,
+				readerHelper,
+				_("Document Reader background color (#RRGGBB)"),
+				self._loaded.reader.backgroundColor,
+			)
+			self.readerHighlightColorText = colorRowFactory(
+				readerControl,
+				readerHelper,
+				_("Document Reader highlight color (#RRGGBB)"),
+				self._loaded.reader.highlightColor,
+			)
+		else:
+			self.readerForegroundColorText = readerHelper.addLabeledControl(
+				_("Document Reader foreground color (#RRGGBB)"),
+				wx.TextCtrl,
+				value=self._loaded.reader.foregroundColor,
+			)
+			self.readerBackgroundColorText = readerHelper.addLabeledControl(
+				_("Document Reader background color (#RRGGBB)"),
+				wx.TextCtrl,
+				value=self._loaded.reader.backgroundColor,
+			)
+			self.readerHighlightColorText = readerHelper.addLabeledControl(
+				_("Document Reader highlight color (#RRGGBB)"),
+				wx.TextCtrl,
+				value=self._loaded.reader.highlightColor,
+			)
+		helper.addItem(readerBox, flag=wx.EXPAND)
 		if outerHelper is not None:
 			outerHelper.addItem(box, flag=wx.EXPAND)
 		else:
@@ -306,6 +374,13 @@ class ReadingSettingsSection:
 		):
 			# Translators: Shown when a ticker color field is invalid.
 			message = _("Ticker colors must use #RRGGBB format.")
+		elif (
+			not shared.isValidColor(self.readerForegroundColorText.GetValue().strip())
+			or not shared.isValidColor(self.readerBackgroundColorText.GetValue().strip())
+			or not shared.isValidColor(self.readerHighlightColorText.GetValue().strip())
+		):
+			# Translators: Shown when a Document Reader color field is invalid.
+			message = _("Document Reader colors must use #RRGGBB format.")
 		if message is not None:
 			try:
 				import gui
@@ -352,6 +427,21 @@ class ReadingSettingsSection:
 			"foregroundColor": self.tickerForegroundColorText.GetValue().strip().upper(),
 			"backgroundColor": self.tickerBackgroundColorText.GetValue().strip().upper(),
 		}
+		readerFontSelection = self.readerFontChoice.GetSelection()
+		readerFontFamily = (
+			self.readerFontChoice.GetString(readerFontSelection)
+			if readerFontSelection != wx.NOT_FOUND
+			else base.reader.fontFamily
+		)
+		reader = {
+			"speechEnabled": bool(self.readerSpeechCheck.GetValue()),
+			"autoScroll": bool(self.readerAutoScrollCheck.GetValue()),
+			"fontFamily": readerFontFamily,
+			"fontSizePt": int(self.readerFontSizeSpin.GetValue()),
+			"foregroundColor": self.readerForegroundColorText.GetValue().strip().upper(),
+			"backgroundColor": self.readerBackgroundColorText.GetValue().strip().upper(),
+			"highlightColor": self.readerHighlightColorText.GetValue().strip().upper(),
+		}
 		raw.update(
 			{
 				"followMagnifier": bool(self.followCheck.GetValue()),
@@ -365,6 +455,7 @@ class ReadingSettingsSection:
 					"highlightWidth": inPlace.highlightWidth,
 				},
 				"ticker": ticker,
+				"reader": reader,
 			},
 		)
 		settings, errors = parse_reading_settings(raw)

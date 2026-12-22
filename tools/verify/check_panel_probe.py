@@ -150,6 +150,14 @@ def main():
 		("Ticker font size (pt)", None),
 		("Ticker foreground color (#RRGGBB)", None),
 		("Ticker background color (#RRGGBB)", None),
+		("Document Reader", None),
+		("Read Document Reader aloud when speech is available", None),
+		("Auto-scroll Document Reader during automatic reading", None),
+		("Document Reader font", None),
+		("Document Reader font size (pt)", None),
+		("Document Reader foreground color (#RRGGBB)", None),
+		("Document Reader background color (#RRGGBB)", None),
+		("Document Reader highlight color (#RRGGBB)", None),
 		("Reading diagnostics", None),
 		("Diagnostics", None),
 		("Zoom level (percent)", None),
@@ -237,6 +245,14 @@ def main():
 	if readingSection.get("tickerFontSizeRange") != [8, 200]:
 		failures.append(
 			f"unexpected ticker font size range: {readingSection.get('tickerFontSizeRange')!r}",
+		)
+	if readingSection.get("readerFontCount", 0) < 1:
+		failures.append("reader font choices are empty")
+	if not str(readingSection.get("readerFontChoice") or "").strip():
+		failures.append("reader font has no selected value")
+	if readingSection.get("readerFontSizeRange") != [8, 200]:
+		failures.append(
+			f"unexpected reader font size range: {readingSection.get('readerFontSizeRange')!r}",
 		)
 	if readingSection.get("rateRange") != [50, 200]:
 		failures.append(f"unexpected reading rate range: {readingSection.get('rateRange')!r}")

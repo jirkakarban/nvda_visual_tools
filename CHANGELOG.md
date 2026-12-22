@@ -44,3 +44,13 @@ and GitHub release tags.
   gesture.
 - Added isolated live probes for Ticker (`tools/ticker/`) covering rendering/focus safety,
   Continue, curtain, magnifier, nested leases, privacy and the 30-minute visual soak.
+- Added M9 Document Reader (mode B): structured bounded snapshots from whitelisted
+  `getTextWithFields` with safe paragraph/heading/list/table degradation, an ordinary accessible
+  reflowed `wx.Frame`/read-only rich-text reader with labelled transport controls, optional
+  synchronized speech and static Manual mode, automatic non-selection highlight/auto-scroll,
+  explicit caret/paragraph navigation, A↔B and C↔B switching with focus/source restore,
+  `NVDA+control+shift+d`, Document Reader settings in the shared Reading section, and localized
+  help/catalogs.
+- Added isolated live probes for Document Reader (`tools/reader/`) covering automatic/manual
+  controls, speech fallback/events, switching, magnifier on/off/zoom, source close, privacy and
+  the 30-minute speech/window soak.

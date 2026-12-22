@@ -5,7 +5,7 @@ import re
 import time
 from dataclasses import dataclass
 
-from .model import SourceChunk, SourceSnapshot, WordSpan
+from .model import ReaderBlock, SourceChunk, SourceSnapshot, WordSpan, normalizeReaderText
 
 ES_PASSWORD = 0x20
 DEFAULT_MAX_CHUNK_CHARACTERS = 1200
@@ -256,6 +256,251 @@ def resolve_start_position(api=None, textInfos=None, controlTypes=None):
 	raise SourceError("unavailable")
 
 
+_ROLE_KIND = {
+	"HEADING": "heading",
+	"LISTITEM": "listItem",
+	"TABLE": "table",
+	"TABLECELL": "table",
+	"TABLEROWHEADER": "table",
+	"TABLECOLUMNHEADER": "table",
+	"PARAGRAPH": "paragraph",
+	"BLOCKQUOTE": "paragraph",
+}
+_KIND_PRIORITY = {"heading": 4, "listItem": 3, "table": 2, "paragraph": 1}
+
+
+def _roleName(value):
+	try:
+		name = getattr(value, "name", None)
+	except Exception:
+		name = None
+	if name:
+		return str(name).strip().upper()
+	if isinstance(value, str):
+		return value.strip().upper()
+	return ""
+
+
+def _fieldGet(field, key, default=None):
+	if field is None:
+		return default
+	try:
+		getter = getattr(field, "get", None)
+		if callable(getter):
+			return getter(key, default)
+	except Exception:
+		return default
+	return default
+
+
+def _fieldInt(field, keys, default=-1, minimum=-1, maximum=100000):
+	for key in keys:
+		value = _fieldGet(field, key, None)
+		if value is None or isinstance(value, bool):
+			continue
+		try:
+			parsed = int(value)
+		except Exception:
+			continue
+		if parsed >= minimum:
+			return min(parsed, maximum)
+	return default
+
+
+def _fieldBlockDescriptor(field):
+	roleName = _roleName(_fieldGet(field, "role", None))
+	kind = _ROLE_KIND.get(roleName)
+	if kind is None:
+		return None
+	if kind == "heading":
+		level = _fieldInt(field, ("level",), default=1, minimum=0, maximum=9)
+		return (kind, max(1, level), -1, -1)
+	if kind == "listItem":
+		level = _fieldInt(field, ("level",), default=0, minimum=0, maximum=9)
+		return (kind, level, -1, -1)
+	if kind == "table":
+		cellInfo = _fieldGet(field, "table-cell-info", None)
+		row = _fieldInt(
+			cellInfo,
+			("rowIndex", "rowNumber", "row", "row-index", "row-number"),
+			default=-1,
+			minimum=0,
+		)
+		column = _fieldInt(
+			cellInfo,
+			("columnIndex", "columnNumber", "column", "column-index", "column-number"),
+			default=-1,
+			minimum=0,
+		)
+		if row < 0:
+			row = _fieldInt(field, ("rowIndex", "rowNumber", "row"), default=-1, minimum=0)
+		if column < 0:
+			column = _fieldInt(
+				field,
+				("columnIndex", "columnNumber", "column"),
+				default=-1,
+				minimum=0,
+			)
+		return (kind, 0, row, column)
+	return (kind, 0, -1, -1)
+
+
+def _fieldCommandsForChunk(chunk, normalizedText):
+	"""Read only whitelisted control-field structure; never activate links/objects."""
+	rangeInfo = getattr(chunk, "rangeInfo", None)
+	getter = getattr(rangeInfo, "getTextWithFields", None)
+	if not callable(getter):
+		return None
+	try:
+		try:
+			sequence = getter()
+		except TypeError:
+			sequence = getter({})
+	except Exception:
+			return None
+	if sequence is None:
+		return None
+	if isinstance(sequence, str):
+		sequence = [sequence]
+	emittedParts = []
+	raw = []
+	stack = []
+	cursor = 0
+	maxItems = max(256, len(normalizedText) * 8 + 64)
+	try:
+		for itemCount, item in enumerate(sequence):
+			if itemCount > maxItems or cursor > len(normalizedText):
+				return None
+			if isinstance(item, str):
+				piece = normalizeReaderText(item)
+				emittedParts.append(piece)
+				cursor += len(piece)
+				continue
+			command = getattr(item, "command", None)
+			if not isinstance(command, str):
+				continue
+			if command == "controlStart":
+				if len(stack) >= 128:
+					return None
+				stack.append((_fieldBlockDescriptor(getattr(item, "field", None)), cursor))
+			elif command == "controlEnd":
+				if stack:
+					descriptor, start = stack.pop()
+					if descriptor is not None and cursor > start:
+						kind, level, row, column = descriptor
+						raw.append((start, cursor, kind, level, row, column))
+			elif command == "formatChange":
+				# Formatting/link metadata is deliberately ignored; text stays plain.
+				continue
+	except Exception:
+		return None
+	if "".join(emittedParts) != normalizedText:
+		return None
+	return raw
+
+
+def _paragraphBlocks(text, base):
+	blocks = []
+	start = 0
+	for index, char in enumerate(text):
+		if char == "\n":
+			if index > start:
+				blocks.append(ReaderBlock(base + start, base + index, "paragraph", 0))
+			start = index + 1
+	if start < len(text):
+		blocks.append(ReaderBlock(base + start, base + len(text), "paragraph", 0))
+	if not blocks and text:
+		blocks.append(ReaderBlock(base, base + len(text), "paragraph", 0))
+	return blocks
+
+
+def _canonicalBlocksForChunk(text, base, raw):
+	if not text:
+		return []
+	length = len(text)
+	if not raw:
+		return _paragraphBlocks(text, base)
+	intervals = []
+	for start, end, kind, level, row, column in raw:
+		start = max(0, min(int(start), length))
+		end = max(0, min(int(end), length))
+		if end <= start:
+			continue
+		intervals.append((start, end, kind, level, row, column))
+	if not intervals:
+		return _paragraphBlocks(text, base)
+	boundaries = {0, length}
+	for start, end, _kind, _level, _row, _column in intervals:
+		boundaries.add(start)
+		boundaries.add(end)
+	points = sorted(boundaries)
+	segments = []
+	for left, right in zip(points, points[1:]):
+		if right <= left:
+			continue
+		active = [
+			interval
+			for interval in intervals
+			if interval[0] <= left and interval[1] >= right
+		]
+		if active:
+			chosen = max(
+				active,
+				key=lambda item: (
+					_KIND_PRIORITY.get(item[2], 0),
+					item[3],
+					-(item[1] - item[0]),
+				),
+			)
+			kind, level, row, column = chosen[2], chosen[3], chosen[4], chosen[5]
+		else:
+			kind, level, row, column = "paragraph", 0, -1, -1
+		segments.append((left, right, kind, level, row, column))
+	blocks = []
+	for left, right, kind, level, row, column in segments:
+		if kind == "paragraph":
+			for block in _paragraphBlocks(text[left:right], base + left):
+				blocks.append(block)
+		else:
+			blocks.append(ReaderBlock(base + left, base + right, kind, level, row, column))
+	merged = []
+	for block in blocks:
+		if (
+			merged
+			and merged[-1].end == block.start
+			and merged[-1].kind == block.kind
+			and merged[-1].level == block.level
+			and merged[-1].row == block.row
+			and merged[-1].column == block.column
+		):
+			previous = merged[-1]
+			merged[-1] = ReaderBlock(
+				previous.start,
+				block.end,
+				previous.kind,
+				previous.level,
+				previous.row,
+				previous.column,
+			)
+		else:
+			merged.append(block)
+	return merged
+
+
+def extractStructureBlocks(chunks):
+	"""Build canonical whitelisted reader blocks over normalized chunk text."""
+	blocks = []
+	base = 0
+	for chunk in chunks:
+		original = getattr(chunk, "text", "") or ""
+		normalized = normalizeReaderText(original)
+		if normalized:
+			raw = _fieldCommandsForChunk(chunk, normalized)
+			blocks.extend(_canonicalBlocksForChunk(normalized, base, raw))
+		base += len(normalized)
+	return tuple(blocks)
+
+
 class ReadingSource:
 	"""Incremental source over retained live TextInfo boundaries."""
 
@@ -415,12 +660,14 @@ class ReadingSource:
 		self._finished = True
 		return None
 
-	def load_snapshot(self, maxCharacters):
+	def load_snapshot(self, maxCharacters, includeStructure=False):
 		"""Materialize a bounded in-memory snapshot with retained live ranges.
 
 		Loading never mutates the application caret/review position. Reaching the
 		character cap stops at the last retained endpoint and marks the snapshot as
 		truncated so Continue after snapshot can start a new generation there.
+		When includeStructure is true, whitelisted getTextWithFields structure is
+		degraded into paragraph/heading/list/table blocks for Document Reader.
 		"""
 		if self._invalidated:
 			raise SourceError("stale")
@@ -516,6 +763,8 @@ class ReadingSource:
 				object=self.object,
 				kind=self._kind,
 				totalCharacters=0,
+				blocks=(),
+				structured=bool(includeStructure),
 			)
 		firstRange = chunks[0].rangeInfo
 		startPoint = firstRange.copy() if firstRange is not None else chunks[0].startInfo.copy()
@@ -523,6 +772,7 @@ class ReadingSource:
 		lastRange = chunks[-1].rangeInfo
 		endPoint = lastRange.copy()
 		endPoint.collapse(end=True)
+		blocks = extractStructureBlocks(chunks) if includeStructure else ()
 		return SourceSnapshot(
 			chunks=tuple(chunks),
 			generation=self._generation,
@@ -533,6 +783,8 @@ class ReadingSource:
 			object=self.object,
 			kind=self._kind,
 			totalCharacters=total,
+			blocks=blocks,
+			structured=bool(includeStructure),
 		)
 
 	def _validatePoint(self, pointInfo, startPoint=None):

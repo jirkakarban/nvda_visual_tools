@@ -421,6 +421,7 @@ class ManifestTests(unittest.TestCase):
 						gestures[node.name] = keyword.value.value
 		self.assertEqual(gestures.get("script_toggleReadingInPlace"), "kb:NVDA+control+shift+r")
 		self.assertEqual(gestures.get("script_toggleReadingTicker"), "kb:NVDA+control+shift+t")
+		self.assertEqual(gestures.get("script_toggleReadingDocumentReader"), "kb:NVDA+control+shift+d")
 		self.assertEqual(gestures.get("script_toggleReadingPause"), "kb:NVDA+control+shift+space")
 		self.assertEqual(gestures.get("script_stopReading"), "kb:NVDA+control+shift+x")
 		for optional in (
@@ -436,17 +437,17 @@ class ManifestTests(unittest.TestCase):
 		):
 			self.assertIn(optional, scripts)
 			self.assertNotIn(optional, gestures)
-		# B stays unbound until its presenter exists.
-		self.assertNotIn("kb:NVDA+control+shift+d", gestures.values())
 
 	def test_manifest_descriptions_mention_reading_and_locale_manifest_matches(self):
 		values = manifest_values()
 		self.assertIn("Read from Here", values["description"])
 		self.assertIn("Ticker", values["description"])
+		self.assertIn("Document Reader", values["description"])
 		csManifest = (ROOT / "addon/locale/cs/manifest.ini").read_text(encoding="utf-8")
 		self.assertIn("description", csManifest)
 		self.assertIn("Číst odtud", csManifest)
 		self.assertIn("Běžící řádek", csManifest)
+		self.assertIn("Čtečka dokumentů", csManifest)
 		self.assertEqual(set(manifest_values()), {"summary", "description", "changelog", "author", "url", "docFileName", "minimumNVDAVersion", "lastTestedNVDAVersion", "version", "name"})
 
 	def test_reading_privacy_no_content_logging_or_persistence(self):
@@ -464,6 +465,7 @@ class ManifestTests(unittest.TestCase):
 			"speech.py",
 			"inPlace.py",
 			"ticker.py",
+			"readerWindow.py",
 			"readingOverlay.py",
 			"model.py",
 			"settings.py",
@@ -520,14 +522,19 @@ class DocumentationTests(unittest.TestCase):
 			"Read from Here",
 			"NVDA+control+shift+r",
 			"NVDA+control+shift+t",
+			"NVDA+control+shift+d",
 			"NVDA+control+shift+space",
 			"NVDA+control+shift+x",
 			"Virtual reading",
 			"Reading highlight granularity",
 			"Ticker",
-			"NVDA+control+shift+t",
 			"Ticker position",
 			"Ticker speed (words per minute)",
+			"Document Reader",
+			"Document Reader font",
+			"Document Reader foreground / background / highlight color (#RRGGBB)",
+			"Play/Pause",
+			"Manual",
 		),
 		"cs": (
 			"Windows 10 nebo 11",
@@ -553,6 +560,12 @@ class DocumentationTests(unittest.TestCase):
 			"Běžící řádek",
 			"Umístění běžícího řádku",
 			"Rychlost běžícího řádku (slova za minutu)",
+			"Čtečka dokumentů",
+			"NVDA+control+shift+d",
+			"Písmo Čtečky dokumentů",
+			"zvýraznění Čtečky dokumentů (#RRGGBB)",
+			"Přehrát/Pozastavit",
+			"Ruční",
 		),
 	}
 
