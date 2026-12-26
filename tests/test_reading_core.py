@@ -414,6 +414,28 @@ class SourceTests(unittest.TestCase):
 			sourceMod.isProtectedObject(FakeFocus(role="PASSWORDEDIT"), CONTROL_TYPES),
 		)
 
+	def test_placeholder_only_text_is_not_readable(self):
+		self.assertFalse(sourceMod.hasReadableText("\ufffc"))
+		self.assertFalse(sourceMod.hasReadableText(" \u200b\u200c\u200d\u2060\ufeff\n"))
+		self.assertTrue(sourceMod.hasReadableText("\ufffc Hello"))
+		self.assertTrue(sourceMod.hasReadableText("Příliš"))
+		# A Firefox document exposing only an object replacement character must not be
+		# accepted as a usable review start position or emitted as a reading chunk.
+		text = "\ufffc"
+		focus = FakeFocus(text, selection=(0, 0))
+		review = FakeTextInfo(text, 0, 0, focus)
+		api = FakeApi(focus=focus, caret=None, review=review, foreground=focus)
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			sourceMod.resolve_start_position(api, TEXTINFOS, CONTROL_TYPES)
+		self.assertEqual(raised.exception.reason, "unavailable")
+		source = sourceMod.ReadingSource(
+			FakeTextInfo(text, 0, 0, focus),
+			textInfos=TEXTINFOS,
+			kind="caret",
+			object=focus,
+		)
+		self.assertIsNone(source.next_chunk())
+
 	def test_protected_focus_refused_before_any_textinfo_or_extraction(self):
 		class GuardFocus(FakeFocus):
 			def makeTextInfo(self, position):

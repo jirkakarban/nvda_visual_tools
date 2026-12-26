@@ -10,6 +10,19 @@ from .model import ReaderBlock, SourceChunk, SourceSnapshot, WordSpan, normalize
 ES_PASSWORD = 0x20
 DEFAULT_MAX_CHUNK_CHARACTERS = 1200
 _WORD_RE = re.compile(r"\S+")
+# Placeholder/format characters that carry no readable text on their own. Firefox can expose
+# an object replacement character for an embedded web document when its browse-mode virtual
+# buffer is not prepared yet; treating that as readable text makes Read from Here start
+# silently and immediately end with nothing spoken or outlined.
+_UNREADABLE_PLACEHOLDER_CHARS = ("\ufffc", "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff")
+
+
+def hasReadableText(text):
+	if not isinstance(text, str):
+		return False
+	for char in _UNREADABLE_PLACEHOLDER_CHARS:
+		text = text.replace(char, "")
+	return bool(text.strip())
 
 
 class SourceError(Exception):
@@ -160,7 +173,7 @@ def _hasUsableText(info, textInfos):
 		try:
 			probe = info.copy()
 			probe.expand(unit)
-			if probe.text:
+			if hasReadableText(probe.text):
 				return True
 		except Exception:
 			continue
@@ -609,7 +622,7 @@ class ReadingSource:
 					text = rangeInfo.text
 					if not text:
 						continue
-					if not text.strip():
+					if not hasReadableText(text):
 						self.currentStart = endPoint.copy()
 						self.currentStart.collapse()
 						if self._atOrPastLimit(self.currentStart):

@@ -525,6 +525,11 @@ reload events pause the session, hide the outline, and invalidate the position; 
 then reports that the position is no longer available and stops cleanly. Screen Curtain and
 secure desktop suspend the session, cancel only reading-owned speech, and release reading
 resources; reading never resumes automatically.</li>
+<li><strong>Web pages:</strong> Read from Here, Ticker, and Document Reader read the focused page
+through NVDA's browse-mode text. In Firefox, if NVDA was started while the page already had focus,
+switch focus to another window and back (or reload the page) once so NVDA prepares the page's
+browse buffer before starting; otherwise no readable text is available at the current
+position.</li>
 <li><strong>Scope:</strong> this version includes Read from Here, Ticker, and Document Reader.</li>
 </ul>
 

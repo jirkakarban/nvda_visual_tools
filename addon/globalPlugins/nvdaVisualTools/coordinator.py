@@ -82,7 +82,7 @@ class Coordinator:
 			)
 		except Exception:
 			self.reading = None
-			log.debug("Visual Tools: reading controller unavailable")
+			log.error("Visual Tools: reading controller unavailable", exc_info=True)
 
 	# --- render-service lease listener (M7-T4) ---------------------------------------------
 

@@ -96,15 +96,32 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def _readingAction(self, methodName, *args, **kwargs):
 		controller = getattr(self.coordinator, "reading", None)
 		if controller is None:
+			log.warning("Visual Tools: reading command %s ignored: controller unavailable", methodName)
 			# Translators: Announced when a reading command is called without a controller.
 			ui.message(_("Reading is not available."))
 			return None
 		try:
 			method = getattr(controller, methodName, None)
 			if not callable(method):
+				log.warning("Visual Tools: reading command %s is not available", methodName)
 				ui.message(_("This reading command is not available."))
 				return None
-			return method(*args, **kwargs)
+			result = method(*args, **kwargs)
+			try:
+				state = controller.diagnostics()
+				log.info(
+					"Visual Tools: reading command %s result=%s mode=%s state=%s error=%s paused=%s speech=%s",
+					methodName,
+					result,
+					state.get("mode"),
+					state.get("state"),
+					state.get("errorId"),
+					state.get("pausedReason"),
+					state.get("speechReason"),
+				)
+			except Exception:
+				log.info("Visual Tools: reading command %s result=%s", methodName, result)
+			return result
 		except Exception:
 			log.error("Visual Tools: reading command failed")
 			ui.message(_("This reading command is not available."))

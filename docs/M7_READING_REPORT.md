@@ -137,3 +137,19 @@ speech unless noted; no add-on WARNING/ERROR/CRITICAL log entries:
 M7 gate criteria are met on NVDA 2026.3.2 for the automated and live fixture scope above; the
 remaining manual application/DPI items are recorded in §3 as release-matrix follow-ups. C/B
 milestones may proceed on the verified shared reading foundation.
+
+## 5. Post-M7 web-page repair (2026-12-26)
+
+A manual Firefox test found that when NVDA's browse-mode virtual buffer for an already-focused
+page was not prepared (NVDA starts while Firefox is focused; upstream NVDA #5758), the raw document
+TextInfo exposes only the object-replacement character U+FFFC. The source accepted that placeholder
+as usable text, so Read from Here could start with no words, no outline lease, and no log entry.
+
+Fix: `reading/source.py` adds `hasReadableText()` and applies it to `_hasUsableText()` and
+`next_chunk()`, so placeholder/zero-width-only ranges are skipped and a session with no readable
+text is refused with the existing generic unavailable announcement instead of silently starting.
+`__init__.py` logs one privacy-safe INFO line per reading command (`result`, `mode`, `state`,
+`errorId`, `pausedReason`, `speechReason`) so future logs show command delivery and failure
+reasons. Help pages document the Firefox browse-buffer prerequisite (refocus or reload the page
+once after starting NVDA on an already-focused page). `tests/test_reading_core.py` covers
+placeholder-only rejection.
