@@ -713,8 +713,8 @@ msgstr "Sleduje pozici čtení lupou"
 msgid "Returns to the current reading position in the source"
 msgstr "Vrátí se na aktuální pozici čtení ve zdroji"
 
-msgid "Continues reading after the current snapshot"
-msgstr "Pokračuje ve čtení po aktuálním snímku"
+msgid "Continue after snapshot"
+msgstr "Pokračovat po snímku"
 
 #. Translators: The magnifier cannot start while the screen curtain is active.
 msgid "Cannot start the magnifier while the screen curtain is active."

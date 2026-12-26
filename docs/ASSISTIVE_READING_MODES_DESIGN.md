@@ -105,9 +105,9 @@ A supports two source modes:
   caret speech, disable follow for that session and return to virtual mode rather than repeatedly
   pausing/restarting.
 
-B and C never move the source caret while reading. A separate **Return to reading position on stop**
-setting, default off, can best-effort update the original caret or review position after a normal user
-stop. It never runs after an error, secure-desktop suspension, source invalidation, or foreground
+B and C never move the source caret while reading. A separate **Return to the reading position when
+stopping** setting, default off, can best-effort update the original caret or review position after
+a normal user stop. It never runs after an error, secure-desktop suspension, source invalidation, or foreground
 change to another application. B's ordinary focus restoration is independent of this setting.
 
 ## 3. Keyboard commands
@@ -469,11 +469,15 @@ and B stays manual. **Never invent speech timing.**
 
 - Render plain text in one horizontal line with a conventional font and solid foreground/background;
   no gradient, per-letter emphasis, RSVP fixed recognition point, or interactive decoration.
-- The source model supplies ordered word boundaries and retained source anchors. The render thread uses
-  native text measurement for the current font/DPI and caches each word's pixel width; a word's display
-  duration is `60000 / wordsPerMinute` ms. A `time.monotonic()` elapsed-time clock interpolates only
-  across that word's measured width. Timer ticks (20–60 ms) never determine distance by tick count, and
-  pause freezes the elapsed origin. This visual timing is unrelated to forbidden speech estimation.
+- The source model supplies ordered word boundaries and retained source anchors. Native text measurement
+  for the current font/DPI provides each word's pixel width (on the render thread for painting and
+  through a matching bounded main-thread cache for clock timing). Words-per-minute is converted to a
+  constant horizontal scroll velocity using the font's measured average word width (five average
+  characters plus the following space); each word's display duration is proportional to its measured
+  width plus space, so short and long words scroll at the same speed. A `time.monotonic()` elapsed-time
+  clock maps elapsed time to the current word and within-word progress at that constant velocity. Timer
+  ticks (20–60 ms) never determine distance by tick count, and pause freezes the elapsed origin. This
+  visual timing is unrelated to forbidden speech estimation.
 - The current published word is the word whose measured interval contains the elapsed position.
   Previous/next navigation resets that origin at the selected source range. Cache only a bounded look-
   ahead region, render the visible strip plus a small margin, and never measure/paint a 250,000-character
@@ -484,8 +488,9 @@ and B stays manual. **Never invent speech timing.**
   never use incorrect glyph slicing, an unpositioned static/pretend Ticker, or unbounded full-line layout.
 - Position (top/bottom/centre), monitor, font, size, colours, and speed are validated preferences.
   Recompute measurements on DPI/display/font changes and clamp to the selected monitor's work area.
-- When **Follow reading position** is enabled, pin the primary-display magnifier to the fixed strip
-  rectangle through the same reading lease/source-rectangle arbiter as A, not to each moving glyph.
+- When **Follow the reading position with the magnifier** is enabled, pin the primary-display
+  magnifier to the fixed strip rectangle through the same reading lease/source-rectangle arbiter
+  as A, not to each moving glyph.
   Manual pan/overview latches suspension until explicit re-enable. A strip on a secondary monitor may be
   displayed, but follow is unavailable with the same one-time localized primary-display limitation.
 

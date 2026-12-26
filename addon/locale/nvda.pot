@@ -664,7 +664,7 @@ msgstr ""
 msgid "Returns to the current reading position in the source"
 msgstr ""
 
-msgid "Continues reading after the current snapshot"
+msgid "Continue after snapshot"
 msgstr ""
 
 #. Translators: The magnifier cannot start while the screen curtain is active.

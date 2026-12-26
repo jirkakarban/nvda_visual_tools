@@ -2,6 +2,8 @@
 """C (Ticker) tests: bounded document, elapsed clock, fixed strip, magnifier, rendering snapshots (M8)."""
 
 import builtins
+import ctypes
+from ctypes import wintypes
 import importlib.util
 import sys
 import types
@@ -242,6 +244,83 @@ class FakeController:
 		self.failures.append(reason)
 
 
+class FakeMetrics:
+	def __init__(
+		self,
+		widths=None,
+		defaultWidth=100,
+		spaceWidth=0,
+		referenceUnitWidth=100.0,
+		failFont=False,
+		failWidths=(),
+	):
+		self.widths = dict(widths or {})
+		self.defaultWidth = defaultWidth
+		self.spaceWidth = spaceWidth
+		self.referenceUnitWidth = referenceUnitWidth
+		self.failFont = failFont
+		self.failWidths = set(failWidths)
+		self.fontCalls = []
+		self.measured = []
+		self.closed = False
+
+	def setFont(self, family, pt, dpi):
+		self.fontCalls.append((family, pt, dpi))
+		return not self.failFont
+
+	def width(self, text):
+		self.measured.append(text)
+		if text in self.failWidths:
+			return None
+		return self.widths.get(text, self.defaultWidth)
+
+	def close(self):
+		self.closed = True
+
+
+class FakeMetricsGdi:
+	def __init__(self, averageCharWidth=26, spaceWidth=13):
+		self.averageCharWidth = averageCharWidth
+		self.spaceWidth = spaceWidth
+		self.measureCalls = 0
+		self.fonts = []
+		self.deleted = []
+		self._nextFont = 23
+
+	def CreateCompatibleDC(self, hdc):
+		return 11
+
+	def CreateFontW(self, *args):
+		self.fonts.append(args)
+		handle = self._nextFont
+		self._nextFont += 1
+		return handle
+
+	def SelectObject(self, hdc, obj):
+		return 1
+
+	def DeleteObject(self, obj):
+		self.deleted.append(obj)
+		return 1
+
+	def DeleteDC(self, dc):
+		self.deleted.append(dc)
+		return 1
+
+	def GetTextExtentPoint32W(self, hdc, text, length, ptr):
+		self.measureCalls += 1
+		width = self.spaceWidth if text == " " else max(1, int(length) * 10)
+		size = wintypes.SIZE(width, 20)
+		ctypes.memmove(ptr, ctypes.byref(size), ctypes.sizeof(size))
+		return 1
+
+	def GetTextMetricsW(self, hdc, ptr):
+		metrics = tickerMod._TextMetricW()
+		metrics.tmAveCharWidth = self.averageCharWidth
+		ctypes.memmove(ptr, ctypes.byref(metrics), ctypes.sizeof(metrics))
+		return 1
+
+
 class TickerUtilityTests(unittest.TestCase):
 	def test_display_text_handles_unicode_and_rejects_unrenderable(self):
 		self.assertEqual(tickerMod.displayWordText("Příliš"), "Příliš")
@@ -341,6 +420,113 @@ class TickerUtilityTests(unittest.TestCase):
 		clock2.advance(0.25)
 		self.assertAlmostEqual(c2.position(), before + 1.0, places=5)
 
+	def test_clock_constant_velocity_with_measured_widths(self):
+		clock = FakeClock(0.0)
+		widths = {0: 50.0, 1: 200.0, 2: 50.0}
+		tickerClock = tickerMod.TickerClock(
+			3,
+			wordsPerMinute=60,
+			clock=clock,
+			unitWidthProvider=lambda index: widths[index],
+			referenceUnitWidth=100.0,
+		)
+		# Constant velocity = reference width * WPM / 60 = 100 px/s.
+		self.assertAlmostEqual(tickerClock.pixelsPerSecond, 100.0)
+		self.assertEqual(tickerClock.current(), (0, 0.0, False))
+		self.assertTrue(tickerClock.play())
+		clock.advance(0.25)
+		word, progress, finished = tickerClock.current()
+		self.assertEqual((word, finished), (0, False))
+		self.assertAlmostEqual(progress, 0.5)
+		# A 50 px word takes 0.5 s at 100 px/s.
+		clock.advance(0.25)
+		word, progress, finished = tickerClock.current()
+		self.assertEqual((word, finished), (1, False))
+		self.assertAlmostEqual(progress, 0.0, places=6)
+		# A 200 px word takes 2.0 s: velocity stays 100 px/s while progress runs slower.
+		clock.advance(0.5)
+		word, progress, finished = tickerClock.current()
+		self.assertEqual((word, finished), (1, False))
+		self.assertAlmostEqual(progress, 0.25)
+		clock.advance(1.0)
+		word, progress, finished = tickerClock.current()
+		self.assertEqual((word, finished), (1, False))
+		self.assertAlmostEqual(progress, 0.75)
+		clock.advance(0.5)
+		word, progress, finished = tickerClock.current()
+		self.assertEqual((word, finished), (2, False))
+		self.assertAlmostEqual(progress, 0.0, places=6)
+		clock.advance(0.5)
+		self.assertTrue(tickerClock.finished())
+		self.assertEqual(tickerClock.current(), (2, 1.0, True))
+		# Rate changes preserve the continuous word/progress position and scale velocity.
+		clock2 = FakeClock(10.0)
+		c2 = tickerMod.TickerClock(
+			3,
+			wordsPerMinute=60,
+			clock=clock2,
+			unitWidthProvider=lambda index: widths[index],
+			referenceUnitWidth=100.0,
+		)
+		c2.play()
+		clock2.advance(0.5)
+		word, progress, _finished = c2.current()
+		self.assertEqual((word, round(progress, 6)), (1, 0.0))
+		c2.setWordsPerMinute(120)
+		self.assertAlmostEqual(c2.pixelsPerSecond, 200.0)
+		clock2.advance(0.125)
+		word, progress, _finished = c2.current()
+		self.assertEqual(word, 1)
+		self.assertAlmostEqual(progress, 0.125)
+		self.assertTrue(c2.setReferenceUnitWidth(200.0))
+		self.assertAlmostEqual(c2.pixelsPerSecond, 400.0)
+
+
+class TickerMetricsTests(unittest.TestCase):
+	def test_metrics_measure_cache_reference_and_close(self):
+		metrics = tickerMod.TickerMetrics()
+		gdi = FakeMetricsGdi(averageCharWidth=26, spaceWidth=13)
+		metrics._gdi32 = gdi
+		metrics._hDc = 11
+		metrics._hFont = 22
+		self.assertTrue(metrics.setFont("Segoe UI", 36, 96))
+		self.assertEqual(metrics.fontKey, ("Segoe UI", 36, 96))
+		self.assertEqual(metrics.spaceWidth, 13)
+		self.assertEqual(metrics.fontHeight, 20)
+		self.assertEqual(metrics.referenceUnitWidth, 5 * 26 + 13)
+		self.assertEqual(gdi.measureCalls, 1)
+		self.assertEqual(metrics.width("Hello"), 50)
+		self.assertEqual(metrics.width("Hello"), 50)
+		self.assertEqual(gdi.measureCalls, 2)
+		self.assertEqual(metrics.widthCacheSize, 1)
+		self.assertIsNone(metrics.width(""))
+		self.assertIsNone(metrics.width(None))
+		# Same font key keeps cache; font/DPI change clears and re-measures.
+		self.assertTrue(metrics.setFont("Segoe UI", 36, 96))
+		self.assertEqual(metrics.widthCacheSize, 1)
+		self.assertEqual(gdi.measureCalls, 2)
+		self.assertTrue(metrics.setFont("Tahoma", 48, 144))
+		self.assertEqual(metrics.fontKey, ("Tahoma", 48, 144))
+		self.assertEqual(metrics.widthCacheSize, 0)
+		self.assertEqual(metrics.width("Hello"), 50)
+		self.assertEqual(gdi.measureCalls, 4)
+		metrics.close()
+		self.assertIsNone(metrics.fontKey)
+		self.assertEqual(metrics.widthCacheSize, 0)
+		self.assertEqual(metrics.referenceUnitWidth, 0.0)
+		self.assertIn(11, gdi.deleted)
+
+	def test_metrics_fall_back_to_measured_average_character_width(self):
+		metrics = tickerMod.TickerMetrics()
+		gdi = FakeMetricsGdi(spaceWidth=13)
+		gdi.GetTextMetricsW = lambda hdc, ptr: 0
+		metrics._gdi32 = gdi
+		metrics._hDc = 11
+		metrics._hFont = 22
+		self.assertTrue(metrics.setFont("Segoe UI", 36, 96))
+		# "n" measured as 10 px; 5 * 10 + 13 = 63.
+		self.assertEqual(metrics.referenceUnitWidth, 5 * 10 + 13)
+
 
 class TickerPresenterTests(unittest.TestCase):
 	def setUp(self):
@@ -359,6 +545,7 @@ class TickerPresenterTests(unittest.TestCase):
 			],
 		)
 		self.settings = makeSettings(position="bottom", wordsPerMinute=120, updateIntervalMs=33)
+		self.metrics = FakeMetrics(defaultWidth=100, spaceWidth=0, referenceUnitWidth=100.0)
 		self.presenter = tickerMod.TickerPresenter(
 			self.controller,
 			self.renderService,
@@ -367,6 +554,7 @@ class TickerPresenterTests(unittest.TestCase):
 			clock=self.clock,
 			layout_provider=lambda settings, source: self.bounds[0],
 			windowClass=type("FakeTickerWindow", (), {}),
+			metrics_factory=lambda: self.metrics,
 		)
 
 	def tearDown(self):
@@ -423,6 +611,55 @@ class TickerPresenterTests(unittest.TestCase):
 		self.assertEqual(self.controller.anchors[-1], (1, 0, 1))
 		self.assertEqual(lease.snapshots[-1].words[0], "world")
 		self.assertEqual(len(self.scheduler.live()), 1)
+
+	def test_scroll_velocity_is_constant_across_short_and_long_words(self):
+		self.metrics.widths.update({"Hello": 40, "world": 190})
+		self.metrics.spaceWidth = 10
+		self.metrics.referenceUnitWidth = 100.0
+		# 120 WPM * 100 px / 60 = 200 px/s. Hello unit = 50 px (0.25 s),
+		# world unit = 200 px (1.0 s), next word "from" unit = 110 px.
+		lease = self._open()
+		self.clock.advance(0.125)
+		self.assertTrue(self.scheduler.fireLatest())
+		self.assertEqual(self.presenter.currentWord, 0)
+		self.assertAlmostEqual(self.presenter.currentProgress, 0.5)
+		self.clock.advance(0.125)
+		self.assertTrue(self.scheduler.fireLatest())
+		self.assertEqual(self.presenter.currentWord, 1)
+		self.assertEqual(self.controller.anchors[-1], (1, 0, 1))
+		self.assertAlmostEqual(self.presenter.currentProgress, 0.0, places=6)
+		# 0.5 s into the 1.0 s long word: still current, half scrolled.
+		self.clock.advance(0.5)
+		self.assertTrue(self.scheduler.fireLatest())
+		self.assertEqual(self.presenter.currentWord, 1)
+		self.assertAlmostEqual(self.presenter.currentProgress, 0.5)
+		self.assertAlmostEqual(lease.snapshots[-1].progress, 0.5)
+		# Total elapsed 0.75 s * 200 px/s = 150 px = 50 + 100 px scrolled.
+		self.clock.advance(0.55)
+		self.assertTrue(self.scheduler.fireLatest())
+		self.assertEqual(self.presenter.currentWord, 2)
+		self.assertAlmostEqual(self.presenter.currentProgress, 10.0 / 110.0, places=5)
+
+	def test_metrics_failure_fails_closed_and_closes_metrics(self):
+		self.metrics.failFont = True
+		with self.assertRaises(tickerMod.TickerError) as context:
+			self.presenter.prepare(
+				settings=self.settings,
+				source=SimpleNamespace(object=object()),
+				snapshot=self.snapshot,
+			)
+		self.assertEqual(context.exception.reason, "visual_unavailable")
+		self.assertTrue(self.metrics.closed)
+		self.metrics.failFont = False
+		self.metrics.failWidths.add("Hello")
+		with self.assertRaises(tickerMod.TickerError) as context:
+			self.presenter.prepare(
+				settings=self.settings,
+				source=SimpleNamespace(object=object()),
+				snapshot=self.snapshot,
+			)
+		self.assertEqual(context.exception.reason, "visual_unavailable")
+		self.assertTrue(self.metrics.closed)
 
 	def test_pause_freezes_origin_and_resume_continues_without_speech(self):
 		lease = self._open()

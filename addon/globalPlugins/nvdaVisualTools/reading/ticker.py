@@ -2,7 +2,9 @@
 """C (Ticker): bounded visible text run, monotonic visual clock, and presenter (M8-T2/T3/T4)."""
 
 import bisect
+from collections import OrderedDict
 import ctypes
+from ctypes import wintypes
 import math
 import re
 import time
@@ -27,6 +29,7 @@ _INTERVAL_MIN = 20
 _INTERVAL_MAX = 60
 _FONT_SIZE_MIN = 8
 _FONT_SIZE_MAX = 200
+TICKER_WIDTH_CACHE_LIMIT = 4096
 
 
 class TickerError(Exception):
@@ -197,17 +200,42 @@ class TickerDocument:
 
 
 class TickerClock:
-	"""Monotonic elapsed-time visual clock; timer ticks never determine distance."""
+	"""Monotonic elapsed-time clock at a constant pixel scroll velocity.
 
-	def __init__(self, wordCount, wordsPerMinute=120, clock=time.monotonic, initialWord=0):
+	Timer ticks never determine distance. ``unitWidthProvider(wordIndex)`` returns the measured
+	pixel width of that word plus its following space; ``referenceUnitWidth`` is the average
+	measured word-plus-space width that converts words per minute into pixels per second. A word
+	therefore stays visible in proportion to its measured width, so short and long words scroll
+	at the same speed. With the default uniform unit width and reference width of 1.0, every
+	word lasts exactly 60000 / wordsPerMinute milliseconds.
+	"""
+
+	def __init__(
+		self,
+		wordCount,
+		wordsPerMinute=120,
+		clock=time.monotonic,
+		initialWord=0,
+		unitWidthProvider=None,
+		referenceUnitWidth=1.0,
+	):
 		self._wordCount = max(0, int(wordCount))
 		self._wordsPerMinute = max(_WPM_MIN, min(_WPM_MAX, int(wordsPerMinute)))
 		self._clock = clock
-		initial = max(0, min(float(initialWord), float(self._wordCount)))
-		self._originWord = initial
-		self._pausedPosition = initial
-		self._originTime = None
+		self._unitWidthProvider = unitWidthProvider
+		try:
+			reference = float(referenceUnitWidth)
+		except Exception:
+			reference = 1.0
+		self._referenceUnitWidth = reference if math.isfinite(reference) and reference > 0 else 1.0
+		if self._wordCount <= 0:
+			self._word = 0
+			self._progress = 1.0
+		else:
+			self._word = max(0, min(int(initialWord), self._wordCount - 1))
+			self._progress = 0.0
 		self._playing = False
+		self._originTime = None
 
 	@property
 	def wordCount(self):
@@ -223,43 +251,94 @@ class TickerClock:
 
 	@property
 	def wordDurationMs(self):
+		"""Average word duration at the words-per-minute setting and reference width."""
 		return 60000.0 / self._wordsPerMinute
+
+	@property
+	def referenceUnitWidth(self):
+		return self._referenceUnitWidth
+
+	@property
+	def pixelsPerSecond(self):
+		return self._referenceUnitWidth * self._wordsPerMinute / 60.0
 
 	def _now(self, now=None):
 		return self._clock() if now is None else now
 
+	def _unitWidth(self, wordIndex):
+		if self._unitWidthProvider is None:
+			return 1.0
+		width = self._unitWidthProvider(wordIndex)
+		try:
+			width = float(width)
+		except Exception:
+			raise TickerError("visual_unavailable")
+		if not math.isfinite(width) or width <= 0:
+			raise TickerError("visual_unavailable")
+		return width
+
+	def _isFinished(self, word, progress):
+		if self._wordCount <= 0:
+			return True
+		return word >= self._wordCount - 1 and progress >= 1.0
+
+	def _advance(self, word, progress, elapsed):
+		"""Map elapsed seconds from (word, progress) at constant pixel velocity."""
+		if self._wordCount <= 0:
+			return 0, 1.0, True
+		word = max(0, min(int(word), self._wordCount - 1))
+		progress = max(0.0, min(1.0, float(progress)))
+		if self._isFinished(word, progress):
+			return self._wordCount - 1, 1.0, True
+		distance = elapsed * self.pixelsPerSecond
+		if distance <= 0:
+			return word, progress, False
+		width = self._unitWidth(word)
+		remaining = (1.0 - progress) * width
+		if distance < remaining:
+			return word, progress + distance / width, False
+		distance -= remaining
+		word += 1
+		while word < self._wordCount:
+			width = self._unitWidth(word)
+			if distance < width:
+				return word, distance / width, False
+			distance -= width
+			word += 1
+		return self._wordCount - 1, 1.0, True
+
 	def position(self, now=None):
 		if self._wordCount <= 0:
 			return 0.0
-		if not self._playing or self._originTime is None:
-			return self._pausedPosition
-		elapsed = max(0.0, self._now(now) - self._originTime)
-		return self._originWord + (elapsed * 1000.0) / self.wordDurationMs
+		word, progress, _finished = self.current(now)
+		return float(word) + float(progress)
 
 	def finished(self, now=None):
 		if self._wordCount <= 0:
 			return True
-		return self.position(now) >= self._wordCount
+		_word, _progress, finished = self.current(now)
+		return finished
 
 	def current(self, now=None):
 		"""Return (wordIndex, progress, finished) from the elapsed monotonic clock."""
 		if self._wordCount <= 0:
 			return 0, 1.0, True
-		pos = self.position(now)
-		if pos >= self._wordCount:
-			return self._wordCount - 1, 1.0, True
-		index = int(math.floor(max(0.0, pos)))
-		if index >= self._wordCount:
-			index = self._wordCount - 1
-		progress = max(0.0, min(1.0, pos - index))
-		return index, progress, False
+		if not self._playing or self._originTime is None:
+			return self._word, self._progress, self._isFinished(self._word, self._progress)
+		nowValue = self._now(now)
+		elapsed = max(0.0, nowValue - self._originTime)
+		word, progress, finished = self._advance(self._word, self._progress, elapsed)
+		# Rebase to the current position so each query only measures newly crossed words.
+		self._word = word
+		self._progress = progress
+		self._originTime = nowValue
+		return word, progress, finished
 
 	def play(self, now=None):
 		if self._playing:
 			return True
-		if self.finished(now):
+		if self._wordCount <= 0 or self._isFinished(self._word, self._progress):
 			return False
-		self._originWord = self._pausedPosition
 		self._originTime = self._now(now)
 		self._playing = True
 		return True
@@ -267,9 +346,9 @@ class TickerClock:
 	def pause(self, now=None):
 		if not self._playing:
 			return False
-		current = self.position(now)
-		self._pausedPosition = current
-		self._originWord = current
+		word, progress, _finished = self.current(now)
+		self._word = word
+		self._progress = progress
 		self._originTime = None
 		self._playing = False
 		return True
@@ -277,27 +356,325 @@ class TickerClock:
 	def seek(self, wordIndex, now=None, *, playing=None):
 		if self._wordCount <= 0:
 			return False
-		position = max(0.0, min(float(int(wordIndex)), float(self._wordCount)))
-		self._originWord = position
-		self._pausedPosition = position
+		target = int(wordIndex)
+		if target >= self._wordCount:
+			self._word = self._wordCount - 1
+			self._progress = 1.0
+		else:
+			self._word = max(0, target)
+			self._progress = 0.0
 		if playing is not None:
 			self._playing = bool(playing)
 		self._originTime = self._now(now) if self._playing else None
 		return True
 
+	def _repin(self, now=None):
+		nowValue = self._now(now) if self._playing and self._originTime is not None else None
+		if nowValue is not None:
+			word, progress, _finished = self.current(nowValue)
+			self._word = word
+			self._progress = progress
+			self._originTime = nowValue
+		return nowValue
+
 	def setWordsPerMinute(self, wordsPerMinute, now=None):
 		value = max(_WPM_MIN, min(_WPM_MAX, int(wordsPerMinute)))
 		if value == self._wordsPerMinute:
 			return False
-		position = self.position(now)
+		self._repin(now)
 		self._wordsPerMinute = value
-		if self._playing:
-			self._originWord = position
-			self._originTime = self._now(now)
-		else:
-			self._pausedPosition = position
-			self._originWord = position
 		return True
+
+	def setReferenceUnitWidth(self, referenceUnitWidth, now=None):
+		try:
+			reference = float(referenceUnitWidth)
+		except Exception:
+			return False
+		if not math.isfinite(reference) or reference <= 0:
+			return False
+		if reference == self._referenceUnitWidth:
+			return False
+		self._repin(now)
+		self._referenceUnitWidth = reference
+		return True
+
+
+class _TextMetricW(ctypes.Structure):
+	_fields_ = [
+		("tmHeight", wintypes.LONG),
+		("tmAscent", wintypes.LONG),
+		("tmDescent", wintypes.LONG),
+		("tmInternalLeading", wintypes.LONG),
+		("tmExternalLeading", wintypes.LONG),
+		("tmAveCharWidth", wintypes.LONG),
+		("tmMaxCharWidth", wintypes.LONG),
+		("tmWeight", wintypes.LONG),
+		("tmOverhang", wintypes.LONG),
+		("tmDigitizedAspectX", wintypes.LONG),
+		("tmDigitizedAspectY", wintypes.LONG),
+		("tmFirstChar", wintypes.WCHAR),
+		("tmLastChar", wintypes.WCHAR),
+		("tmDefaultChar", wintypes.WCHAR),
+		("tmBreakChar", wintypes.WCHAR),
+		("tmItalic", wintypes.BYTE),
+		("tmUnderlined", wintypes.BYTE),
+		("tmStruckOut", wintypes.BYTE),
+		("tmPitchAndFamily", wintypes.BYTE),
+		("tmCharSet", wintypes.BYTE),
+	]
+
+
+class TickerMetrics:
+	"""Main-thread bounded GDI word-width measurement for the Ticker visual clock.
+
+	The render thread owns its own GDI measurement/font for drawing
+	(``readingOverlay.TickerTextRenderer``). This helper measures the same words with the same
+	font/DPI parameters so the elapsed-time clock can give each word a duration proportional to
+	its measured width plus the following space.
+	"""
+
+	def __init__(self):
+		self._gdi32 = None
+		self._hDc = None
+		self._hFont = None
+		self._fontKey = None
+		self._widthCache = OrderedDict()
+		self._spaceWidth = 0
+		self._fontHeight = 0
+		self._referenceUnitWidth = 0.0
+		self._measureCalls = 0
+
+	@property
+	def fontKey(self):
+		return self._fontKey
+
+	@property
+	def widthCacheSize(self):
+		return len(self._widthCache)
+
+	@property
+	def measureCalls(self):
+		return self._measureCalls
+
+	@property
+	def spaceWidth(self):
+		return self._spaceWidth
+
+	@property
+	def fontHeight(self):
+		return self._fontHeight
+
+	@property
+	def referenceUnitWidth(self):
+		return self._referenceUnitWidth
+
+	def _load(self):
+		if self._gdi32 is not None:
+			return self._gdi32
+		gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
+		gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
+		gdi32.CreateCompatibleDC.restype = wintypes.HDC
+		gdi32.CreateFontW.argtypes = [
+			ctypes.c_int,
+			ctypes.c_int,
+			ctypes.c_int,
+			ctypes.c_int,
+			ctypes.c_int,
+			wintypes.DWORD,
+			wintypes.DWORD,
+			wintypes.DWORD,
+			wintypes.DWORD,
+			wintypes.DWORD,
+			wintypes.DWORD,
+			wintypes.DWORD,
+			wintypes.DWORD,
+			wintypes.LPCWSTR,
+		]
+		gdi32.CreateFontW.restype = wintypes.HFONT
+		gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
+		gdi32.SelectObject.restype = wintypes.HGDIOBJ
+		gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
+		gdi32.DeleteObject.restype = wintypes.BOOL
+		gdi32.DeleteDC.argtypes = [wintypes.HDC]
+		gdi32.DeleteDC.restype = wintypes.BOOL
+		gdi32.GetTextExtentPoint32W.argtypes = [
+			wintypes.HDC,
+			wintypes.LPCWSTR,
+			ctypes.c_int,
+			ctypes.POINTER(wintypes.SIZE),
+		]
+		gdi32.GetTextExtentPoint32W.restype = wintypes.BOOL
+		gdi32.GetTextMetricsW.argtypes = [wintypes.HDC, ctypes.POINTER(_TextMetricW)]
+		gdi32.GetTextMetricsW.restype = wintypes.BOOL
+		self._gdi32 = gdi32
+		return gdi32
+
+	def _ensureDc(self):
+		gdi32 = self._load()
+		if self._hDc:
+			return True
+		self._hDc = gdi32.CreateCompatibleDC(None)
+		return bool(self._hDc)
+
+	def _utf16Length(self, text):
+		try:
+			return len(text.encode("utf-16-le")) // 2
+		except Exception:
+			return None
+
+	def _measureUncached(self, text):
+		gdi32 = self._gdi32
+		if gdi32 is None or not self._hDc or not self._hFont:
+			return None
+		length = self._utf16Length(text)
+		if length is None:
+			return None
+		size = wintypes.SIZE()
+		try:
+			if not gdi32.GetTextExtentPoint32W(self._hDc, text, length, ctypes.byref(size)):
+				return None
+		except Exception:
+			return None
+		width = int(size.cx)
+		height = int(size.cy)
+		if width < 0 or height < 0:
+			return None
+		return width, height
+
+	def _reflectFont(self):
+		probe = self._measureUncached(" ")
+		if probe is None:
+			return False
+		spaceWidth, textHeight = probe
+		spaceWidth = int(spaceWidth)
+		textHeight = int(textHeight)
+		if textHeight <= 0:
+			# Match TickerTextRenderer's fallback for degenerate font metrics.
+			try:
+				keyFamily = self._fontKey[0]
+				keySize = int(self._fontKey[1])
+				keyDpi = int(self._fontKey[2])
+				textHeight = max(1, int(round(float(keySize) * float(keyDpi) / 72.0)))
+			except Exception:
+				textHeight = max(1, self._spaceWidth)
+		if spaceWidth <= 0:
+			spaceWidth = max(1, textHeight // 4)
+		self._spaceWidth = max(0, spaceWidth)
+		self._fontHeight = textHeight
+		average = 0
+		try:
+			metrics = _TextMetricW()
+			if self._gdi32.GetTextMetricsW(self._hDc, ctypes.byref(metrics)):
+				average = int(metrics.tmAveCharWidth)
+		except Exception:
+			average = 0
+		if average <= 0:
+			fallback = self._measureUncached("n")
+			if fallback is not None:
+				average = int(fallback[0])
+		if average <= 0:
+			average = max(1, self._spaceWidth)
+		self._referenceUnitWidth = float(5 * max(1, average) + self._spaceWidth)
+		return True
+
+	def setFont(self, fontFamily, fontSizePt, dpi):
+		key = (str(fontFamily), int(fontSizePt), int(dpi))
+		if key == self._fontKey and self._hFont:
+			return True
+		if not self._ensureDc():
+			return False
+		gdi32 = self._gdi32
+		height = -max(1, int(round(float(fontSizePt) * float(dpi) / 72.0)))
+		hFont = gdi32.CreateFontW(
+			height,
+			0,
+			0,
+			0,
+			400,
+			0,
+			0,
+			0,
+			1,
+			0,
+			0,
+			5,
+			0,
+			str(fontFamily),
+		)
+		if not hFont:
+			return False
+		oldFont = gdi32.SelectObject(self._hDc, hFont)
+		if oldFont == 0 or oldFont == -1:
+			gdi32.DeleteObject(hFont)
+			return False
+		previousFont = self._hFont
+		previousKey = self._fontKey
+		self._hFont = hFont
+		self._fontKey = key
+		if not self._reflectFont():
+			try:
+				gdi32.SelectObject(self._hDc, oldFont)
+				gdi32.DeleteObject(hFont)
+			except Exception:
+				pass
+			self._hFont = previousFont
+			self._fontKey = previousKey
+			return False
+		if previousFont:
+			try:
+				gdi32.DeleteObject(previousFont)
+			except Exception:
+				pass
+		self._widthCache.clear()
+		return True
+
+	def width(self, text):
+		if not isinstance(text, str) or not text:
+			return None
+		if self._gdi32 is None or not self._hDc or not self._hFont:
+			return None
+		if text in self._widthCache:
+			value = self._widthCache.pop(text)
+			self._widthCache[text] = value
+			return value
+		self._measureCalls += 1
+		measured = self._measureUncached(text)
+		if measured is None:
+			return None
+		value = int(measured[0])
+		if value < 0:
+			return None
+		self._widthCache[text] = value
+		while len(self._widthCache) > TICKER_WIDTH_CACHE_LIMIT:
+			self._widthCache.popitem(last=False)
+		return value
+
+	def invalidateFont(self):
+		if self._fontKey is None and self._hFont is None and self._hDc is None:
+			return
+		gdi32 = self._gdi32
+		if gdi32 is not None:
+			if self._hDc:
+				try:
+					gdi32.DeleteDC(self._hDc)
+				except Exception:
+					pass
+			if self._hFont:
+				try:
+					gdi32.DeleteObject(self._hFont)
+				except Exception:
+					pass
+		self._hDc = None
+		self._hFont = None
+		self._fontKey = None
+		self._widthCache.clear()
+		self._spaceWidth = 0
+		self._fontHeight = 0
+		self._referenceUnitWidth = 0.0
+
+	def close(self):
+		self.invalidateFont()
+		self._widthCache.clear()
 
 
 def _workAreaFallback():
@@ -405,8 +782,8 @@ def _defaultMonitorInfo(monitorPreference, sourceObject=None):
 	return _primaryMonitorInfo()
 
 
-def computeTickerBounds(settings, sourceObject=None, monitorInfoProvider=None):
-	"""Compute the fixed, work-area-clamped strip rectangle for the Ticker."""
+def _computeTickerLayout(settings, sourceObject=None, monitorInfoProvider=None):
+	"""Compute the fixed, work-area-clamped strip rectangle and its monitor DPI."""
 	ticker = validateTickerSettings(settings)
 	provider = monitorInfoProvider or _defaultMonitorInfo
 	try:
@@ -436,7 +813,13 @@ def computeTickerBounds(settings, sourceObject=None, monitorInfoProvider=None):
 	# Clamp defensively to the selected monitor work area.
 	stripLeft = max(left, min(stripLeft, left + width - stripWidth))
 	stripTop = max(top, min(stripTop, top + height - stripHeight))
-	return ReadingRect(stripLeft, stripTop, stripWidth, stripHeight)
+	return ReadingRect(stripLeft, stripTop, stripWidth, stripHeight), dpi
+
+
+def computeTickerBounds(settings, sourceObject=None, monitorInfoProvider=None):
+	"""Compute the fixed, work-area-clamped strip rectangle for the Ticker."""
+	rect, _dpi = _computeTickerLayout(settings, sourceObject, monitorInfoProvider)
+	return rect
 
 
 class TickerPresenter:
@@ -454,6 +837,7 @@ class TickerPresenter:
 		layout_provider=None,
 		monitorInfoProvider=None,
 		windowClass=None,
+		metrics_factory=None,
 	):
 		self._controller = controller
 		self._renderService = renderService
@@ -463,6 +847,9 @@ class TickerPresenter:
 		self._layoutProvider = layout_provider
 		self._monitorInfoProvider = monitorInfoProvider
 		self._windowClass = windowClass
+		self._metricsFactory = metrics_factory or TickerMetrics
+		self._metrics = None
+		self._dpi = 96
 		self._settings = None
 		self._source = None
 		self._snapshot = None
@@ -557,17 +944,34 @@ class TickerPresenter:
 		self._currentWord = 0
 		self._currentProgress = 0.0
 		self._publishedLinear = None
-		self._bounds = self._computeBounds(settings)
+		self._closeMetrics()
 		self._timer = None
 		self._tickerClock = None
+		try:
+			self._bounds, self._dpi = self._computeLayout(settings)
+			self._configureMetrics(settings, self._dpi)
+			self._unitWidthFor(0)
+		except Exception:
+			self._closeMetrics()
+			raise
 		return ticker
 
-	def _computeBounds(self, settings):
+	def _computeLayout(self, settings):
 		try:
 			if self._layoutProvider is not None:
 				rect = self._layoutProvider(settings, self._sourceObject)
+				dpi = 96
+				if self._monitorInfoProvider is not None:
+					try:
+						ticker = validateTickerSettings(settings)
+						info = self._monitorInfoProvider(ticker.monitor, self._sourceObject)
+						value = int(info[4])
+						if value > 0:
+							dpi = value
+					except Exception:
+						dpi = 96
 			else:
-				rect = computeTickerBounds(
+				rect, dpi = _computeTickerLayout(
 					settings,
 					self._sourceObject,
 					monitorInfoProvider=self._monitorInfoProvider,
@@ -583,7 +987,81 @@ class TickerPresenter:
 			raise TickerError("layout")
 		if width <= 0 or height <= 0:
 			raise TickerError("layout")
-		return (left, top, width, height)
+		return (left, top, width, height), dpi
+
+	def _closeMetrics(self):
+		metrics = self._metrics
+		self._metrics = None
+		if metrics is not None:
+			try:
+				close = getattr(metrics, "close", None)
+				if callable(close):
+					close()
+			except Exception:
+				pass
+
+	def _configureMetrics(self, settings, dpi):
+		ticker = validateTickerSettings(settings)
+		metrics = self._metrics
+		if metrics is None:
+			try:
+				metrics = self._metricsFactory()
+			except Exception:
+				raise TickerError("visual_unavailable")
+			if metrics is None:
+				raise TickerError("visual_unavailable")
+			self._metrics = metrics
+		try:
+			ok = bool(metrics.setFont(ticker.fontFamily, int(ticker.fontSizePt), int(dpi)))
+		except Exception:
+			ok = False
+		if not ok:
+			raise TickerError("visual_unavailable")
+		return metrics
+
+	def _referenceUnitWidth(self):
+		metrics = self._metrics
+		if metrics is None:
+			raise TickerError("visual_unavailable")
+		try:
+			value = float(getattr(metrics, "referenceUnitWidth", 0.0))
+		except Exception:
+			value = 0.0
+		if not math.isfinite(value) or value <= 0:
+			raise TickerError("visual_unavailable")
+		return value
+
+	def _spaceWidth(self):
+		metrics = self._metrics
+		if metrics is None:
+			raise TickerError("visual_unavailable")
+		try:
+			value = int(getattr(metrics, "spaceWidth", 0) or 0)
+		except Exception:
+			value = 0
+		return max(0, value)
+
+	def _unitWidthFor(self, linearWord):
+		metrics = self._metrics
+		if metrics is None or self._document is None:
+			raise TickerError("visual_unavailable")
+		located = self._validateWord(linearWord)
+		if located is None:
+			raise TickerError("mapping_failed")
+		text = located[2]
+		try:
+			width = metrics.width(text)
+		except Exception:
+			width = None
+		if width is None:
+			raise TickerError("visual_unavailable")
+		try:
+			widthValue = int(width)
+		except Exception:
+			raise TickerError("visual_unavailable")
+		if widthValue <= 0:
+			raise TickerError("visual_unavailable")
+		return float(widthValue + self._spaceWidth())
 
 	def _ensureLease(self):
 		if self._lease is not None:
@@ -752,6 +1230,18 @@ class TickerPresenter:
 			except Exception:
 				pass
 
+	def _createTickerClock(self, linearWord):
+		if self._settings is None or self._document is None:
+			raise TickerError("inactive")
+		return TickerClock(
+			self._document.wordCount,
+			wordsPerMinute=self._settings.ticker.wordsPerMinute,
+			clock=self._clock,
+			initialWord=linearWord,
+			unitWidthProvider=self._unitWidthFor,
+			referenceUnitWidth=self._referenceUnitWidth(),
+		)
+
 	def stage(self, linearWord=0, *, now=None):
 		"""Prepare the renderer hidden without ticking, showing, or touching the magnifier."""
 		if self._document is None:
@@ -761,14 +1251,10 @@ class TickerPresenter:
 		self._ensureLease()
 		self._checkLeaseHealth()
 		if self._tickerClock is None:
-			self._tickerClock = TickerClock(
-				self._document.wordCount,
-				wordsPerMinute=self._settings.ticker.wordsPerMinute,
-				clock=self._clock,
-				initialWord=linearWord,
-			)
+			self._tickerClock = self._createTickerClock(linearWord)
 		else:
 			self._tickerClock.seek(linearWord, now, playing=False)
+			self._tickerClock.setReferenceUnitWidth(self._referenceUnitWidth(), now)
 			self._tickerClock.setWordsPerMinute(self._settings.ticker.wordsPerMinute, now)
 		self._currentWord = linearWord
 		self._currentProgress = 0.0
@@ -926,27 +1412,60 @@ class TickerPresenter:
 			self._scheduleTick()
 		return True
 
+	def _restoreLayoutState(self, oldSettings, oldBounds, oldDpi, clock, now, pinned):
+		self._settings = oldSettings
+		self._bounds = oldBounds
+		self._dpi = oldDpi
+		try:
+			if oldSettings is not None:
+				self._configureMetrics(oldSettings, oldDpi)
+		except TickerError:
+			pass
+		try:
+			if clock is not None:
+				clock.setReferenceUnitWidth(self._referenceUnitWidth(), now)
+				if oldSettings is not None:
+					clock.setWordsPerMinute(oldSettings.ticker.wordsPerMinute, now)
+		except TickerError:
+			pass
+		if pinned is not None:
+			self._currentWord, self._currentProgress = pinned
+
 	def apply_settings(self, *, settings):
 		if settings is None or self._document is None:
 			return False
 		ticker = validateTickerSettings(settings)
-		newBounds = self._computeBounds(settings)
+		newBounds, newDpi = self._computeLayout(settings)
 		oldSettings = self._settings
 		oldBounds = self._bounds
+		oldDpi = self._dpi
+		now = self._clock()
+		clock = self._tickerClock
+		pinned = clock.current(now)[:2] if clock is not None else None
+		try:
+			self._configureMetrics(settings, newDpi)
+			reference = self._referenceUnitWidth()
+		except TickerError:
+			self._restoreLayoutState(oldSettings, oldBounds, oldDpi, clock, now, pinned)
+			raise
 		self._settings = settings
 		self._bounds = newBounds
-		if self._tickerClock is not None:
-			now = self._clock()
-			self._tickerClock.setWordsPerMinute(ticker.wordsPerMinute, now)
-			wordIndex, progress, _finished = self._tickerClock.current(now)
+		self._dpi = newDpi
+		if clock is not None:
+			try:
+				clock.setReferenceUnitWidth(reference, now)
+				clock.setWordsPerMinute(ticker.wordsPerMinute, now)
+				wordIndex, progress, _finished = clock.current(now)
+			except TickerError:
+				self._restoreLayoutState(oldSettings, oldBounds, oldDpi, clock, now, pinned)
+				raise
 			self._currentWord = wordIndex
 			self._currentProgress = progress
 		if self._active and self._lease is not None:
 			try:
 				self._updateRenderer(self._currentWord, self._currentProgress)
 			except TickerError:
-				self._settings = oldSettings
-				self._bounds = oldBounds
+				self._restoreLayoutState(oldSettings, oldBounds, oldDpi, clock, now, pinned)
 				raise
 			self._applyMagnifierTarget()
 			if self._playing:
@@ -956,19 +1475,30 @@ class TickerPresenter:
 	def on_display_change(self):
 		if self._settings is None or self._document is None:
 			return False
+		oldSettings = self._settings
+		oldBounds = self._bounds
+		oldDpi = self._dpi
+		now = self._clock()
+		clock = self._tickerClock
+		pinned = None
 		try:
-			self._bounds = self._computeBounds(self._settings)
+			newBounds, newDpi = self._computeLayout(self._settings)
+			if clock is not None:
+				pinned = clock.current(now)[:2]
+			self._configureMetrics(self._settings, newDpi)
+			reference = self._referenceUnitWidth()
+			self._bounds = newBounds
+			self._dpi = newDpi
+			if clock is not None:
+				clock.setReferenceUnitWidth(reference, now)
+				if pinned is not None:
+					self._currentWord, self._currentProgress = pinned
 			if self._active and self._lease is not None:
-				now = self._clock()
-				wordIndex, progress, _finished = (
-					self._tickerClock.current(now) if self._tickerClock is not None else (self._currentWord, self._currentProgress, False)
-				)
-				self._currentWord = wordIndex
-				self._currentProgress = progress
-				self._updateRenderer(wordIndex, progress)
+				self._updateRenderer(self._currentWord, self._currentProgress)
 				self._applyMagnifierTarget()
 			return True
 		except TickerError as error:
+			self._restoreLayoutState(oldSettings, oldBounds, oldDpi, clock, now, pinned)
 			if self._active:
 				self._fail(error.reason)
 			return False
@@ -1041,6 +1571,8 @@ class TickerPresenter:
 			except Exception:
 				pass
 		self._releaseLease()
+		self._closeMetrics()
+		self._dpi = 96
 		self._settings = None
 		self._source = None
 		self._snapshot = None

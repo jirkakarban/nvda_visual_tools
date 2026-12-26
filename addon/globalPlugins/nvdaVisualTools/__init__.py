@@ -468,7 +468,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._readingAction("return_to_source")
 
 	@script(
-		description=_("Continues reading after the current snapshot"),
+		description=_("Continue after snapshot"),
 		category=shared.SCRCAT_VISUAL_TOOLS,
 	)
 	def script_continueReadingAfterSnapshot(self, gesture):

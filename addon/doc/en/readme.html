@@ -487,14 +487,14 @@ field and the outline is shifted slightly to remain visible. Outlines are crisp,
 anti-aliasing, and v1 draws outlines only (no background fill).</p>
 
 <h2 id="reading">Reading — Read from Here, Ticker, and Document Reader</h2>
-<p>Visual Tools offers three reading views: <strong>Read from Here</strong> (mode A),
-<strong>Ticker</strong> (mode C), and <strong>Document Reader</strong> (mode B). They share the same
+<p>Visual Tools offers three reading modes: <strong>Read from Here</strong>,
+<strong>Ticker</strong>, and <strong>Document Reader</strong>. They share the same
 start position, protected-text refusal, source-change policy, and Screen Curtain/secure-desktop
 suspension. Text stays in process
 memory, is never copied to the clipboard, sent to OCR, or saved to disk, and the source caret is not
-moved while reading. Only one reading view runs at a time; a different mode gesture switches views
-transactionally from the current logical position, or leaves the old view paused if preparation fails.</p>
-<p><strong>Read from Here</strong> (mode A) reads text aloud in the original application and
+moved while reading. Only one reading mode runs at a time; a different mode gesture switches modes
+transactionally from the current logical position, or leaves the old mode paused if preparation fails.</p>
+<p><strong>Read from Here</strong> reads text aloud in the original application and
 outlines the current word or sentence in place. The application keeps focus.</p>
 <ul>
 <li><strong>Start position:</strong> a non-collapsed text selection is read to its end; otherwise
@@ -507,28 +507,28 @@ with the same generic message.</li>
 output-capable synthesizer with usable index/completion callbacks, and speech that is not already
 paused. When unavailable, a static error dialog explains the limitation without changing the
 speech mode, pause state, or source position.</li>
-<li><strong>Source modes:</strong> Virtual reading (default) keeps the application caret and NVDA
+<li><strong>Source caret mode:</strong> Virtual reading (default) keeps the application caret and NVDA
 review cursor unchanged. Follow source caret calls the text range's public caret update at chunk
 boundaries to obtain normal application scrolling; if the source emits competing caret events,
-the session falls back to virtual reading instead of repeatedly pausing.</li>
+the session falls back to Virtual reading instead of repeatedly pausing.</li>
 <li><strong>Highlight:</strong> the acknowledged word or sentence is outlined with a solid
 configurable outline; multi-line ranges draw every visible rectangle without duplicates. If the
 provider returns zero-height rectangles, line spacing or control font metrics are used as a
 fallback; if no usable rectangle exists, speech continues and the limitation is announced once.</li>
 <li><strong>Magnifier follow:</strong> when enabled, the add-on magnifier tracks the acknowledged
 reading rectangle on the primary display, including in relative tracking mode. Manual pan or the
-entire-screen overview latches the view until you invoke Follow reading position or start a new
-reading session. On a secondary display reading continues without magnifier follow and announces
-the limitation once.</li>
+entire-screen overview latches the view until you use <em>Follows the reading position with the
+magnifier</em> or start a new reading session. On a secondary display reading continues without
+magnifier follow and announces the limitation once.</li>
 <li><strong>Source changes and privacy surfaces:</strong> foreground, focus, caret, and document
 reload events pause the session, hide the outline, and invalidate the position; explicit resume
 then reports that the position is no longer available and stops cleanly. Screen Curtain and
 secure desktop suspend the session, cancel only reading-owned speech, and release reading
-leases; reading never resumes automatically.</li>
+resources; reading never resumes automatically.</li>
 <li><strong>Scope:</strong> this version includes Read from Here, Ticker, and Document Reader.</li>
 </ul>
 
-<h3>Ticker (mode C)</h3>
+<h3>Ticker</h3>
 <p><strong>Ticker</strong> displays a bounded, memory-only snapshot of text as one plain horizontal
 line in a fixed strip. The strip is click-through, never takes focus, has no controls, and Ticker
 uses no speech, so external NVDA announcements and speech-mode changes do not pause it.</p>
@@ -538,27 +538,30 @@ refuses protected text before extraction, and materializes at most the configure
 characters. When the cap is reached, the retained source endpoint is kept in memory and the
 <em>Continue after snapshot</em> command starts a new source generation there without reading or
 moving the application caret.</li>
-<li><strong>Timing and rendering:</strong> the strip scrolls using a monotonic elapsed-time clock:
-each word takes 60000 / wordsPerMinute milliseconds, and interpolation across that word uses its
-measured pixel width. Timer ticks never determine distance; pause freezes the elapsed origin and
-resume continues from the frozen position. Word widths are measured and cached natively on the
-render thread for the visible strip plus a small look-ahead margin; the full snapshot is never laid
-out or painted as one line. Font, size, and display DPI changes invalidate measurements and clamp
-the strip to the selected monitor's work area. Long words are clipped, not scaled.</li>
+<li><strong>Timing and rendering:</strong> the strip scrolls at a constant horizontal speed:
+words-per-minute is converted to pixels per second using the current font's measured average word
+width (five average characters plus a space), and each word's duration is proportional to its
+measured pixel width plus the following space, so short and long words move at the same speed. A
+monotonic elapsed-time clock drives the offset; timer ticks never determine distance, pause
+freezes the elapsed origin, and resume continues from the frozen position. Word widths are
+measured and cached in a bounded way for the clock and natively on the render thread for the
+visible strip plus a small look-ahead margin; the full snapshot is never laid out or painted as
+one line. Font, size, and display DPI changes invalidate measurements and clamp the strip to the
+selected monitor's work area. Long words are clipped, not scaled.</li>
 <li><strong>Controls and magnifier follow:</strong> Pause/Resume freezes or continues scrolling;
 previous/next navigation resets the clock origin at the selected position; Stop releases the strip,
-source snapshot, and leases. When Follow the reading position with the magnifier is enabled, the
-add-on magnifier pins to the fixed strip rectangle rather than a moving glyph. Manual pan or the
-entire-screen overview latches the view until Follow reading position or a new reading session; a
-strip on a secondary display is shown, but magnifier follow announces the primary-display-only
-limitation once.</li>
+source snapshot, and rendering resources. When <em>Follow the reading position with the magnifier</em>
+is enabled, the add-on magnifier pins to the fixed strip rectangle rather than a moving glyph. Manual
+pan or the entire-screen overview latches the view until you use <em>Follows the reading position
+with the magnifier</em> or start a new reading session; a strip on a secondary display is shown, but
+magnifier follow announces the primary-display-only limitation once.</li>
 <li><strong>Failures:</strong> if no readable word can be measured, Ticker refuses to start or hides
-and pauses the strip with a static message instead of showing an unpositioned or pretend ticker.
-Foreground, focus, caret, and document reload events still invalidate the retained source and pause
-the session; Screen Curtain and secure desktop suspend it and release its reading lease.</li>
+and pauses the strip with a static message instead of showing an unpositioned or pretend Ticker
+strip. Foreground, focus, caret, and document reload events still invalidate the retained source and
+pause the session; Screen Curtain and secure desktop suspend it and release its reading resources.</li>
 </ul>
 
-<h3>Document Reader (mode B)</h3>
+<h3>Document Reader</h3>
 <p><strong>Document Reader</strong> opens an ordinary resizable, non-topmost window with a static
 localized title, a read-only reflowing text surface, a visible reading status, and labelled
 Play/Pause, Stop, Previous, Next, Slower, Faster, and Close buttons. Escape closes the reader when
@@ -589,17 +592,18 @@ Returning speech to Talk never auto-starts speech; restart the reader or switch 
 In Manual mode, switching to Read from Here requires usable speech and otherwise leaves the open
 reader unchanged.</li>
 <li><strong>Switching and focus:</strong> the three mode gestures switch from the current logical
-position (acknowledged word in speech-enabled A/B, visual word in C, explicit caret/paragraph in
-Manual B). Switching prepares the new view before committing; on mapping or preparation failure the
-old view stays open paused at the same position, except Manual B to A without usable speech, which
+position (the acknowledged word in speech-enabled Read from Here and Document Reader, the visual
+word in Ticker, and the explicit caret or paragraph in Manual Document Reader). Switching prepares
+the new mode before committing; on mapping or preparation failure the old mode stays open paused at
+the same position, except Manual Document Reader to Read from Here without usable speech, which
 leaves the reader unchanged. The reader remains open if the source context changes or closes, while
 return-to-source and cross-mode switching fail closed because the source generation is no longer
-valid. A separate Return to reading position on stop setting uses the current acknowledged or
-explicit reader word.</li>
+valid. The separate <em>Return to the reading position when stopping</em> setting uses the current
+acknowledged or explicit reader word.</li>
 <li><strong>Magnifier and highlighting:</strong> Document Reader is a normal window already scaled
 by its font settings and remains subject to active full-screen magnification like any other window;
-it does not claim a per-window exclusion from the OS transform. It holds no reading render lease,
-so it does not suppress the built-in Visual Highlight.</li>
+it does not claim a per-window exclusion from the OS transform. It does not use the shared reading
+renderer, so it does not suppress the built-in Visual Highlight.</li>
 </ul>
 
 <h3 id="reading-commands">Reading commands</h3>
@@ -638,7 +642,7 @@ current visual word. Manual Document Reader has no playback to pause.</td>
 <td>Stops reading</td>
 <td><kbd>NVDA+control+shift+x</kbd></td>
 <td>Stops reading, closes the reader window, cancels only reading-owned speech, releases the
-outline, ticker strip, and magnifier leases, and clears extracted text.</td>
+outline and ticker strip, clears the magnifier's reading target, and clears extracted text.</td>
 </tr>
 <tr>
 <td>Moves to the previous / next reading sentence</td>
@@ -669,7 +673,7 @@ reading rectangle or fixed Ticker strip again.</td>
 word for Ticker) when the source generation is still valid.</td>
 </tr>
 <tr>
-<td>Continues reading after the current snapshot</td>
+<td>Continue after snapshot</td>
 <td>No default gesture</td>
 <td>When a Ticker or Document Reader snapshot reached its character cap, starts a new source
 generation from the retained endpoint without touching the application caret; unavailable when the
@@ -690,9 +694,10 @@ category, below the magnifier options. It contains the following controls:</p>
 <tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Description</th></tr>
 </thead>
 <tbody>
-<tr><td>Follow the reading position with the magnifier</td><td>On</td><td>Uses the reading
-lease/source-rectangle path while a reading session is active.</td></tr>
-<tr><td>Source caret mode</td><td>Virtual reading</td><td>Virtual keeps the application caret
+<tr><td>Follow the reading position with the magnifier</td><td>On</td><td>Points the add-on
+magnifier at the active reading target (outline or fixed Ticker strip) while a reading session is
+active.</td></tr>
+<tr><td>Source caret mode</td><td>Virtual reading</td><td>Virtual reading keeps the application caret
 unchanged; Follow source caret updates it at chunk boundaries when possible.</td></tr>
 <tr><td>Return to the reading position when stopping</td><td>Off</td><td>Best-effort moves the
 source caret to the current reading position after a normal user stop; never after errors,
@@ -702,15 +707,16 @@ Ticker and Document Reader, from 1,000 to 500,000 characters.</td></tr>
 <tr><td>Reading speech rate (percent)</td><td>100</td><td>Bounded 50–200% rate applied to new
 reading chunks.</td></tr>
 <tr><td>Reading highlight granularity</td><td>Word</td><td>Word, Sentence, or None. None releases
-the reading outline lease and does not suppress the built-in Visual Highlight.</td></tr>
+the reading outline and does not suppress the built-in Visual Highlight.</td></tr>
 <tr><td>Reading highlight color / width</td><td>#FFFF00 / 3 px</td><td>Solid outline style used
 for Read from Here.</td></tr>
 <tr><td>Ticker position</td><td>Bottom</td><td>Top, Bottom, or Center of the selected monitor's
 work area.</td></tr>
 <tr><td>Ticker monitor</td><td>Source monitor</td><td>Source monitor follows the source
 application's monitor; Primary monitor always uses the primary display's work area.</td></tr>
-<tr><td>Ticker speed (words per minute)</td><td>120</td><td>Visual scroll speed from 20 to 1000
-words per minute.</td></tr>
+<tr><td>Ticker speed (words per minute)</td><td>120</td><td>Constant visual scroll speed from 20 to
+1000 words per minute; converted to pixels per second using the font's measured average word
+width.</td></tr>
 <tr><td>Ticker update interval (ms)</td><td>33</td><td>Repaint cadence from 20 to 60 ms; it does
 not affect scroll velocity, which is driven by elapsed time.</td></tr>
 <tr><td>Ticker font / font size (pt)</td><td>Segoe UI / 36</td><td>Installed font family and size
@@ -753,10 +759,9 @@ restored when you disable the add-on highlighter, remove the add-on, or if the a
 fails to start. Only one highlighter runs at a time.</li>
 <li><strong>Read from Here outline:</strong> while visible reading highlights are active, the
 built-in Visual Highlight is suppressed and restored afterward. Object highlighting and reading
-use reason-based leases on one shared renderer; releasing one reason does not restore the
-built-in while another add-on visual remains active. A with highlight granularity None and
-Document Reader do not hold a reading lease; Ticker holds the reading lease while its strip is
-visible.</li>
+share the outline renderer; releasing one feature does not restore the built-in while another
+add-on visual remains active. Read from Here with highlight granularity None and Document Reader
+do not use the shared outline renderer; Ticker uses it while its strip is visible.</li>
 </ul>
 <p>NVDA's built-in settings are never permanently changed to off by taking over; the add-on
 remembers whether each built-in feature was on before it took over. If you turn the built-in
@@ -858,8 +863,8 @@ not follow the reading target.</li>
 <ul>
 <li>No network access, telemetry, auto-update, OCR, or screen capture to disk.</li>
 <li>Outline windows are click-through, never take focus, and are hidden or destroyed when the
-provider stops. Reading A uses the same click-through, no-activate overlay and Ticker uses a plain
-click-through strip with no controls; neither takes focus. Document Reader is a clearly titled
+provider stops. Read from Here uses the same click-through, no-activate overlay, and Ticker uses a
+plain click-through strip with no controls; neither takes focus. Document Reader is a clearly titled
 ordinary framed window with standard controls. The magnifier pauses on the secure desktop, and
 highlight overlays are suspended there. Reading also suspends on the
 secure desktop and when Screen Curtain becomes active.</li>
