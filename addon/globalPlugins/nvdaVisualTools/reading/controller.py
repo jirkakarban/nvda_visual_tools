@@ -1377,6 +1377,16 @@ class ReadingController:
 		self._session.state = ReadingState.SWITCHING
 		self._notifyState()
 		self._freezeForSwitch()
+		if self._sourcePositionInvalid():
+			self._failSwitch(
+				oldMode,
+				oldState,
+				oldPausedReason,
+				"source_changed",
+				_("The reading position is no longer available. Stop reading, then start again."),
+				oldReaderMode=oldReaderMode,
+			)
+			return False
 		newPresenter = None
 		newSource = None
 		newSnapshot = None
@@ -1817,7 +1827,7 @@ class ReadingController:
 			except Exception:
 				sourceGeneration = -1
 			if sourceGeneration != self._session.generation or getattr(self._source, "_invalidated", False):
-				self._announce(_("The reading position is no longer available."))
+				self._announce(_("The reading position is no longer available. Start reading again."))
 				self.stop("source_invalid", return_to_source=False)
 				return False
 			if self._presenter is None or self._presenterReleased:
@@ -1886,7 +1896,7 @@ class ReadingController:
 		except Exception:
 			sourceGeneration = -1
 		if sourceGeneration != self._session.generation or getattr(self._source, "_invalidated", False):
-			self._announce(_("The reading position is no longer available."))
+			self._announce(_("The reading position is no longer available. Start reading again."))
 			self.stop("source_invalid", return_to_source=False)
 			return False
 		if self._presenter is None or self._presenterReleased:
@@ -2022,6 +2032,18 @@ class ReadingController:
 		except Exception:
 			return False
 
+	def _sourcePositionInvalid(self):
+		source = self._source
+		if source is None:
+			return True
+		try:
+			sourceGeneration = int(getattr(source, "generation", 0))
+		except Exception:
+			return True
+		if sourceGeneration != self._session.generation:
+			return True
+		return bool(getattr(source, "_invalidated", False))
+
 	def _sourceChanged(self, reason):
 		if self._session.state == ReadingState.STOPPED or self._dialogOpen:
 			return False
@@ -2044,6 +2066,7 @@ class ReadingController:
 				cancelOwned=True,
 				hide=True,
 				errorId="source_changed",
+				announceMessage=_("Reading paused because the source changed."),
 			)
 		if self._session.state == ReadingState.PAUSED:
 			if self._session.mode == ReadingMode.TICKER:

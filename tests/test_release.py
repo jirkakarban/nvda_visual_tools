@@ -538,6 +538,7 @@ class DocumentationTests(unittest.TestCase):
 			"Play/Pause",
 			"Manual",
 			"ReLive",
+			"Reading paused because the source changed.",
 		),
 		"cs": (
 			"Windows 10 nebo 11",
@@ -572,6 +573,7 @@ class DocumentationTests(unittest.TestCase):
 			"Přehrát/Pozastavit",
 			"Ruční",
 			"ReLive",
+			"Čtení bylo pozastaveno, protože se změnil zdroj.",
 		),
 	}
 

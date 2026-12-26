@@ -67,3 +67,7 @@ and GitHub release tags.
   Full-screen Ticker fills the selected monitor with the background color and centers the single
   scrolling line on screen (click-through, no focus); Full-screen Document Reader fills the display
   with the same accessible reader window and controls, toggling live.
+- Clarified source-change recovery messages: Read from Here/Ticker announce when the source change
+  pauses them, mode switches from an invalidated session direct the user to stop reading and start
+  again instead of reporting a generic mapping error, and resuming an invalidated session asks the
+  user to start reading again.

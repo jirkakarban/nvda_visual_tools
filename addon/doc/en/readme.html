@@ -493,7 +493,13 @@ start position, protected-text refusal, source-change policy, and Screen Curtain
 suspension. Text stays in process
 memory, is never copied to the clipboard, sent to OCR, or saved to disk, and the source caret is not
 moved while reading. Only one reading mode runs at a time; a different mode gesture switches modes
-transactionally from the current logical position, or leaves the old mode paused if preparation fails.</p>
+transactionally from the current logical position, or leaves the old mode paused if preparation fails.
+Reading uses the source position captured when the session starts: moving the browse cursor or
+caret, clicking or focusing elsewhere, changing the foreground window or opening settings, or
+reloading the document invalidates that source position. Read from Here and Ticker then pause and
+hide, and NVDA announces “Reading paused because the source changed.” Switching modes from an
+invalidated session announces “The reading position is no longer available. Stop reading, then
+start again.” Stop reading, move to the new position, and start the mode again.</p>
 <p><strong>Read from Here</strong> reads text aloud in the original application and
 outlines the current word or sentence in place. The application keeps focus.</p>
 <ul>

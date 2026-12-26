@@ -741,6 +741,15 @@ msgstr ""
 msgid "The reading position is no longer available."
 msgstr ""
 
+msgid "Reading paused because the source changed."
+msgstr ""
+
+msgid "The reading position is no longer available. Start reading again."
+msgstr ""
+
+msgid "The reading position is no longer available. Stop reading, then start again."
+msgstr ""
+
 msgid "End of snapshot. Use Continue after snapshot to read further."
 msgstr ""
 

@@ -2005,7 +2005,7 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 		self.source.generation += 1
 		self.assertFalse(self.controller.resume())
 		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
-		self.assertIn("The reading position is no longer available.", self.announcements)
+		self.assertIn("The reading position is no longer available. Start reading again.", self.announcements)
 
 	def test_source_events_and_own_caret_guard(self):
 		self.assertTrue(self.controller.start())
@@ -2019,11 +2019,35 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
 		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")
 		self.assertEqual(self.controller.diagnostics()["errorId"], "source_changed")
+		self.assertIn("Reading paused because the source changed.", self.announcements)
 		self.assertTrue(any(call[0] == "hide" for call in self.presenter.calls))
 		self.assertTrue(self.source.invalidations)
-		# Resume after source invalidation fails closed and stops.
+		# Resume after source invalidation fails closed and stops with a recovery hint.
 		self.assertFalse(self.controller.resume())
 		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertIn("The reading position is no longer available. Start reading again.", self.announcements)
+
+	def test_switch_after_source_change_announces_stop_and_restart(self):
+		self.assertTrue(self.controller.start())
+		self.assertTrue(self.controller.on_foreground_change())
+		self.assertIn("Reading paused because the source changed.", self.announcements)
+		self.announcements.clear()
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.IN_PLACE)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")
+		self.assertEqual(self.controller.diagnostics()["errorId"], "source_changed")
+		self.assertIn(
+			"The reading position is no longer available. Stop reading, then start again.",
+			self.announcements,
+		)
+		self.assertNotIn("The reading position could not be mapped.", self.announcements)
+		# Stopping clears the invalidated session and a fresh source/session works.
+		self.assertTrue(self.controller.stop("user"))
+		self.announcements.clear()
+		self.source = FakeSource(_chunks())
+		self.assertTrue(self.controller.start())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
 
 	def test_caret_mode_falls_back_to_virtual_without_repeated_pause(self):
 		self.settings = settingsMod.ReadingSettings(sourceCaretMode="follow")
@@ -2275,11 +2299,12 @@ class TickerControllerTests(ControllerTestCase):
 		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
 		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")
 		self.assertEqual(self.controller.diagnostics()["errorId"], "source_changed")
+		self.assertIn("Reading paused because the source changed.", self.announcements)
 		self.assertTrue(any(call[0] == "hide" for call in self.tickerPresenter.calls))
 		self.assertEqual(self.source.invalidations, ["foreground_changed"])
 		self.assertFalse(self.controller.resume())
 		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
-		self.assertIn("The reading position is no longer available.", self.announcements)
+		self.assertIn("The reading position is no longer available. Start reading again.", self.announcements)
 		self.assertEqual(self.speech.calls, [])
 
 	def test_ticker_curtain_suspend_and_explicit_resume_recreates_at_current_word(self):

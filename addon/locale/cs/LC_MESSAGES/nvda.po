@@ -792,6 +792,15 @@ msgstr "Ruční čtení."
 msgid "The reading position is no longer available."
 msgstr "Pozice čtení již není dostupná."
 
+msgid "Reading paused because the source changed."
+msgstr "Čtení bylo pozastaveno, protože se změnil zdroj."
+
+msgid "The reading position is no longer available. Start reading again."
+msgstr "Pozice čtení již není dostupná. Spusťte čtení znovu."
+
+msgid "The reading position is no longer available. Stop reading, then start again."
+msgstr "Pozice čtení již není dostupná. Zastavte čtení a spusťte ho znovu."
+
 msgid "End of snapshot. Use Continue after snapshot to read further."
 msgstr "Konec snímku. Pro další čtení použijte Pokračovat po snímku."
 

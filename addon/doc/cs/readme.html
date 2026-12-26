@@ -499,7 +499,13 @@ obrazovky nebo zabezpečenou plochou. Text
 zůstává v paměti procesu, nekopíruje se do schránky, neposílá se do OCR ani se neukládá na disk a
 kurzor zdroje se během čtení nepřesouvá. Vždy běží jen jeden režim čtení; gesto jiného režimu
 transakčně přepne režim z aktuální logické pozice, případně ponechá starý režim pozastavený,
-pokud příprava selže.</p>
+pokud příprava selže. Čtení používá pozici ve zdroji zachycenou při spuštění relace: pohyb kurzoru
+v režimu prohlížení nebo textového kurzoru, kliknutí či přesunutí fokusu jinam, změna okna
+v popředí nebo otevření nastavení či znovunačtení dokumentu tuto pozici zdroje zneplatní. Číst
+odtud a Běžící řádek se poté pozastaví a skryjí a NVDA oznámí
+„Čtení bylo pozastaveno, protože se změnil zdroj.“ Přepnutí režimu z zneplatněné relace oznámí
+„Pozice čtení již není dostupná. Zastavte čtení a spusťte ho znovu.“ Zastavte čtení, přesuňte se
+na novou pozici a spusťte režim znovu.</p>
 <p><strong>Číst odtud</strong> čte nahlas text v původní aplikaci a zvýrazňuje v místě
 aktuální slovo nebo větu. Fokus zůstává v aplikaci.</p>
 <ul>
