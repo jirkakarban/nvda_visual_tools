@@ -770,6 +770,10 @@ built-in back immediately, they must disable the add-on feature first.
 
 ### 7.7 Gesture routing
 
+The magnifier gestures below are inherited from NVDA 2026.2+ built-in magnifier defaults; the
+shortcut origin and cross-product / add-on / global-hook collision audit, including the reading
+gestures, is recorded in `docs/SHORTCUT_AUDIT.md`.
+
 Global-plugin scripts are searched before `globalCommands`, so bind the built-in magnifier gestures
 in the add-on plugin and route them:
 

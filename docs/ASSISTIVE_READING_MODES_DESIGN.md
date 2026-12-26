@@ -136,6 +136,17 @@ Audit sources: NVDA `release-2026.1`, `release-2026.2`, `release-2026.3.1`, and 
 on https://github.com/nvaccess/nvda. This is stock-core evidence, not a claim about every third-party
 add-on or customized system.
 
+**2026-12-26 follow-up audit:** the stock-core check above and the M6-T6 runtime check ran without
+third-party add-ons installed. The broader audit in `docs/SHORTCUT_AUDIT.md` found exact default
+collisions with NAO (`NVDA+Shift+Ctrl+R`), nvda-translate / LocalTranslateAccess
+(`NVDA+Shift+Control+T`), ApplicationDictionary (`NVDA+Control+Shift+D`), and Enhanced Object
+Navigation (`NVDA+shift+control+space`), plus Windows-level interception risks (AMD ReLive
+`Ctrl+Shift+R` confirmed; Teams call/sharing chords reported OS-registered). The table above remains
+the implemented defaults pending a redesign decision; see that audit for the collision matrix, the
+proposed lower-collision H/B/V/Enter/X set, and conflict-remapping guidance. Teams and other
+application hooks can consume a chord before NVDA dispatch, so even a core-free add-on gesture is
+not a guarantee against external interception; discoverability and remapping remain mandatory.
+
 M6-T6 must reconfirm the final identifiers against the pinned NVDA `globalCommands` map and this add-on,
 then manually verify Input Help, Input Gestures remapping, desktop/laptop NVDA keys, open menus, and
 representative applications. If a core collision is found, use another NVDA+Control+Shift letter;

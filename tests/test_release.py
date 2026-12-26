@@ -535,6 +535,7 @@ class DocumentationTests(unittest.TestCase):
 			"Document Reader foreground / background / highlight color (#RRGGBB)",
 			"Play/Pause",
 			"Manual",
+			"ReLive",
 		),
 		"cs": (
 			"Windows 10 nebo 11",
@@ -566,6 +567,7 @@ class DocumentationTests(unittest.TestCase):
 			"zvýraznění Čtečky dokumentů (#RRGGBB)",
 			"Přehrát/Pozastavit",
 			"Ruční",
+			"ReLive",
 		),
 	}
 

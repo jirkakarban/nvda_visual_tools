@@ -809,6 +809,13 @@ or animated motion can show a brief lag.</li>
 NVDA when prompted after installing or enabling the add-on; changing NVDA's interface language
 also requires a restart. If the add-on is disabled in the Add-on Store, enable it and restart
 NVDA.</li>
+<li><strong>A reading shortcut does nothing.</strong> Visual Tools gestures are NVDA gestures, but
+other software can intercept the physical keys before NVDA receives them. For example, AMD Radeon
+Software ReLive uses Ctrl+Shift+R (and other Ctrl+Shift+letter shortcuts) by default, Microsoft
+Teams may claim Ctrl+Shift+Space, and other NVDA add-ons can use the same NVDA+control+shift
+chords. Check whether NVDA sees the chord in NVDA input help mode, then clear or change the
+conflicting shortcut in the other application, or reassign the Visual Tools command in NVDA menu
+→ Preferences → Input Gestures → Visual Tools.</li>
 </ul>
 
 <h2 id="limitations">Limitations</h2>

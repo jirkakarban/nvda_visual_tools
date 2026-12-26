@@ -54,3 +54,8 @@ and GitHub release tags.
 - Added isolated live probes for Document Reader (`tools/reader/`) covering automatic/manual
   controls, speech fallback/events, switching, magnifier on/off/zoom, source close, privacy and
   the 30-minute speech/window soak.
+- Reject placeholder-only web-page text (U+FFFC/zero-width) so Read from Here refuses unavailable
+  web content cleanly, log privacy-safe reading command results, and document the Firefox
+  browse-buffer prerequisite in English and Czech help.
+- Added the default shortcut origin and collision audit (`docs/SHORTCUT_AUDIT.md`) and
+  troubleshooting guidance for shortcuts intercepted by AMD ReLive, Teams, or other add-ons.
