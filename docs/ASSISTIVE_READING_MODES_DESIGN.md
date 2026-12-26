@@ -112,15 +112,15 @@ change to another application. B's ordinary focus restoration is independent of 
 
 ## 3. Keyboard commands
 
-### 3.1 Defaults (stock-NVDA audited)
+### 3.1 Defaults (collision-audited 2026-12-26)
 
 | Gesture | Input Gestures command | Behavior |
 |---|---|---|
-| `NVDA+control+shift+r` | Start/switch to Read from Here, or stop it | Direct activation/toggle for A |
-| `NVDA+control+shift+t` | Start/switch to Ticker, or stop it | Direct activation/toggle for C |
-| `NVDA+control+shift+d` | Start/switch to Document Reader, or stop it | Direct activation/toggle for B |
-| `NVDA+control+shift+space` | Pause or resume reading | A/B pause speech; C pauses scrolling |
-| `NVDA+control+shift+x` | Stop reading | Stops whichever mode is active |
+| `NVDA+control+shift+h` | Start/switch to Read from Here, or stop it | Direct activation/toggle for A (H = Here) |
+| `NVDA+control+shift+b` | Start/switch to Ticker, or stop it | Direct activation/toggle for C (B = Bar / Běžící řádek) |
+| `NVDA+control+shift+v` | Start/switch to Document Reader, or stop it | Direct activation/toggle for B (V = Viewer) |
+| `NVDA+control+shift+enter` | Pause or resume reading | A/B pause speech; C pauses scrolling (transport Enter) |
+| `NVDA+control+shift+x` | Stop reading | Stops whichever mode is active (X = stop/cancel) |
 
 These are **NVDA gestures**, not application hotkeys: NVDA consumes the complete chord in its normal
 script dispatch. `control+shift` avoids the add-on's existing magnifier assignments and avoids Alt,
@@ -128,30 +128,27 @@ which can close menus (DESIGN §5.9, #20951). No arrow, zoom, Say All, OCR, revi
 binding is reused. Desktop and laptop layouts share the same `kb:` identifiers; NVDA's configured
 NVDA key supplies Insert/CapsLock behavior.
 
-A read-only literal-gesture audit on 2026-12-06 found all five exact chords unassigned in official NVDA
-2026.1, 2026.2, 2026.3.1, and 2026.3.2 sources (global commands, built-in app/object modules, locale
-`gestures.ini`) and in the current Visual Tools source/bundle. R/T/D was chosen over A/C/B for meaningful
-user-facing mnemonics and to avoid legacy NVDA Remote's `NVDA+control+shift+c` Push Clipboard convention.
-Audit sources: NVDA `release-2026.1`, `release-2026.2`, `release-2026.3.1`, and `release-2026.3.2` tags
-on https://github.com/nvaccess/nvda. This is stock-core evidence, not a claim about every third-party
-add-on or customized system.
+A read-only literal-gesture audit on 2026-12-06 originally found `NVDA+control+shift+r/t/d/space/x`
+unassigned in official NVDA 2026.1, 2026.2, 2026.3.1, and 2026.3.2 sources (global commands, built-in
+app/object modules, locale `gestures.ini`); R/T/D was chosen for mnemonic value and to avoid legacy
+NVDA Remote's `NVDA+control+shift+c` Push Clipboard convention. That audit and the M6-T6 runtime check
+covered stock core only and ran without third-party add-ons installed. The broader 2026-12-26 audit
+(`docs/SHORTCUT_AUDIT.md`) found exact default collisions with NAO (R), nvda-translate /
+LocalTranslateAccess (T), ApplicationDictionary (D), and Enhanced Object Navigation (Space), plus
+Windows-level interception risks (AMD ReLive Ctrl+Shift+R confirmed; Teams call/sharing chords reported
+OS-registered). Before 1.0 the defaults were therefore changed to the collision-audited
+H/B/V/Enter/X set above. It avoids the documented AMD ReLive and Teams global chords and popular add-on
+defaults while keeping direct NVDA+control+shift chords; residual rare third-party overlap and
+global-hook caveats are recorded in `docs/SHORTCUT_AUDIT.md` §7 and §9. Teams and other application
+hooks can consume a chord before NVDA dispatch, so even a core-free add-on gesture is not a guarantee
+against external interception; discoverability and remapping remain mandatory.
 
-**2026-12-26 follow-up audit:** the stock-core check above and the M6-T6 runtime check ran without
-third-party add-ons installed. The broader audit in `docs/SHORTCUT_AUDIT.md` found exact default
-collisions with NAO (`NVDA+Shift+Ctrl+R`), nvda-translate / LocalTranslateAccess
-(`NVDA+Shift+Control+T`), ApplicationDictionary (`NVDA+Control+Shift+D`), and Enhanced Object
-Navigation (`NVDA+shift+control+space`), plus Windows-level interception risks (AMD ReLive
-`Ctrl+Shift+R` confirmed; Teams call/sharing chords reported OS-registered). The table above remains
-the implemented defaults pending a redesign decision; see that audit for the collision matrix, the
-proposed lower-collision H/B/V/Enter/X set, and conflict-remapping guidance. Teams and other
-application hooks can consume a chord before NVDA dispatch, so even a core-free add-on gesture is
-not a guarantee against external interception; discoverability and remapping remain mandatory.
-
-M6-T6 must reconfirm the final identifiers against the pinned NVDA `globalCommands` map and this add-on,
-then manually verify Input Help, Input Gestures remapping, desktop/laptop NVDA keys, open menus, and
-representative applications. If a core collision is found, use another NVDA+Control+Shift letter;
-never shadow a built-in command deliberately. Collisions with arbitrary third-party add-ons cannot be
-globally proven, so discoverability and remapping are mandatory.
+M6-T6 reconfirmed the original identifiers against the pinned NVDA `globalCommands` map and this
+add-on, and manually verified Input Help, Input Gestures remapping, desktop/laptop NVDA keys, open
+menus, and representative applications; the post-audit H/B/V/Enter/X identifiers are checked by release
+tests and still require the same manual Input Gestures/third-party walkthrough before release.
+Never shadow a built-in command deliberately. Collisions with arbitrary third-party add-ons or system
+hooks cannot be globally proven, so discoverability and remapping are mandatory.
 
 Direct chords are intentional. NVDA's public `kb:` script model binds one chord (with optional
 layout-specific bindings); it has no general native `prefix, second-key` layer syntax. A custom dynamic

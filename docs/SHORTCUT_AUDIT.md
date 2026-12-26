@@ -4,8 +4,14 @@ Audited 2026-12-26 against the repository at `683d57a`, installed NVDA 2026.3.3,
 and vendor documentation, public add-on sources/store listings, and the affected Windows test
 machine. This document records where every default gesture came from, compares the reading
 shortcuts with other assistive products, and lists known conflicts with NVDA add-ons and common
-software. It also proposes lower-collision defaults for decision; the implemented defaults remain
-the ones in `addon/globalPlugins/nvdaVisualTools/__init__.py` until a change is approved.
+software.
+
+**Decision (2026-12-26):** the lower-collision H/B/V/Enter/X set was approved and implemented
+before the 1.0 release. Sections 1–7 preserve the audit evidence for the original
+R/T/D/Space/X defaults; the current defaults are `NVDA+control+shift+h` (Read from Here),
+`NVDA+control+shift+b` (Ticker), `NVDA+control+shift+v` (Document Reader),
+`NVDA+control+shift+enter` (Pause/Resume), and `NVDA+control+shift+x` (Stop). Section 9 records
+the implemented change and residual checks.
 
 ## 1. Inventory and origin of all default gestures
 
@@ -31,24 +37,26 @@ these keys for the built-in magnifier. When the add-on magnifier is off, the add
 chord to `globalCommands.commands.script_*`; when it is on, it runs the add-on action. Follow and
 tracking toggles and the view-cycle command intentionally have no default gesture.
 
-### 1.2 Reading gestures
+### 1.2 Reading gestures (originally audited defaults; replaced by §9)
 
-The five reading defaults were chosen by this project, not inherited from another product. Their
-rationale is in `docs/ASSISTIVE_READING_MODES_DESIGN.md` §3.1: direct NVDA-modified mode
-gestures, no plain global keys, no Alt defaults (Alt pan shortcuts can close menus, DESIGN §5.9 /
-NVDA #20951), no reuse of NVDA navigation/Say All/OCR/review/numpad keys, and R/T/D for
+At audit time the five reading defaults were chosen by this project, not inherited from another
+product. Their rationale is in `docs/ASSISTIVE_READING_MODES_DESIGN.md` §3.1: direct NVDA-modified
+mode gestures, no plain global keys, no Alt defaults (Alt pan shortcuts can close menus, DESIGN
+§5.9 / NVDA #20951), no reuse of NVDA navigation/Say All/OCR/review/numpad keys, and R/T/D for
 Read from Here / Ticker / Document Reader plus Space for pause/resume and X for stop. The
 2026-12-06 stock-core audit checked NVDA 2026.1–2026.3.2 and found none of these exact chords in
 NVDA core. The other reading commands (sentence/paragraph navigation, rate, magnifier follow,
 return to source, continue after snapshot) have no default gesture by design (§3.2).
 
-| Gesture | Command | Origin / rationale |
+| Gesture (pre-change) | Command | Origin / rationale |
 |---|---|---|
 | `NVDA+control+shift+r` | Start/switch/stop Read from Here | Project-chosen mnemonic (R = Read) |
 | `NVDA+control+shift+t` | Start/switch/stop Ticker | Project-chosen mnemonic (T = Ticker) |
 | `NVDA+control+shift+d` | Start/switch/stop Document Reader | Project-chosen mnemonic (D = Document) |
 | `NVDA+control+shift+space` | Pause/resume reading | Project-chosen transport convention (Space = pause) |
 | `NVDA+control+shift+x` | Stop reading | Project-chosen transport convention (X = stop/cancel) |
+
+On 2026-12-26 these were replaced before release by `h/b/v/enter/x`; see §9.
 
 ### 1.3 Important audit limitation in M6-T6
 
@@ -103,13 +111,14 @@ Takeaway: competitor research does **not** justify changing our chords to avoid 
 products; there is no shared chord. The actual conflicts are inside the NVDA add-on ecosystem and
 with Windows-level keyboard hooks/registrations.
 
-## 4. Conflicts with third-party NVDA add-ons
+## 4. Conflicts with third-party NVDA add-ons (audited pre-change defaults)
 
-All current conflicts are exact default-chord duplicates in global plugins. Because only one
-script receives a duplicated gesture and which one depends on plugin load order, a user with the
-other add-on installed can find one of the two commands silently non-functional. The add-on's
-own test `tests/test_release.py::test_global_plugin_gestures_are_unique` only checks uniqueness
-within this add-on.
+The conflicts below are exact default-chord duplicates for the original R/T/D/Space/X defaults in
+global plugins. Because only one script receives a duplicated gesture and which one depends on
+plugin load order, a user with the other add-on installed can find one of the two commands
+silently non-functional. The add-on's own test
+`tests/test_release.py::test_global_plugin_gestures_are_unique` only checks uniqueness within this
+add-on. Residual rare overlaps of the adopted H/B/V/Enter/X defaults are listed in §9.
 
 | Visual Tools default | Conflicting add-on / default gesture | Evidence |
 |---|---|---|
@@ -136,7 +145,7 @@ consume or claim the chord before NVDA's add-on scripts see it.
 
 | Software | Default global shortcuts | Relation to our defaults |
 |---|---|---|
-| **AMD Radeon Software / ReLive** (Adrenalin; versions differ) | Must include Ctrl and/or Alt. ReLive/Recording defaults documented across official and vendor guides include `Ctrl+Shift+R` (toggle recording), `Ctrl+Shift+S` (instant replay), `Ctrl+Shift+G` (streaming), `Ctrl+Shift+E` (screenshot/record), `Ctrl+Shift+M` (microphone), `Ctrl+Shift+C` (camera), `Ctrl+Shift+L` (performance logging), plus `Ctrl+Shift+O/I/J/U` (overlay/screenshot/GIF/replay in newer guides), `Alt+R` (Radeon overlay), `Alt+Z` (toolbar), `Alt+L/K` (Anti-Lag/Boost). All are configurable or can be unbound. | **R is directly affected**: confirmed on the audit machine (`amdihk64.dll` hook loads into GUI applications; `NVDA+Ctrl+Shift+R` never reaches NVDA; `RegisterHotKey` probe shows Ctrl+Shift+R free, so this is a low-level hook, not a registered hotkey). Public reports show the same driver hook breaking Ctrl+Shift+C in Inventor, Ctrl+Shift+S in Photoshop, and Ctrl+Shift+I/J/M in Firefox when non-NVDA apps expect those chords. Current T/D/Space/X are not in AMD's default list, but any user can remap AMD hotkeys onto them. |
+| **AMD Radeon Software / ReLive** (Adrenalin; versions differ) | Must include Ctrl and/or Alt. ReLive/Recording defaults documented across official and vendor guides include `Ctrl+Shift+R` (toggle recording), `Ctrl+Shift+S` (instant replay), `Ctrl+Shift+G` (streaming), `Ctrl+Shift+E` (screenshot/record), `Ctrl+Shift+M` (microphone), `Ctrl+Shift+C` (camera), `Ctrl+Shift+L` (performance logging), plus `Ctrl+Shift+O/I/J/U` (overlay/screenshot/GIF/replay in newer guides), `Alt+R` (Radeon overlay), `Alt+Z` (toolbar), `Alt+L/K` (Anti-Lag/Boost). All are configurable or can be unbound. | **R is directly affected**: confirmed on the audit machine (`amdihk64.dll` hook loads into GUI applications; `NVDA+Ctrl+Shift+R` never reaches NVDA; `RegisterHotKey` probe shows Ctrl+Shift+R free, so this is a low-level hook, not a registered hotkey). Public reports show the same driver hook breaking Ctrl+Shift+C in Inventor, Ctrl+Shift+S in Photoshop, and Ctrl+Shift+I/J/M in Firefox when non-NVDA apps expect those chords. At audit time T/D/Space/X were not in AMD's default list (and the adopted H/B/V/Enter/X are outside it); any user can still remap AMD hotkeys onto any chord. |
 | **Microsoft Teams desktop** (new/classic versions vary) | Official shortcut list: `Ctrl+Shift+R` open meeting chat from meeting notification, `Ctrl+Shift+D` decline call/decline screen share, `Ctrl+Shift+A/S` accept video/audio call, `Ctrl+Shift+J` join meeting toast, `Ctrl+Shift+Space` go to sharing toolbar, `Ctrl+Shift+M` mute, `Ctrl+Shift+E` share tray, `Ctrl+Shift+K/L/H/U/O/Y/P` other meeting/chat actions; notification calls use `Alt+R` answer / `Alt+Shift+R` decline on Windows desktop. An OST PR (#334) reports Teams desktop registers `Ctrl+Shift+Space` and `Ctrl+Shift+A/S/D/J/R` with the OS so call keys work while another app has focus; Superuser/Microsoft Q&A/Windhawk discussions document Teams' Ctrl+Shift+Space conflicting with Word/Visual Studio even when Teams is unfocused. | **R, D, and Space are potential conflicts** when Teams desktop is running; exact behavior is version-dependent and was not reproduced on the audit PC (Teams was not active in the failing log). Ctrl+Shift+X is documented in Teams' compose section as expand compose box (app-local compose context, not among the reported OS-wide call keys). |
 | **Slack desktop** | `Ctrl+Shift+Space` toggles huddle mute, `Ctrl+Shift+H` starts/ends huddle, `Ctrl+Shift+J/E/Y/N/K` other shortcuts. Slack documentation does not make these system-wide; third-party mute guides confirm huddle mute only works while Slack is focused. | Low risk: only matches `NVDA+control+shift+space` if Slack has focus and NVDA does not consume the chord, or if another hook steals it first. |
 | **NVIDIA App / GeForce overlay** | `Alt+Z` overlay, `Alt+F9` record, `Alt+F10`/`Alt+Shift+F10` instant replay/save, `Alt+F1` screenshot, `Alt+F2` photo mode, `Alt+R` stats overlay, `Alt+Shift+R` cycle stats | No `Ctrl+Shift+letter` defaults; our chords do not include Alt except the inherited magnifier pan chords (arrows, not these keys). No conflict found. |
@@ -176,6 +185,9 @@ ReLive combinations).
 
 ## 7. Risk assessment and recommendation
 
+The table assesses the pre-change R/T/D/Space/X defaults; the adopted set is separately listed in
+§9.
+
 | Chord | Stock NVDA core | Known add-on conflict | Known global-hook risk | App-local overlaps | Assessment |
 |---|---|---|---|---|---|
 | `NVDA+control+shift+r` | Free | NAO | AMD ReLive (confirmed), Teams notification/chat key (reported global registration) | Browsers hard reload | High; confirmed failure |
@@ -192,11 +204,11 @@ ReLive combinations).
    This preserves the existing mnemonics and tests, but R remains broken for any user with AMD
    ReLive defaults enabled and with NAO; T/D/Space remain silently conflicting for users with the
    add-ons or Teams registrations above.
-2. **Recommended before the 1.0 release: move to lower-collision defaults within the same
-   NVDA+control+shift family.** This avoids the known AMD/Teams global chords and the popular
-   add-on defaults while keeping direct, remappable NVDA gestures and no Alt/plain keys:
+2. **Adopted 2026-12-26: move to lower-collision defaults within the same NVDA+control+shift
+   family.** This avoids the known AMD/Teams global chords and the popular add-on defaults while
+   keeping direct, remappable NVDA gestures and no Alt/plain keys:
 
-   | Command | Proposed default | Mnemonic | Known residual overlaps |
+   | Command | Adopted default | Mnemonic | Known residual overlaps |
    |---|---|---|---|
    | Read from Here | `NVDA+control+shift+h` | H = Here | Rare add-ons A11yVR 0.2.0 and YoutubePlay use exact `NVDA+Control+Shift+H`; Windows Magnifier previous sentence uses `Modifier+H` only if its reading modifier is changed to CapsLock/Insert |
    | Ticker | `NVDA+control+shift+b` | B = Bar / Běžící řádek | No global-plugin add-on default found; Eclipse Enhance handles Ctrl+Shift+B in Eclipse without NVDA, and Enhanced Object Navigation uses Ctrl+Shift+B only inside its modal navigation mode; VS Code build / browser bookmarks bar are app-local |
@@ -217,7 +229,8 @@ ReLive combinations).
 Independent of the choice, the help pages should gain a troubleshooting item explaining that
 NVDA gestures can be consumed by graphics/meeting utilities before NVDA sees them (with AMD
 ReLive as the concrete example), how to check with Input Help, and how to remap the Visual Tools
-command in NVDA → Preferences → Input Gestures → Visual Tools.
+command in NVDA → Preferences → Input Gestures → Visual Tools. That troubleshooting item is
+included in the English and Czech help pages.
 
 ## 8. Sources
 
@@ -302,3 +315,47 @@ Common software:
 - OBS Studio keyboard shortcuts (no default record/stream hotkeys):
   https://obsproject.com/kb/keyboard-shortcuts
 - Firefox keyboard shortcuts (hard reload): https://support.mozilla.org/en-US/kb/keyboard-shortcuts-perform-firefox-tasks-quickly
+
+## 9. Decision and implementation (2026-12-26)
+
+The user approved option 2. The reading defaults are now:
+
+| Command | Final default gesture | Mnemonic |
+|---|---|---|
+| Start/switch/stop Read from Here | `NVDA+control+shift+h` | H = Here |
+| Start/switch/stop Ticker | `NVDA+control+shift+b` | B = Bar / Běžící řádek |
+| Start/switch/stop Document Reader | `NVDA+control+shift+v` | V = Viewer |
+| Pause or resume reading | `NVDA+control+shift+enter` | transport Enter |
+| Stop reading | `NVDA+control+shift+x` | unchanged |
+
+Updated in the same change: `addon/globalPlugins/nvdaVisualTools/__init__.py`, English and Czech
+`addon/doc/<lang>/readme.html` command tables and troubleshooting, `tests/test_release.py`,
+`docs/ASSISTIVE_READING_MODES_DESIGN.md` §3.1, `docs/DESIGN.md`, `docs/M6_READING_REPORT.md`
+(historical note), `docs/M7_READING_REPORT.md`, `docs/M8_TICKER_REPORT.md`,
+`docs/M9_READER_REPORT.md`, `docs/IMPLEMENTATION_PLAN.md`, and `CHANGELOG.md`. No user-facing
+source strings were added, so the localization catalogs did not change.
+
+Residual risk of the final set: H has rare exact overlaps with A11yVR 0.2.0 and YoutubePlay
+(`NVDA+Control+Shift+H`), and Windows Magnifier previous-sentence uses `Modifier+H` if the user
+sets its reading modifier to CapsLock/Insert; B has no global-plugin default found (Eclipse Enhance
+recognizes non-NVDA Ctrl+Shift+B in Eclipse and Enhanced Object Navigation reserves Ctrl+Shift+B
+inside its modal navigation mode); V has no `NVDA+control+shift+v` default found (Terminal Access
+and XPlorer use `NVDA+Shift+V`); Enter has a rare exact overlap with AgendaAccess
+(`NVDA+Ctrl+Shift+Enter`) and Windows Magnifier start/pause/resume uses `Modifier+Enter` when its
+reading modifier is changed to CapsLock/Insert; X has no default collision found. None of
+H/B/V/Enter/X is among AMD ReLive's documented defaults or Teams' documented call/sharing keys,
+and AMD ReLive hotkeys remain user-configurable. Because external low-level hooks and arbitrary
+add-ons cannot be globally proven absent, the help troubleshooting item and remapping guidance
+remain part of the release.
+
+Verification for this change: `python -m unittest discover -s tests` passes all 323 tests;
+`tools\verify\run.ps1 -SkipLive` passes unit/static/release tests and `py_compile`; the bundle is
+rebuilt and installed into the local NVDA add-on directory. An isolated live NVDA 2026.3.3
+gesture probe confirmed that all five new chords are listed in Input Gestures mappings and
+resolve to the expected Visual Tools scripts, and that the old R/T/D/Space chords no longer
+resolve to this add-on. The full live regression (`tools\verify\run.ps1 -SkipUnit`, 21 steps)
+passed 20/21; the single failure was `m3-follow`, where the fixture window was not focused
+(`follow SKIPPED: target window is not focused`), reproduced standalone and unrelated to reading
+gestures or this change; all other live checks including both panel probes passed. Live physical
+key verification of all five new chords (including Input Gestures remapping/desktop/laptop
+layouts) and the third-party add-on matrix remain manual release-matrix items.

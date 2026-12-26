@@ -391,7 +391,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	@script(
 		description=_("Starts or stops Read from Here"),
 		category=shared.SCRCAT_VISUAL_TOOLS,
-		gesture="kb:NVDA+control+shift+r",
+		gesture="kb:NVDA+control+shift+h",
 	)
 	def script_toggleReadingInPlace(self, gesture):
 		self._readingAction("toggle_in_place")
@@ -399,7 +399,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	@script(
 		description=_("Starts or stops Ticker"),
 		category=shared.SCRCAT_VISUAL_TOOLS,
-		gesture="kb:NVDA+control+shift+t",
+		gesture="kb:NVDA+control+shift+b",
 	)
 	def script_toggleReadingTicker(self, gesture):
 		self._readingAction("toggle_ticker")
@@ -407,7 +407,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	@script(
 		description=_("Starts or stops Document Reader"),
 		category=shared.SCRCAT_VISUAL_TOOLS,
-		gesture="kb:NVDA+control+shift+d",
+		gesture="kb:NVDA+control+shift+v",
 	)
 	def script_toggleReadingDocumentReader(self, gesture):
 		self._readingAction("toggle_reader")
@@ -415,7 +415,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	@script(
 		description=_("Pauses or resumes reading"),
 		category=shared.SCRCAT_VISUAL_TOOLS,
-		gesture="kb:NVDA+control+shift+space",
+		gesture="kb:NVDA+control+shift+enter",
 	)
 	def script_toggleReadingPause(self, gesture):
 		self._readingAction("toggle_pause")

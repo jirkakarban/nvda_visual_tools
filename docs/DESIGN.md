@@ -1621,11 +1621,13 @@ with this v1 design are:
   post-v1 reading section. Reading config stays under `[nvdaVisualTools][reading]`; the highlighter
   remains the only Vision provider panel, with a pointer from Visual Tools. No second reading category,
   standalone dialog, or nested notebook is used.
-- Direct, remappable `NVDA+control+shift+r/t/d` mode gestures plus Control+Shift+Space pause/resume and
-  Control+Shift+X stop. No global plain keys, Alt defaults, Say All/OCR/review/magnifier rebinding, or
-  application-specific key capture. Native Shift speech-pause and Control stop-speech are observed, not
-  rebound. The exact chords are unassigned in audited stock NVDA 2026.1–2026.3.2 and the current add-on;
-  M6 reconfirms the pinned release, actual third-party bindings, and speech-state behavior.
+- Direct, remappable `NVDA+control+shift+h/b/v` mode gestures plus Control+Shift+Enter pause/resume
+  and Control+Shift+X stop (H = Here, B = Bar/Běžící řádek, V = Viewer). These replaced the original
+  `r/t/d/space/x` set after the 2026-12-26 collision audit (`docs/SHORTCUT_AUDIT.md`). No global plain
+  keys, Alt defaults, Say All/OCR/review/magnifier rebinding, or application-specific key capture.
+  Native Shift speech-pause and Control stop-speech are observed, not rebound. The H/B/V/Enter/X chords
+  are absent from stock NVDA 2026.3.3 core and the add-on own gesture map; third-party add-on and
+  global-hook overlap is tracked in the audit, and M6-style manual Input Gestures validation applies.
 - Public `textInfos` and `speech.speak` + `CallbackCommand` only; no direct Index/SSML path, OCR, private
   Say All/speech/magnifier imports, app-specific COM models, or patented UX signatures. CallbackCommand
   already runs on NVDA's main thread and defers heavy work with session/generation guards. Automatic A/B

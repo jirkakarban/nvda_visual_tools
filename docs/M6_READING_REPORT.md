@@ -190,6 +190,12 @@ inside the real NVDA process and validates the JSON result plus add-on log warni
 
 ## M6-T6 — Gesture findings
 
+> **Historical note (2026-12-26):** these findings were recorded for the original stock-core
+> candidate set `NVDA+control+shift+r/t/d/space/x` in an isolated configuration without third-party
+> add-ons. The broader audit in `docs/SHORTCUT_AUDIT.md` later found add-on and AMD ReLive/Teams
+> collisions and the final reading defaults were changed to
+> `NVDA+control+shift+h/b/v/enter/x`; this M6 evidence remains the stock-core/runtime baseline.
+
 - Runtime gesture audit (`inputCore.manager.getAllGestureMappings()`): 22 categories, 403 commands,
   no user/locale overrides in the isolated config. None of the five candidates
   `NVDA+control+shift+r`, `NVDA+control+shift+t`, `NVDA+control+shift+d`,

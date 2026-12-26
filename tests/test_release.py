@@ -419,10 +419,10 @@ class ManifestTests(unittest.TestCase):
 				for keyword in decorator.keywords:
 					if keyword.arg == "gesture" and isinstance(keyword.value, ast.Constant):
 						gestures[node.name] = keyword.value.value
-		self.assertEqual(gestures.get("script_toggleReadingInPlace"), "kb:NVDA+control+shift+r")
-		self.assertEqual(gestures.get("script_toggleReadingTicker"), "kb:NVDA+control+shift+t")
-		self.assertEqual(gestures.get("script_toggleReadingDocumentReader"), "kb:NVDA+control+shift+d")
-		self.assertEqual(gestures.get("script_toggleReadingPause"), "kb:NVDA+control+shift+space")
+		self.assertEqual(gestures.get("script_toggleReadingInPlace"), "kb:NVDA+control+shift+h")
+		self.assertEqual(gestures.get("script_toggleReadingTicker"), "kb:NVDA+control+shift+b")
+		self.assertEqual(gestures.get("script_toggleReadingDocumentReader"), "kb:NVDA+control+shift+v")
+		self.assertEqual(gestures.get("script_toggleReadingPause"), "kb:NVDA+control+shift+enter")
 		self.assertEqual(gestures.get("script_stopReading"), "kb:NVDA+control+shift+x")
 		for optional in (
 			"script_nextReadingSentence",
@@ -520,10 +520,10 @@ class DocumentationTests(unittest.TestCase):
 			"Magnifier tracking unavailable",
 			"200 ms",
 			"Read from Here",
-			"NVDA+control+shift+r",
-			"NVDA+control+shift+t",
-			"NVDA+control+shift+d",
-			"NVDA+control+shift+space",
+			"NVDA+control+shift+h",
+			"NVDA+control+shift+b",
+			"NVDA+control+shift+v",
+			"NVDA+control+shift+enter",
 			"NVDA+control+shift+x",
 			"Virtual reading",
 			"Reading highlight granularity",
@@ -552,9 +552,9 @@ class DocumentationTests(unittest.TestCase):
 			"Sledování lupy není dostupné",
 			"200 ms",
 			"Číst odtud",
-			"NVDA+control+shift+r",
-			"NVDA+control+shift+t",
-			"NVDA+control+shift+space",
+			"NVDA+control+shift+h",
+			"NVDA+control+shift+b",
+			"NVDA+control+shift+enter",
 			"NVDA+control+shift+x",
 			"Virtuální čtení",
 			"Granularita zvýraznění čtení",
@@ -562,7 +562,7 @@ class DocumentationTests(unittest.TestCase):
 			"Umístění běžícího řádku",
 			"Rychlost běžícího řádku (slova za minutu)",
 			"Čtečka dokumentů",
-			"NVDA+control+shift+d",
+			"NVDA+control+shift+v",
 			"Písmo Čtečky dokumentů",
 			"zvýraznění Čtečky dokumentů (#RRGGBB)",
 			"Přehrát/Pozastavit",

@@ -33,14 +33,14 @@ and GitHub release tags.
   workflow/repository hardening for public development.
 - Added the M6 reading compatibility spike (`tools/m6/`), updated the assistive reading design to
   v0.4 from its findings, and recorded the executed evidence in `docs/M6_READING_REPORT.md`.
-- Added M7 shared reading core and Read from Here (Read from Here gesture `NVDA+control+shift+r`,
+- Added M7 shared reading core and Read from Here (Read from Here gesture `NVDA+control+shift+h`,
   live outline and magnifier follow, speech arbitration, Reading settings, privacy/help/catalogs)
   with evidence in `docs/M7_READING_REPORT.md`.
 - Added M8 Ticker (mode C): bounded in-memory source snapshots with retained endpoints and
   non-mutating Continue after snapshot, monotonic elapsed-time horizontal ticker with native
   word-width measurement/cache and visible-run-only rendering, fixed click-through strip layout
   across work areas, transactional A↔C switching, fixed-strip magnifier follow with manual
-  pan/overview latch, Ticker settings and localized help/catalogs, and the `NVDA+control+shift+t`
+  pan/overview latch, Ticker settings and localized help/catalogs, and the `NVDA+control+shift+b`
   gesture.
 - Added isolated live probes for Ticker (`tools/ticker/`) covering rendering/focus safety,
   Continue, curtain, magnifier, nested leases, privacy and the 30-minute visual soak.
@@ -49,7 +49,7 @@ and GitHub release tags.
   reflowed `wx.Frame`/read-only rich-text reader with labelled transport controls, optional
   synchronized speech and static Manual mode, automatic non-selection highlight/auto-scroll,
   explicit caret/paragraph navigation, A↔B and C↔B switching with focus/source restore,
-  `NVDA+control+shift+d`, Document Reader settings in the shared Reading section, and localized
+  `NVDA+control+shift+v`, Document Reader settings in the shared Reading section, and localized
   help/catalogs.
 - Added isolated live probes for Document Reader (`tools/reader/`) covering automatic/manual
   controls, speech fallback/events, switching, magnifier on/off/zoom, source close, privacy and
@@ -59,3 +59,7 @@ and GitHub release tags.
   browse-buffer prerequisite in English and Czech help.
 - Added the default shortcut origin and collision audit (`docs/SHORTCUT_AUDIT.md`) and
   troubleshooting guidance for shortcuts intercepted by AMD ReLive, Teams, or other add-ons.
+- Changed the reading defaults before release to avoid known collisions: Read from Here
+  `NVDA+control+shift+h`, Ticker `NVDA+control+shift+b`, Document Reader `NVDA+control+shift+v`,
+  Pause/Resume `NVDA+control+shift+enter`, and Stop `NVDA+control+shift+x` (previously
+  r/t/d/space/x); English/Czech help and release tests updated.
