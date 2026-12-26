@@ -153,6 +153,9 @@ msgstr "Umístění běžícího řádku"
 msgid "Ticker monitor"
 msgstr "Monitor běžícího řádku"
 
+msgid "Full-screen Ticker (centered line on a solid background)"
+msgstr "Běžící řádek na celou obrazovku (řádek uprostřed na jednolitém pozadí)"
+
 msgid "Ticker speed (words per minute)"
 msgstr "Rychlost běžícího řádku (slova za minutu)"
 
@@ -173,6 +176,9 @@ msgstr "Barva pozadí běžícího řádku (#RRGGBB)"
 
 msgid "Document Reader"
 msgstr "Čtečka dokumentů"
+
+msgid "Full-screen Document Reader"
+msgstr "Čtečka dokumentů na celou obrazovku"
 
 msgid "Read Document Reader aloud when speech is available"
 msgstr "Číst Čtečku dokumentů nahlas, když je řeč dostupná"

@@ -368,6 +368,15 @@ class TickerUtilityTests(unittest.TestCase):
 		settings = makeSettings(position="center")
 		rectCenter = tickerMod.computeTickerBounds(settings, None, monitorInfoProvider=lambda pref, obj: info)
 		self.assertAlmostEqual(rectCenter.top + rectCenter.height / 2.0, 520, delta=2)
+		# Full-screen Ticker covers the entire selected monitor and ignores strip position;
+		# the renderer vertically centers the single line in that full-monitor rectangle.
+		for position in ("top", "bottom", "center"):
+			full = tickerMod.computeTickerBounds(
+				makeSettings(position=position, fullscreen=True, fontSizePt=36),
+				None,
+				monitorInfoProvider=lambda pref, obj: (-1920, 0, 1920, 1080, 144),
+			)
+			self.assertEqual((full.left, full.top, full.width, full.height), (-1920, 0, 1920, 1080))
 		# Very small work areas clamp the strip inside it.
 		tiny = tickerMod.computeTickerBounds(
 			makeSettings(position="bottom", fontSizePt=100),
@@ -379,6 +388,8 @@ class TickerUtilityTests(unittest.TestCase):
 			tickerMod.computeTickerBounds(makeSettings(), None, monitorInfoProvider=lambda p, o: (0, 0, 0, 0, 96))
 		with self.assertRaises(tickerMod.TickerError):
 			tickerMod.computeTickerBounds(makeSettings(foregroundColor="red"), None)
+		with self.assertRaises(tickerMod.TickerError):
+			tickerMod.computeTickerBounds(makeSettings(fullscreen="yes"), None)
 
 	def test_clock_monotonic_pause_seek_rate_and_end(self):
 		clock = FakeClock(100.0)
@@ -746,6 +757,39 @@ class TickerPresenterTests(unittest.TestCase):
 		with self.assertRaises(tickerMod.TickerError):
 			self.presenter.apply_settings(settings=makeSettings(foregroundColor="not-a-color"))
 		self.assertEqual(self.presenter.bounds, beforeBounds)
+
+	def test_fullscreen_ticker_uses_full_monitor_bounds_and_applies_live(self):
+		presenter = tickerMod.TickerPresenter(
+			self.controller,
+			self.renderService,
+			self.magnifier,
+			call_later=self.scheduler,
+			clock=self.clock,
+			monitorInfoProvider=lambda pref, obj: (-1920, 0, 1920, 1080, 144),
+			windowClass=type("FakeTickerWindow", (), {}),
+			metrics_factory=lambda: self.metrics,
+		)
+		fullscreen = makeSettings(position="top", fullscreen=True, fontSizePt=36)
+		presenter.prepare(
+			settings=fullscreen,
+			source=SimpleNamespace(object=object()),
+			snapshot=self.snapshot,
+		)
+		self.assertTrue(presenter.open(0, visible=True, playing=True))
+		self.assertEqual(presenter.bounds, (-1920, 0, 1920, 1080))
+		lease = self.renderService.leases[-1]
+		self.assertEqual(lease.snapshots[-1].bounds, (-1920, 0, 1920, 1080))
+		target = self.magnifier.targets[-1]
+		self.assertEqual((target.left, target.top, target.width, target.height), (-1920, 0, 1920, 1080))
+		# Switching back to the strip live restores a bottom strip clamped to the work area.
+		strip = makeSettings(position="bottom", fullscreen=False, fontSizePt=36)
+		self.assertTrue(presenter.apply_settings(settings=strip))
+		left, top, width, height = presenter.bounds
+		self.assertEqual(left, -1920)
+		self.assertEqual(width, 1920)
+		self.assertLess(height, 1080)
+		self.assertEqual(top + height, 1080)
+		self.assertEqual(lease.snapshots[-1].bounds, presenter.bounds)
 
 	def test_follow_magnifier_secondary_limit_once_and_latch_reset(self):
 		self.magnifier.returnValue = False

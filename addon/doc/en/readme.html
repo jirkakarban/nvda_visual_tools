@@ -535,8 +535,10 @@ position.</li>
 
 <h3>Ticker</h3>
 <p><strong>Ticker</strong> displays a bounded, memory-only snapshot of text as one plain horizontal
-line in a fixed strip. The strip is click-through, never takes focus, has no controls, and Ticker
-uses no speech, so external NVDA announcements and speech-mode changes do not pause it.</p>
+line in a fixed strip, or on a solid full-screen background with the line vertically centered when
+<em>Full-screen Ticker</em> is enabled. The overlay is click-through, never takes focus, has no
+controls, and Ticker uses no speech, so external NVDA announcements and speech-mode changes do not
+pause it.</p>
 <ul>
 <li><strong>Start and snapshot:</strong> Ticker resolves the start position like Read from Here,
 refuses protected text before extraction, and materializes at most the configured maximum snapshot
@@ -551,12 +553,15 @@ monotonic elapsed-time clock drives the offset; timer ticks never determine dist
 freezes the elapsed origin, and resume continues from the frozen position. Word widths are
 measured and cached in a bounded way for the clock and natively on the render thread for the
 visible strip plus a small look-ahead margin; the full snapshot is never laid out or painted as
-one line. Font, size, and display DPI changes invalidate measurements and clamp the strip to the
-selected monitor's work area. Long words are clipped, not scaled.</li>
+one line. Font, size, and display DPI changes invalidate measurements and clamp the normal strip to
+the selected monitor's work area. In full-screen Ticker mode the overlay covers the selected
+monitor's full bounds with the background color, ignores the Ticker position setting, and centers
+the single scrolling line vertically. Long words are clipped, not scaled.</li>
 <li><strong>Controls and magnifier follow:</strong> Pause/Resume freezes or continues scrolling;
 previous/next navigation resets the clock origin at the selected position; Stop releases the strip,
 source snapshot, and rendering resources. When <em>Follow the reading position with the magnifier</em>
-is enabled, the add-on magnifier pins to the fixed strip rectangle rather than a moving glyph. Manual
+is enabled, the add-on magnifier pins to the fixed strip or full-screen Ticker rectangle rather than
+a moving glyph. Manual
 pan or the entire-screen overview latches the view until you use <em>Follows the reading position
 with the magnifier</em> or start a new reading session; a strip on a secondary display is shown, but
 magnifier follow announces the primary-display-only limitation once.</li>
@@ -569,9 +574,12 @@ pause the session; Screen Curtain and secure desktop suspend it and release its 
 <h3>Document Reader</h3>
 <p><strong>Document Reader</strong> opens an ordinary resizable, non-topmost window with a static
 localized title, a read-only reflowing text surface, a visible reading status, and labelled
-Play/Pause, Stop, Previous, Next, Slower, Faster, and Close buttons. Escape closes the reader when
-its window or a control has focus. The reader takes focus on open; closing destroys it and releases
-its snapshot, restoring focus to the valid source window when the reader had focus.</p>
+Play/Pause, Stop, Previous, Next, Slower, Faster, and Close buttons. With <em>Full-screen Document
+Reader</em> enabled, the same accessible window and controls fill the display in full-screen mode to
+reduce surrounding visual noise; toggling the setting live switches between normal and full-screen
+presentation while keeping the reader focused. Escape closes the reader when its window or a control
+has focus. The reader takes focus on open; closing destroys it and releases its snapshot, restoring
+focus to the valid source window when the reader had focus.</p>
 <ul>
 <li><strong>Structured snapshot:</strong> the bounded snapshot reads only whitelisted structure
 fields from NVDA's public <code>getTextWithFields</code> data: paragraphs, heading levels, list
@@ -718,9 +726,13 @@ the reading outline and does not suppress the built-in Visual Highlight.</td></t
 <tr><td>Reading highlight color / width</td><td>#FFFF00 / 3 px</td><td>Solid outline style used
 for Read from Here.</td></tr>
 <tr><td>Ticker position</td><td>Bottom</td><td>Top, Bottom, or Center of the selected monitor's
-work area.</td></tr>
+work area. Ignored while Full-screen Ticker is enabled.</td></tr>
 <tr><td>Ticker monitor</td><td>Source monitor</td><td>Source monitor follows the source
-application's monitor; Primary monitor always uses the primary display's work area.</td></tr>
+application's monitor; Primary monitor always uses the primary display's work area (or full bounds
+in full-screen Ticker mode).</td></tr>
+<tr><td>Full-screen Ticker (centered line on a solid background)</td><td>Off</td><td>Fills the
+selected monitor with the Ticker background color and scrolls the single line vertically centered
+on screen; the overlay remains click-through and takes no focus.</td></tr>
 <tr><td>Ticker speed (words per minute)</td><td>120</td><td>Constant visual scroll speed from 20 to
 1000 words per minute; converted to pixels per second using the font's measured average word
 width.</td></tr>
@@ -736,6 +748,9 @@ fallback.</td></tr>
 <tr><td>Auto-scroll Document Reader during automatic reading</td><td>On</td><td>Scrolls the
 reader view to the acknowledged word when its text attribute highlight updates; has no effect in
 Manual mode.</td></tr>
+<tr><td>Full-screen Document Reader</td><td>Off</td><td>Opens and displays Document Reader in
+full-screen mode to reduce surrounding visual noise; controls, status, Escape, and focus behavior
+remain unchanged, and the setting applies live to an open reader.</td></tr>
 <tr><td>Document Reader font / font size (pt)</td><td>Segoe UI / 28</td><td>Installed font family
 and size from 8 to 200 pt for the reader surface.</td></tr>
 <tr><td>Document Reader foreground / background / highlight color (#RRGGBB)</td><td>#000000 /
@@ -744,8 +759,9 @@ and size from 8 to 200 pt for the reader surface.</td></tr>
 </tbody>
 </table>
 <p>Presentation-safe changes (rate, colors, width, granularity, follow, Ticker appearance,
-position, monitor, speed, and update interval, and Document Reader appearance, font, auto-scroll,
-and speech-enabled fallback) apply live to the active session. Source-affecting options (source caret mode, snapshot limit, and return on stop)
+position, monitor, speed, update interval, full-screen Ticker, and Document Reader appearance, font,
+auto-scroll, full-screen Document Reader, and speech-enabled fallback) apply live to the active
+session. Source-affecting options (source caret mode, snapshot limit, and return on stop)
 take effect when the next session starts. Reading preferences are validated on load; invalid
 values fall back per field with a rate-limited static warning. Reading sessions and document
 content are never stored in configuration, and reading never starts automatically after NVDA

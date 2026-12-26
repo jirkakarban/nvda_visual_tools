@@ -146,6 +146,9 @@ msgstr ""
 msgid "Ticker monitor"
 msgstr ""
 
+msgid "Full-screen Ticker (centered line on a solid background)"
+msgstr ""
+
 msgid "Ticker speed (words per minute)"
 msgstr ""
 
@@ -165,6 +168,9 @@ msgid "Ticker background color (#RRGGBB)"
 msgstr ""
 
 msgid "Document Reader"
+msgstr ""
+
+msgid "Full-screen Document Reader"
 msgstr ""
 
 msgid "Read Document Reader aloud when speech is available"

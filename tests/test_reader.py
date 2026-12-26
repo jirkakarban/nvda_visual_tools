@@ -92,9 +92,19 @@ class FakeFrame(FakeWidget):
 		super().__init__(parent)
 		self._title = title
 		self._size = size
+		self._fullscreen = False
 
 	def GetTitle(self):
 		return self._title
+
+	def ShowFullScreen(self, show):
+		self._fullscreen = bool(show)
+		if show:
+			self._shown = True
+		return True
+
+	def IsFullScreen(self):
+		return self._fullscreen
 
 	def Destroy(self):
 		self._destroyed = True
@@ -344,6 +354,7 @@ def makeSettings(**readerOverrides):
 	readerDefaults = dict(
 		speechEnabled=True,
 		autoScroll=True,
+		fullscreen=False,
 		fontFamily="Segoe UI",
 		fontSizePt=28,
 		foregroundColor="#000000",
@@ -573,6 +584,31 @@ class ReaderPresenterTests(unittest.TestCase):
 		self.assertEqual(window.textCtrl.scrollCalls, window.textCtrl.scrollCalls[:scrollBefore])
 		# Highlight was re-applied with the new color after restyling.
 		self.assertEqual(window.textCtrl.styles[-1][2].bg, MODS.wx.Colour(0x77, 0x88, 0x99))
+
+	def test_fullscreen_setting_applies_on_open_and_toggles_live(self):
+		self._prepare(settings=makeSettings(fullscreen=True))
+		window = self.presenter.window
+		self.assertFalse(window._fullscreenActive)
+		self.assertTrue(self.presenter.open(model.ReaderMode.MANUAL, offset=0, focus=True))
+		self.assertTrue(window._fullscreenActive)
+		self.assertTrue(window.IsFullScreen())
+		self.assertTrue(self.presenter.isFocused())
+		self.assertEqual(window.statusLabel.GetLabel(), "Manual")
+		# Presentation-safe live change restores the normal window and keeps focus in the reader.
+		self.assertTrue(self.presenter.apply_settings(settings=makeSettings(fullscreen=False)))
+		self.assertFalse(window._fullscreenActive)
+		self.assertFalse(window.IsFullScreen())
+		self.assertTrue(window.IsShown())
+		self.assertTrue(self.presenter.isFocused())
+		# Enabling live returns to full-screen; manual controls and Escape remain available.
+		self.assertTrue(self.presenter.apply_settings(settings=makeSettings(fullscreen=True)))
+		self.assertTrue(window._fullscreenActive)
+		event = FakeEvent(MODS.wx.WXK_ESCAPE)
+		window._onCharHook(event)
+		self.assertFalse(event.skipped)
+		# Invalid full-screen values are refused like other reader settings.
+		with self.assertRaises(readerMod.ReaderError):
+			readerMod._validateReaderSettings(makeSettings(fullscreen="yes"))
 
 	def test_button_actions_escape_close_and_ownership(self):
 		self._prepare()

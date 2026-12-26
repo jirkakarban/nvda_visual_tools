@@ -59,6 +59,8 @@ def _validateReaderSettings(settings):
 		raise ReaderError("invalid_settings")
 	if not isinstance(getattr(reader, "autoScroll", None), bool):
 		raise ReaderError("invalid_settings")
+	if not isinstance(getattr(reader, "fullscreen", False), bool):
+		raise ReaderError("invalid_settings")
 	return reader
 
 
@@ -85,7 +87,11 @@ def _makeFont(family, sizePt):
 
 
 class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else object):
-	"""Ordinary framed, resizable, non-topmost reader with labelled transport controls."""
+	"""Ordinary framed, resizable, non-topmost reader with labelled transport controls.
+
+	The optional full-screen variant uses the same accessible window and controls
+	filling the current monitor to reduce surrounding visual noise.
+	"""
 
 	def __init__(self, presenter, *, title, text, settings):
 		self._presenter = presenter
@@ -97,6 +103,8 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 		self._baseAttr = None
 		self._highlightRange = None
 		self._highlightAttr = None
+		self._fullscreenActive = False
+		self._initialized = False
 		super().__init__(None, title=title, size=(760, 560))
 		panel = wx.Panel(self)
 		self._panel = panel
@@ -155,6 +163,7 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 			self.Hide()
 		except Exception:
 			pass
+		self._initialized = True
 
 	def _onButton(self, key):
 		presenter = self._presenter
@@ -247,6 +256,54 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 				self.textCtrl.SetStyle(start, end, highlightAttr)
 		except Exception:
 			log.debugWarning("Visual Tools: could not apply reader text colors", exc_info=True)
+		self._syncFullscreen()
+
+	def _applyFullscreen(self, desired):
+		desired = bool(desired)
+		if desired == self._fullscreenActive:
+			return True
+		try:
+			showFullScreen = getattr(self, "ShowFullScreen", None)
+			if callable(showFullScreen):
+				result = showFullScreen(desired)
+				if result is not False:
+					self._fullscreenActive = desired
+					return True
+		except Exception:
+			log.debugWarning("Visual Tools: could not toggle Document Reader full screen", exc_info=True)
+		try:
+			maximize = getattr(self, "Maximize", None)
+			if callable(maximize):
+				result = maximize(desired)
+				if result is not False:
+					self._fullscreenActive = desired
+					return True
+		except Exception:
+			log.debugWarning("Visual Tools: could not change Document Reader window size", exc_info=True)
+		return False
+
+	def _syncFullscreen(self):
+		if not getattr(self, "_initialized", False):
+			return
+		try:
+			shown = bool(self.IsShown())
+		except Exception:
+			shown = True
+		if not shown:
+			return
+		reader = getattr(self._settings, "reader", None)
+		desired = bool(getattr(reader, "fullscreen", False))
+		if desired == self._fullscreenActive:
+			return
+		try:
+			hadFocus = bool(self.HasFocus() or self.textCtrl.HasFocus())
+		except Exception:
+			hadFocus = False
+		if self._applyFullscreen(desired) and hadFocus:
+			try:
+				self.textCtrl.SetFocus()
+			except Exception:
+				pass
 
 	def setReaderMode(self, mode):
 		self._mode = mode
@@ -328,6 +385,7 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 	def focusReader(self):
 		try:
 			self.Show()
+			self._syncFullscreen()
 			self.Raise()
 			self.textCtrl.SetFocus()
 		except Exception:
@@ -336,6 +394,8 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 
 	def hideWindow(self):
 		try:
+			if self._fullscreenActive:
+				self._applyFullscreen(False)
 			self.Hide()
 		except Exception:
 			pass

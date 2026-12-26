@@ -330,7 +330,9 @@ class SettingsTests(unittest.TestCase):
 		self.assertEqual(settings.speechRatePercent, 100)
 		self.assertEqual(settings.inPlace.highlightGranularity, "word")
 		self.assertEqual(settings.ticker.position, "bottom")
+		self.assertFalse(settings.ticker.fullscreen)
 		self.assertEqual(settings.reader.fontFamily, "Segoe UI")
+		self.assertFalse(settings.reader.fullscreen)
 		roundtrip, errors = settingsMod.parse_reading_settings(settings.to_config_dict())
 		self.assertEqual(errors, [])
 		self.assertEqual(roundtrip, settings)
@@ -351,6 +353,7 @@ class SettingsTests(unittest.TestCase):
 			"ticker": {
 				"position": "centre",
 				"monitor": "secondary",
+				"fullscreen": "maybe",
 				"wordsPerMinute": "-1",
 				"updateIntervalMs": "1000",
 				"fontFamily": "C:\\Windows\\Fonts\\evil.ttf",
@@ -361,6 +364,7 @@ class SettingsTests(unittest.TestCase):
 			"reader": {
 				"speechEnabled": "maybe",
 				"autoScroll": "bad",
+				"fullscreen": "bad",
 				"fontFamily": "Tahoma",
 				"fontSizePt": "12",
 				"foregroundColor": "#abcdef",
@@ -374,7 +378,9 @@ class SettingsTests(unittest.TestCase):
 		self.assertIn("sourceCaretMode", errors)
 		self.assertIn("inPlace.highlightColor", errors)
 		self.assertIn("ticker.fontFamily", errors)
+		self.assertIn("ticker.fullscreen", errors)
 		self.assertIn("reader.speechEnabled", errors)
+		self.assertIn("reader.fullscreen", errors)
 		self.assertEqual(settings.schemaVersion, 1)
 		self.assertTrue(settings.followMagnifier)
 		self.assertEqual(settings.sourceCaretMode, "virtual")
@@ -385,12 +391,28 @@ class SettingsTests(unittest.TestCase):
 		self.assertEqual(settings.inPlace.highlightColor, "#FFFF00")
 		self.assertEqual(settings.ticker.position, "center")
 		self.assertEqual(settings.ticker.monitor, "source")
+		self.assertFalse(settings.ticker.fullscreen)
 		self.assertEqual(settings.ticker.fontFamily, "Segoe UI")
+		self.assertFalse(settings.reader.fullscreen)
 		self.assertEqual(settings.reader.fontFamily, "Tahoma")
 		self.assertEqual(settings.reader.fontSizePt, 12)
 		self.assertEqual(settings.reader.foregroundColor, "#ABCDEF")
 		self.assertEqual(settings.reader.backgroundColor, "#123456")
 		self.assertEqual(settings.reader.highlightColor, "#FFFF00")
+
+	def test_fullscreen_settings_parse_and_roundtrip(self):
+		raw = {
+			"ticker": {"fullscreen": "yes"},
+			"reader": {"fullscreen": True},
+		}
+		settings, errors = settingsMod.parse_reading_settings(raw)
+		self.assertEqual(errors, [])
+		self.assertTrue(settings.ticker.fullscreen)
+		self.assertTrue(settings.reader.fullscreen)
+		roundtrip, errors = settingsMod.parse_reading_settings(settings.to_config_dict())
+		self.assertEqual(errors, [])
+		self.assertTrue(roundtrip.ticker.fullscreen)
+		self.assertTrue(roundtrip.reader.fullscreen)
 
 	def test_section_type_failure_does_not_raise(self):
 		settings, errors = settingsMod.parse_reading_settings("not-a-section")
@@ -2463,11 +2485,17 @@ class TickerControllerTests(ControllerTestCase):
 			maxSnapshotCharacters=1000,
 			returnToSourceOnStop=True,
 			followMagnifier=False,
-			ticker=settingsMod.TickerSettings(position="top", wordsPerMinute=240, fontSizePt=48),
+			ticker=settingsMod.TickerSettings(
+				position="top",
+				fullscreen=True,
+				wordsPerMinute=240,
+				fontSizePt=48,
+			),
 		)
 		self.assertTrue(self.controller.update_settings(updated))
 		live = self.controller.settings
 		self.assertEqual(live.ticker.position, "top")
+		self.assertTrue(live.ticker.fullscreen)
 		self.assertEqual(live.ticker.wordsPerMinute, 240)
 		self.assertEqual(live.ticker.fontSizePt, 48)
 		self.assertFalse(self.controller.diagnostics()["followMagnifier"])
@@ -2890,6 +2918,7 @@ class ReaderControllerTests(ControllerTestCase):
 			reader=settingsMod.ReaderSettings(
 				speechEnabled=False,
 				autoScroll=False,
+				fullscreen=True,
 				fontFamily="Tahoma",
 				fontSizePt=40,
 				foregroundColor="#112233",
@@ -2904,6 +2933,7 @@ class ReaderControllerTests(ControllerTestCase):
 		self.assertTrue(any(call[0] == "apply_settings" for call in self.readerPresenter.calls))
 		self.assertTrue(any(call[0] == "set_reader_mode" for call in self.readerPresenter.calls))
 		self.assertEqual(self.controller.settings.reader.fontFamily, "Tahoma")
+		self.assertTrue(self.controller.settings.reader.fullscreen)
 		self.assertFalse(self.controller.settings.reader.speechEnabled)
 
 

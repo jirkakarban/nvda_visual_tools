@@ -299,6 +299,28 @@ class TickerWindowLayoutTests(unittest.TestCase):
 		# COLORREF is 0x00BBGGRR: #112233 -> 0x332211.
 		self.assertEqual(colorRef, 0x332211)
 
+	def test_fullscreen_bounds_fill_monitor_background_and_center_text_line(self):
+		renderer = FakeRenderer({" ": 10, "Hello": 50, "world": 50})
+		window = _window(renderer, dpi=96)
+		snapshot = _snapshot(
+			bounds=(-1920, 0, 1920, 1080),
+			foregroundColor="#FFFFFF",
+			backgroundColor="#003366",
+		)
+		layout = window._layoutFor(snapshot)
+		self.assertEqual(layout["bounds"], (-1920, 0, 1920, 1080))
+		# FakeRenderer reports a 24 px glyph height; the line is vertically centered on screen.
+		self.assertEqual(layout["textY"], (1080 - 24) // 2)
+		layout["fontKey"] = getattr(renderer, "fontKey", None)
+		window._snapshot = snapshot
+		window._paint()
+		self.assertEqual(winGDIStub.clears, [("graphics", 0xFF003366)])
+		hdc, items, y, colorRef = renderer.drawn[0]
+		self.assertEqual(hdc, "hdc")
+		self.assertEqual(items[0][0], "Hello")
+		self.assertEqual(y, (1080 - 24) // 2)
+		self.assertEqual(colorRef, 0xFFFFFF)
+
 	def test_update_moves_opaque_click_through_strip_and_rejects_bad_bounds(self):
 		renderer = FakeRenderer()
 		window = _window(renderer)

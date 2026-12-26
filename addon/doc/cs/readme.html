@@ -540,9 +540,10 @@ text.</li>
 
 <h3>Běžící řádek</h3>
 <p><strong>Běžící řádek</strong> zobrazuje omezený snímek textu pouze v paměti jako jeden prostý
-vodorovný řádek v pevném pruhu. Pruh je průchozí pro kliknutí, nikdy nepřebírá fokus, nemá žádné
-ovládací prvky a Běžící řádek nepoužívá řeč, takže ho externí oznámení NVDA ani změny režimu řeči
-nepozastaví.</p>
+vodorovný řádek v pevném pruhu, nebo na jednolitém pozadí přes celou obrazovku se svisle
+vycentrovaným řádkem, je-li zapnutý <em>Běžící řádek na celou obrazovku</em>. Překryv je průchozí
+pro kliknutí, nikdy nepřebírá fokus, nemá žádné ovládací prvky a Běžící řádek nepoužívá řeč, takže
+ho externí oznámení NVDA ani změny režimu řeči nepozastaví.</p>
 <ul>
 <li><strong>Spuštění a snímek:</strong> Běžící řádek určí počáteční pozici stejně jako Číst odtud,
 odmítne chráněný text před extrakcí a materializuje nejvýše nastavený maximální počet znaků
@@ -556,12 +557,15 @@ Posun řídí monotónní hodiny uplynulého času; tiky časovače nikdy neurč
 zmrazí počátek uplynulého času a obnovení pokračuje ze zmrazené pozice. Šířky slov se omezeně měří
 a ukládají do mezipaměti pro hodiny a nativně ve vykreslovacím vlákně pro viditelný pruh a malý
 okraj dopředu; celý snímek se nikdy nerozkládá ani nevykresluje jako jeden řádek. Změny písma,
-velikosti a DPI displeje zneplatní měření a pruh se zarovná do pracovní plochy vybraného monitoru.
-Dlouhá slova se ořezávají, nezmenšují.</li>
+velikosti a DPI displeje zneplatní měření a normální pruh se zarovná do pracovní plochy vybraného
+monitoru. V režimu Běžícího řádku na celou obrazovku překryv pokryje celé hranice vybraného monitoru
+barvou pozadí, ignoruje nastavení Umístění běžícího řádku a svisle vycentruje jediný posouvající se
+řádek. Dlouhá slova se ořezávají, nezmenšují.</li>
 <li><strong>Ovládání a sledování lupou:</strong> Pozastavit/obnovit zmrazí nebo pokračuje v posouvání;
 předchozí/další navigace resetuje počátek hodin na vybranou pozici; Zastavit uvolní pruh, snímek
 zdroje a prostředky vykreslování. Je-li zapnuté <em>Sledovat pozici čtení lupou</em>, lupa doplňku
-se ukotví k pevnému obdélníku pruhu, nikoli k pohybujícímu se znaku. Ruční posun nebo přehled celé
+se ukotví k pevnému obdélníku pruhu nebo celoobrazovkového Běžícího řádku, nikoli k pohybujícímu se
+znaku. Ruční posun nebo přehled celé
 obrazovky zobrazení uzamkne, dokud nespustíte příkaz <em>Sleduje pozici čtení lupou</em> nebo
 nezačnete novou relaci čtení. Pruh na sekundárním displeji se zobrazí, ale sledování lupou jednou
 oznámí omezení pouze na primární displej.</li>
@@ -575,9 +579,12 @@ pozastaví; Clona obrazovky a zabezpečená plocha relaci přeruší a uvolní j
 <p><strong>Čtečka dokumentů</strong> otevře běžné, měnitelné okno, které není vždy navrchu, se
 statickým lokalizovaným názvem, pouze pro čtení určenou textovou plochou, viditelným stavem čtení a
 označenými tlačítky Přehrát/Pozastavit, Zastavit, Předchozí, Další, Pomaleji, Rychleji a Zavřít.
-Klávesa Escape zavře čtečku, když má fokus její okno nebo ovládací prvek. Po otevření čtečka převezme
-fokus; zavření okno zničí, uvolní snímek a obnoví fokus do platného zdrojového okna, pokud čtečka
-fokus měla.</p>
+Je-li zapnutá <em>Čtečka dokumentů na celou obrazovku</em>, stejné dostupné okno a ovládací prvky
+vyplní displej v celoobrazovkovém režimu, aby omezily rušivé okolí; přepnutí nastavení za běhu
+přepíná mezi normálním a celoobrazovkovým zobrazením a ponechá fokus ve čtečce. Klávesa Escape
+zavře čtečku, když má fokus její okno nebo ovládací prvek. Po otevření čtečka převezme fokus;
+zavření okno zničí, uvolní snímek a obnoví fokus do platného zdrojového okna, pokud čtečka fokus
+měla.</p>
 <ul>
 <li><strong>Strukturovaný snímek:</strong> omezený snímek čte pouze povolená strukturní pole z
 veřejných dat NVDA <code>getTextWithFields</code>: odstavce, úrovně nadpisů, položky seznamu a
@@ -722,9 +729,13 @@ obrys čtení a nepotlačí vestavěné Zvýraznění na obrazovce.</td></tr>
 <tr><td>Barva / šířka zvýraznění čtení</td><td>#FFFF00 / 3 px</td><td>Plný styl obrysu použitý
 pro Číst odtud.</td></tr>
 <tr><td>Umístění běžícího řádku</td><td>Dole</td><td>Nahoře, Dole nebo Uprostřed pracovní plochy
-vybraného monitoru.</td></tr>
+vybraného monitoru. V režimu Běžícího řádku na celou obrazovku se ignoruje.</td></tr>
 <tr><td>Monitor běžícího řádku</td><td>Monitor zdroje</td><td>Monitor zdroje sleduje monitor
-zdrojové aplikace; Hlavní monitor vždy používá pracovní plochu primárního displeje.</td></tr>
+zdrojové aplikace; Hlavní monitor vždy používá pracovní plochu primárního displeje (nebo celé
+hranice v režimu Běžícího řádku na celou obrazovku).</td></tr>
+<tr><td>Běžící řádek na celou obrazovku (řádek uprostřed na jednolitém pozadí)</td><td>Vypnuto</td><td>Vyplní
+vybraný monitor barvou pozadí Běžícího řádku a posouvá jediný řádek svisle vycentrovaný na obrazovce;
+překryv zůstává průchozí pro kliknutí a nepřebírá fokus.</td></tr>
 <tr><td>Rychlost běžícího řádku (slova za minutu)</td><td>120</td><td>Stálá rychlost vizuálního
 posouvání od 20 do 1000 slov za minutu; převádí se na pixely za sekundu pomocí změřené průměrné
 šířky slova v daném písmu.</td></tr>
@@ -739,7 +750,10 @@ prostý jednořádkový pruh.</td></tr>
 <tr><td>Automaticky posouvat Čtečku dokumentů při automatickém čtení</td><td>Zapnuto</td><td>Při
 aktualizaci zvýraznění slova atributy textu posune zobrazení čtečky na uznané slovo; v Ručním režimu
 nemá vliv.</td></tr>
-<tr><td>Písmo Čtečky dokumentů / velikost písma (pt)</td><td>Segoe UI / 28</td><td>Nainstalovaná
+<tr><td>Čtečka dokumentů na celou obrazovku</td><td>Vypnuto</td><td>Otevře a zobrazí Čtečku
+dokumentů v celoobrazovkovém režimu, aby omezila rušivé okolí; ovládací prvky, stav, Escape a chování
+fokusu zůstávají beze změny a nastavení se použije živě na otevřenou čtečku.</td></tr>
+<tr><td>Písmo Čtečky dokumentů / velikost písma (pt)</td><td>Segoe UI / 28</td><td>Nainstalovaná</td>
 rodina písem a velikost od 8 do 200 pt pro textovou plochu čtečky.</td></tr>
 <tr><td>Barva textu / pozadí / zvýraznění Čtečky dokumentů (#RRGGBB)</td><td>#000000 / #FFFFFF /
 #FFFF00</td><td>Barvy textu, pozadí a automatického zvýraznění slova čtečky ve formátu
@@ -747,8 +761,9 @@ rodina písem a velikost od 8 do 200 pt pro textovou plochu čtečky.</td></tr>
 </tbody>
 </table>
 <p>Změny vzhledu (rychlost, barvy, šířka, granularita, sledování, vzhled, umístění, monitor,
-rychlost a interval aktualizace Běžícího řádku a vzhled, písmo, automatické posouvání a přepis řeči
-Čtečky dokumentů) se použijí živě na aktivní relaci. Možnosti ovlivňující zdroj (režim kurzoru zdroje, limit snímku a návrat po zastavení) se
+rychlost a interval aktualizace Běžícího řádku, Běžící řádek na celou obrazovku a vzhled, písmo,
+automatické posouvání, Čtečka dokumentů na celou obrazovku a přepis řeči Čtečky dokumentů) se použijí
+živě na aktivní relaci. Možnosti ovlivňující zdroj (režim kurzoru zdroje, limit snímku a návrat po zastavení) se
 projeví při spuštění další relace. Nastavení čtení se při načtení validují; neplatné hodnoty se
 nahradí výchozími po jednotlivých polích s omezeným statickým varováním. Relace čtení ani obsah
 dokumentu se nikdy neukládají do konfigurace a čtení se nikdy nespustí automaticky po restartu

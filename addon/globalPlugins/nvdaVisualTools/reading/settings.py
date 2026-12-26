@@ -34,6 +34,7 @@ class InPlaceSettings:
 class TickerSettings:
 	position: str = "bottom"
 	monitor: str = "source"
+	fullscreen: bool = False
 	wordsPerMinute: int = 120
 	updateIntervalMs: int = 33
 	fontFamily: str = "Segoe UI"
@@ -46,6 +47,7 @@ class TickerSettings:
 class ReaderSettings:
 	speechEnabled: bool = True
 	autoScroll: bool = True
+	fullscreen: bool = False
 	fontFamily: str = "Segoe UI"
 	fontSizePt: int = 28
 	foregroundColor: str = "#000000"
@@ -81,6 +83,7 @@ class ReadingSettings:
 			"ticker": {
 				"position": self.ticker.position,
 				"monitor": self.ticker.monitor,
+				"fullscreen": self.ticker.fullscreen,
 				"wordsPerMinute": self.ticker.wordsPerMinute,
 				"updateIntervalMs": self.ticker.updateIntervalMs,
 				"fontFamily": self.ticker.fontFamily,
@@ -91,6 +94,7 @@ class ReadingSettings:
 			"reader": {
 				"speechEnabled": self.reader.speechEnabled,
 				"autoScroll": self.reader.autoScroll,
+				"fullscreen": self.reader.fullscreen,
 				"fontFamily": self.reader.fontFamily,
 				"fontSizePt": self.reader.fontSizePt,
 				"foregroundColor": self.reader.foregroundColor,
@@ -297,6 +301,7 @@ def parse_reading_settings(raw):
 			"ticker.",
 			errors,
 		),
+		fullscreen=_parse_bool(ticker_raw, "fullscreen", False, "ticker.", errors),
 		wordsPerMinute=_parse_int(
 			ticker_raw,
 			"wordsPerMinute",
@@ -350,6 +355,7 @@ def parse_reading_settings(raw):
 	reader = ReaderSettings(
 		speechEnabled=_parse_bool(reader_raw, "speechEnabled", True, "reader.", errors),
 		autoScroll=_parse_bool(reader_raw, "autoScroll", True, "reader.", errors),
+		fullscreen=_parse_bool(reader_raw, "fullscreen", False, "reader.", errors),
 		fontFamily=_parse_font(
 			reader_raw,
 			"fontFamily",

@@ -174,6 +174,13 @@ class ReadingSettingsSection:
 			if self._loaded.ticker.position in TICKER_POSITIONS
 			else TICKER_POSITIONS.index("bottom"),
 		)
+		self.tickerFullscreenCheck = tickerHelper.addItem(
+			wx.CheckBox(
+				tickerControl,
+				label=_("Full-screen Ticker (centered line on a solid background)"),
+			),
+		)
+		self.tickerFullscreenCheck.SetValue(bool(self._loaded.ticker.fullscreen))
 		self.tickerMonitorChoice = tickerHelper.addLabeledControl(
 			_("Ticker monitor"),
 			wx.Choice,
@@ -255,6 +262,10 @@ class ReadingSettingsSection:
 			wx.CheckBox(readerControl, label=_("Auto-scroll Document Reader during automatic reading")),
 		)
 		self.readerAutoScrollCheck.SetValue(bool(self._loaded.reader.autoScroll))
+		self.readerFullscreenCheck = readerHelper.addItem(
+			wx.CheckBox(readerControl, label=_("Full-screen Document Reader")),
+		)
+		self.readerFullscreenCheck.SetValue(bool(self._loaded.reader.fullscreen))
 		readerFontFamilies = list(fontFamilies)
 		readerCurrentFont = self._loaded.reader.fontFamily
 		if readerCurrentFont and readerCurrentFont not in readerFontFamilies:
@@ -420,6 +431,7 @@ class ReadingSettingsSection:
 		ticker = {
 			"position": TICKER_POSITIONS[max(0, self.tickerPositionChoice.GetSelection())],
 			"monitor": TICKER_MONITORS[max(0, self.tickerMonitorChoice.GetSelection())],
+			"fullscreen": bool(self.tickerFullscreenCheck.GetValue()),
 			"wordsPerMinute": int(self.tickerWpmSpin.GetValue()),
 			"updateIntervalMs": int(self.tickerIntervalSpin.GetValue()),
 			"fontFamily": fontFamily,
@@ -436,6 +448,7 @@ class ReadingSettingsSection:
 		reader = {
 			"speechEnabled": bool(self.readerSpeechCheck.GetValue()),
 			"autoScroll": bool(self.readerAutoScrollCheck.GetValue()),
+			"fullscreen": bool(self.readerFullscreenCheck.GetValue()),
 			"fontFamily": readerFontFamily,
 			"fontSizePt": int(self.readerFontSizeSpin.GetValue()),
 			"foregroundColor": self.readerForegroundColorText.GetValue().strip().upper(),

@@ -494,11 +494,16 @@ and B stays manual. **Never invent speech timing.**
   empty/invalid ranges. Unsupported shaping/direction may use chunk-based scrolling only with chunk-level
   position publication. If no readable run can be measured, refuse C and preserve the previous view;
   never use incorrect glyph slicing, an unpositioned static/pretend Ticker, or unbounded full-line layout.
-- Position (top/bottom/centre), monitor, font, size, colours, and speed are validated preferences.
-  Recompute measurements on DPI/display/font changes and clamp to the selected monitor's work area.
+- Position (top/bottom/centre), monitor, font, size, colours, speed, and the optional full-screen
+  presentation (`ticker.fullscreen`) are validated preferences. Recompute measurements on
+  DPI/display/font changes and clamp the normal strip to the selected monitor's work area. In the
+  full-screen variant, cover the selected monitor's full bounds (`rcMonitor`) with the configured
+  background colour and vertically centre the single scrolling line; Ticker position is ignored.
+  The full-screen overlay remains click-through/no-activate with no controls, and the magnifier
+  follow target is its full-monitor rectangle.
 - When **Follow the reading position with the magnifier** is enabled, pin the primary-display
-  magnifier to the fixed strip rectangle through the same reading lease/source-rectangle arbiter
-  as A, not to each moving glyph.
+  magnifier to the fixed strip (or full-screen Ticker) rectangle through the same reading
+  lease/source-rectangle arbiter as A, not to each moving glyph.
   Manual pan/overview latches suspension until explicit re-enable. A strip on a secondary monitor may be
   displayed, but follow is unavailable with the same one-time localized primary-display limitation.
 
@@ -507,6 +512,10 @@ and B stays manual. **Never invent speech timing.**
 - Use an ordinary `wx.Frame` and an accessible read-only text surface with static localized title and
   labelled Play/Pause, Stop, Previous, Next, Slower, Faster, and Close controls. No tiny custom hit
   targets or custom-drawn-only controls.
+- Optional full-screen variant (`reader.fullscreen`): the same accessible window, controls, status,
+  Escape handling, and focus rules fill the display in native full-screen mode to reduce surrounding
+  visual noise. Presentation-safe setting changes toggle full-screen live, preserve reader focus,
+  and fall back to maximize if native full-screen is unavailable.
 - **Automatic mode (speech available and enabled):** use text attributes for word/line highlighting, not
   a moving selection that would echo selection events. Speech callbacks drive auto-scroll and the shared
   acknowledged position without forcing the reader text caret to follow speech.
@@ -554,9 +563,9 @@ panels later therefore needs no configuration migration.
 Keep the category title **Visual Tools** and update its `panelDescription` to cover magnifier and
 reading. `VisualToolsSettingsPanel` delegates `onSave`, `isValid`, and activation refresh to the Reading
 section, so the category has one validation/save path. The reading save path applies presentation-safe
-changes (rate, colors, fonts, widths, ticker position) live through the controller; source-affecting
-options (`sourceCaretMode`, `maxSnapshotCharacters`, `returnToSourceOnStop`) take effect only when the
-next session starts.
+changes (rate, colors, fonts, widths, ticker position/full-screen Ticker, and full-screen Document
+Reader) live through the controller; source-affecting options (`sourceCaretMode`,
+`maxSnapshotCharacters`, `returnToSourceOnStop`) take effect only when the next session starts.
 
 ```ini
 [nvdaVisualTools]

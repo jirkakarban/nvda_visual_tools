@@ -63,3 +63,7 @@ and GitHub release tags.
   `NVDA+control+shift+h`, Ticker `NVDA+control+shift+b`, Document Reader `NVDA+control+shift+v`,
   Pause/Resume `NVDA+control+shift+enter`, and Stop `NVDA+control+shift+x` (previously
   r/t/d/space/x); English/Czech help and release tests updated.
+- Added full-screen presentation variants to reduce visual noise during long reading sessions:
+  Full-screen Ticker fills the selected monitor with the background color and centers the single
+  scrolling line on screen (click-through, no focus); Full-screen Document Reader fills the display
+  with the same accessible reader window and controls, toggling live.

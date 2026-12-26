@@ -80,6 +80,7 @@ def validateTickerSettings(settings):
 		raise TickerError("invalid_settings")
 	position = getattr(ticker, "position", None)
 	monitor = getattr(ticker, "monitor", None)
+	fullscreen = getattr(ticker, "fullscreen", False)
 	fontFamily = getattr(ticker, "fontFamily", None)
 	try:
 		wpm = int(getattr(ticker, "wordsPerMinute", 0))
@@ -88,6 +89,8 @@ def validateTickerSettings(settings):
 	except Exception:
 		raise TickerError("invalid_settings")
 	if position not in _VALID_POSITIONS or monitor not in _VALID_MONITORS:
+		raise TickerError("invalid_settings")
+	if not isinstance(fullscreen, bool):
 		raise TickerError("invalid_settings")
 	if not (_WPM_MIN <= wpm <= _WPM_MAX):
 		raise TickerError("invalid_settings")
@@ -694,14 +697,28 @@ def _workAreaFallback():
 	return 0, 0, 1024, 768, 96
 
 
-def _primaryMonitorInfo():
-	info = _monitorInfoForHandle(None)
+def _fullscreenFallback():
+	try:
+		user32 = ctypes.WinDLL("user32", use_last_error=True)
+		width = int(user32.GetSystemMetrics(0))
+		height = int(user32.GetSystemMetrics(1))
+		if width > 0 and height > 0:
+			return 0, 0, width, height, 96
+	except Exception:
+		pass
+	return 0, 0, 1024, 768, 96
+
+
+def _primaryMonitorInfo(fullscreen=False):
+	info = _monitorInfoForHandle(None, fullscreen=fullscreen)
 	if info is not None:
 		return info
+	if fullscreen:
+		return _fullscreenFallback()
 	return _workAreaFallback()
 
 
-def _monitorInfoForHandle(hmon):
+def _monitorInfoForHandle(hmon, fullscreen=False):
 	try:
 		from ctypes import wintypes
 
@@ -720,11 +737,16 @@ def _monitorInfoForHandle(hmon):
 		monitorInfo.cbSize = ctypes.sizeof(monitorInfo)
 		if not user32.GetMonitorInfoW(hmon, ctypes.byref(monitorInfo)):
 			return None
-		work = monitorInfo.rcWork
-		width = int(work.right - work.left)
-		height = int(work.bottom - work.top)
+		rect = monitorInfo.rcMonitor if fullscreen else monitorInfo.rcWork
+		width = int(rect.right - rect.left)
+		height = int(rect.bottom - rect.top)
 		if width <= 0 or height <= 0:
-			return None
+			if fullscreen:
+				rect = monitorInfo.rcWork
+				width = int(rect.right - rect.left)
+				height = int(rect.bottom - rect.top)
+			if width <= 0 or height <= 0:
+				return None
 		dpi = 96
 		try:
 			shcore = ctypes.WinDLL("shcore", use_last_error=True)
@@ -738,12 +760,12 @@ def _monitorInfoForHandle(hmon):
 				dpi = int(user32.GetDpiForSystem())
 			except Exception:
 				dpi = 96
-		return int(work.left), int(work.top), width, height, dpi
+		return int(rect.left), int(rect.top), width, height, dpi
 	except Exception:
 		return None
 
 
-def _defaultMonitorInfo(monitorPreference, sourceObject=None):
+def _defaultMonitorInfo(monitorPreference, sourceObject=None, fullscreen=False):
 	try:
 		from ctypes import wintypes
 
@@ -772,22 +794,35 @@ def _defaultMonitorInfo(monitorPreference, sourceObject=None):
 						hmon = None
 		if not hmon:
 			hmon = user32.MonitorFromPoint(wintypes.POINT(0, 0), 1)
-		info = _monitorInfoForHandle(hmon)
+		info = _monitorInfoForHandle(hmon, fullscreen=fullscreen)
 		if info is not None:
 			return info
 	except Exception:
 		pass
+	if fullscreen:
+		return _fullscreenFallback()
 	if monitorPreference == "source":
 		return _workAreaFallback()
 	return _primaryMonitorInfo()
 
 
 def _computeTickerLayout(settings, sourceObject=None, monitorInfoProvider=None):
-	"""Compute the fixed, work-area-clamped strip rectangle and its monitor DPI."""
+	"""Compute the fixed, work-area-clamped strip rectangle and its monitor DPI.
+
+	In full-screen Ticker mode the rectangle is the entire selected monitor; the
+	renderer paints it with the configured background color and centers the single
+	scrolling line vertically over the whole screen.
+	"""
 	ticker = validateTickerSettings(settings)
-	provider = monitorInfoProvider or _defaultMonitorInfo
 	try:
-		info = provider(ticker.monitor, sourceObject)
+		if ticker.fullscreen:
+			if monitorInfoProvider is not None:
+				info = monitorInfoProvider(ticker.monitor, sourceObject)
+			else:
+				info = _defaultMonitorInfo(ticker.monitor, sourceObject, fullscreen=True)
+		else:
+			provider = monitorInfoProvider or _defaultMonitorInfo
+			info = provider(ticker.monitor, sourceObject)
 		left, top, width, height, dpi = info
 		left = int(left)
 		top = int(top)
@@ -798,6 +833,8 @@ def _computeTickerLayout(settings, sourceObject=None, monitorInfoProvider=None):
 		raise TickerError("layout")
 	if width <= 0 or height <= 0:
 		raise TickerError("layout")
+	if ticker.fullscreen:
+		return ReadingRect(left, top, width, height), dpi
 	fontPx = max(1, int(round(float(ticker.fontSizePt) * dpi / 72.0)))
 	verticalPadding = max(8, fontPx // 6)
 	stripHeight = max(fontPx + 2 * verticalPadding, int(round(fontPx * 1.45)) + 2 * verticalPadding)
