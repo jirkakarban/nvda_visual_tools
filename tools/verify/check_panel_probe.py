@@ -279,8 +279,8 @@ def main():
 	expectedReadingDiag = readingDiagTemplate.format(
 		state=expected("Stopped"),
 		mode=expected("None"),
-		speech="ok",
-		error=expected("none"),
+		speech=expected("None", "reading diagnostic speech"),
+		error=expected("None", "reading diagnostic error"),
 	)
 	if normalize(readingDiag) != normalize(expectedReadingDiag):
 		failures.append(

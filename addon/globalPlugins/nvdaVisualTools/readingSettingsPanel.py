@@ -17,6 +17,7 @@ from .reading.settings import (  # noqa: E402
 	TICKER_MONITORS,
 	TICKER_POSITIONS,
 	InPlaceSettings,
+	available_font_families,
 	load_reading_settings,
 	parse_reading_settings,
 	save_reading_settings,
@@ -41,48 +42,62 @@ TICKER_MONITOR_LABELS = {
 	"source": pgettext("ticker monitor", "Source monitor"),
 	"primary": pgettext("ticker monitor", "Primary monitor"),
 }
+DIAGNOSTIC_SPEECH_LABELS = {
+	"": pgettext("reading diagnostic speech", "None"),
+	"ok": pgettext("reading diagnostic speech", "OK"),
+	"not_applicable": pgettext("reading diagnostic speech", "Not applicable"),
+	"disabled": pgettext("reading diagnostic speech", "Disabled"),
+	"mode_off": pgettext("reading diagnostic speech", "Speech mode off"),
+	"mode_beeps": pgettext("reading diagnostic speech", "Speech mode beeps"),
+	"mode_on_demand": pgettext("reading diagnostic speech", "Speech on demand"),
+	"paused": pgettext("reading diagnostic speech", "Speech paused"),
+	"silence": pgettext("reading diagnostic speech", "Silent synthesizer"),
+	"no_synth": pgettext("reading diagnostic speech", "No synthesizer"),
+	"unsupported": pgettext("reading diagnostic speech", "Unsupported speech notifications"),
+	"error": pgettext("reading diagnostic speech", "Speech error"),
+	"unavailable": pgettext("reading diagnostic speech", "Unavailable"),
+}
+DIAGNOSTIC_ERROR_LABELS = {
+	"": pgettext("reading diagnostic error", "None"),
+	"source_changed": pgettext("reading diagnostic error", "Source changed"),
+	"source_invalid": pgettext("reading diagnostic error", "Source invalid"),
+	"source_error": pgettext("reading diagnostic error", "Source unavailable"),
+	"mapping_failed": pgettext("reading diagnostic error", "Position could not be mapped"),
+	"stale": pgettext("reading diagnostic error", "Position is stale"),
+	"stale_endpoint": pgettext("reading diagnostic error", "Snapshot endpoint is stale"),
+	"empty": pgettext("reading diagnostic error", "No readable text"),
+	"invalid_snapshot": pgettext("reading diagnostic error", "Invalid snapshot"),
+	"no_text": pgettext("reading diagnostic error", "No readable text"),
+	"protected": pgettext("reading diagnostic error", "Protected text"),
+	"unavailable": pgettext("reading diagnostic error", "Unavailable"),
+	"unrenderable": pgettext("reading diagnostic error", "Text cannot be rendered"),
+	"speech_unavailable": pgettext("reading diagnostic error", "Speech unavailable"),
+	"presenter_error": pgettext("reading diagnostic error", "Presenter unavailable"),
+	"window_unavailable": pgettext("reading diagnostic error", "Reader window unavailable"),
+	"window_create_failed": pgettext("reading diagnostic error", "Window creation failed"),
+	"reader_unavailable": pgettext("reading diagnostic error", "Document Reader unavailable"),
+	"invalid_settings": pgettext("reading diagnostic error", "Invalid settings"),
+	"layout": pgettext("reading diagnostic error", "Ticker layout unavailable"),
+	"visual_unavailable": pgettext("reading diagnostic error", "Visual display unavailable"),
+	"update_failed": pgettext("reading diagnostic error", "Visual update failed"),
+	"show_failed": pgettext("reading diagnostic error", "Visual show failed"),
+	"gdiplus_fault": pgettext("reading diagnostic error", "Graphics fault"),
+	"gdiplus_unavailable": pgettext("reading diagnostic error", "Graphics unavailable"),
+	"service_shutdown": pgettext("reading diagnostic error", "Renderer stopped"),
+	"speech_canceled": pgettext("reading diagnostic error", "Speech canceled"),
+	"chunk_too_large": pgettext("reading diagnostic error", "Text chunk is too large"),
+	"mode_unavailable": pgettext("reading diagnostic error", "Mode unavailable"),
+}
 
 
-def _availableFontFamilies():
-	try:
-		enumerator = getattr(wx, "FontEnumerator", None)
-		if enumerator is None:
-			return []
-		families = []
-		getter = getattr(enumerator, "GetFacetFamilies", None)
-		if callable(getter):
-			try:
-				families = list(getter(""))
-			except Exception:
-				families = []
-		if not families:
-			getter = getattr(enumerator, "GetFacenames", None)
-			if callable(getter):
-				try:
-					families = list(getter())
-				except Exception:
-					families = []
-		result = []
-		seen = set()
-		for family in families:
-			if not isinstance(family, str):
-				continue
-			name = family.strip()
-			if (
-				not name
-				or name in seen
-				or len(name) > 100
-				or "/" in name
-				or "\\" in name
-				or any(ord(char) < 32 for char in name)
-			):
-				continue
-			seen.add(name)
-			result.append(name)
-		result.sort(key=str.casefold)
-		return result
-	except Exception:
-		return []
+def _fontSelectionIndex(families, currentFont):
+	if not families or not isinstance(currentFont, str):
+		return 0
+	lower = currentFont.casefold()
+	for index, family in enumerate(families):
+		if isinstance(family, str) and family.casefold() == lower:
+			return index
+	return 0
 
 
 class ReadingSettingsSection:
@@ -205,19 +220,17 @@ class ReadingSettingsSection:
 			max=60,
 			initial=int(self._loaded.ticker.updateIntervalMs),
 		)
-		fontFamilies = _availableFontFamilies()
-		currentFont = self._loaded.ticker.fontFamily
-		if currentFont and currentFont not in fontFamilies:
-			fontFamilies.insert(0, currentFont)
+		fontFamilies = available_font_families(refresh=True)
 		if not fontFamilies:
 			fontFamilies = ["Segoe UI"]
+		currentFont = self._loaded.ticker.fontFamily
 		self.tickerFontChoice = tickerHelper.addLabeledControl(
 			_("Ticker font"),
 			wx.Choice,
 			choices=fontFamilies,
 		)
 		self.tickerFontChoice.SetSelection(
-			fontFamilies.index(currentFont) if currentFont in fontFamilies else 0,
+			_fontSelectionIndex(fontFamilies, currentFont),
 		)
 		self.tickerFontSizeSpin = tickerHelper.addLabeledControl(
 			_("Ticker font size (pt)"),
@@ -268,17 +281,13 @@ class ReadingSettingsSection:
 		self.readerFullscreenCheck.SetValue(bool(self._loaded.reader.fullscreen))
 		readerFontFamilies = list(fontFamilies)
 		readerCurrentFont = self._loaded.reader.fontFamily
-		if readerCurrentFont and readerCurrentFont not in readerFontFamilies:
-			readerFontFamilies.insert(0, readerCurrentFont)
-		if not readerFontFamilies:
-			readerFontFamilies = ["Segoe UI"]
 		self.readerFontChoice = readerHelper.addLabeledControl(
 			_("Document Reader font"),
 			wx.Choice,
 			choices=readerFontFamilies,
 		)
 		self.readerFontChoice.SetSelection(
-			readerFontFamilies.index(readerCurrentFont) if readerCurrentFont in readerFontFamilies else 0,
+			_fontSelectionIndex(readerFontFamilies, readerCurrentFont),
 		)
 		self.readerFontSizeSpin = readerHelper.addLabeledControl(
 			_("Document Reader font size (pt)"),
@@ -357,16 +366,22 @@ class ReadingSettingsSection:
 		}
 		state = stateLabels.get(info.get("state"), _("Unknown"))
 		mode = modeLabels.get(info.get("mode"), _("Unknown"))
-		error = info.get("errorId") or _("none")
-		reason = info.get("speechReason") or "ok"
-		# Translators: Reading diagnostics contain only state/mode identifiers and counts.
+		errorId = info.get("errorId")
+		if not isinstance(errorId, str):
+			errorId = ""
+		speechReason = info.get("speechReason")
+		if not isinstance(speechReason, str):
+			speechReason = ""
+		error = DIAGNOSTIC_ERROR_LABELS.get(errorId, _("Unknown"))
+		speech = DIAGNOSTIC_SPEECH_LABELS.get(speechReason, _("Unknown"))
+		# Translators: Localized reading state/mode/speech/error labels and counts only.
 		self.diagnostics.SetLabel(
 			_(
 				"State: {state}\nMode: {mode}\nSpeech: {speech}\nLast error: {error}",
 			).format(
 				state=state,
 				mode=mode,
-				speech=reason,
+				speech=speech,
 				error=error,
 			),
 		)

@@ -493,6 +493,97 @@ class TickerUtilityTests(unittest.TestCase):
 		self.assertAlmostEqual(c2.pixelsPerSecond, 400.0)
 
 
+class TickerLayoutFallbackTests(unittest.TestCase):
+	def test_primary_monitor_info_resolves_real_monitor_and_dpi(self):
+		class MonitorInfo(ctypes.Structure):
+			_fields_ = [
+				("cbSize", wintypes.DWORD),
+				("rcMonitor", wintypes.RECT),
+				("rcWork", wintypes.RECT),
+				("dwFlags", wintypes.DWORD),
+			]
+
+		fakeUser32 = SimpleNamespace()
+		fakeShcore = SimpleNamespace()
+
+		def monitorFromPoint(point, flag):
+			fakeUser32.point = (point.x, point.y)
+			fakeUser32.flag = flag
+			return 12345
+
+		def getMonitorInfoW(hmon, pointer):
+			info = ctypes.cast(pointer, ctypes.POINTER(MonitorInfo)).contents
+			info.rcMonitor = wintypes.RECT(0, 0, 2560, 1440)
+			info.rcWork = wintypes.RECT(0, 0, 2560, 1400)
+			info.dwFlags = 1
+			return 1
+
+		def getDpiForMonitor(hmon, dpiType, dpiX, dpiY):
+			ctypes.cast(dpiX, ctypes.POINTER(wintypes.UINT))[0] = 144
+			ctypes.cast(dpiY, ctypes.POINTER(wintypes.UINT))[0] = 144
+			return 0
+
+		fakeUser32.MonitorFromPoint = monitorFromPoint
+		fakeUser32.GetMonitorInfoW = getMonitorInfoW
+		fakeUser32.GetDpiForSystem = lambda: 96
+		fakeShcore.GetDpiForMonitor = getDpiForMonitor
+		originalWinDLL = tickerMod.ctypes.WinDLL
+
+		def fakeWinDLL(name, *args, **kwargs):
+			return fakeUser32 if name == "user32" else fakeShcore
+
+		tickerMod.ctypes.WinDLL = fakeWinDLL
+		try:
+			info = tickerMod._primaryMonitorInfo(fullscreen=True)
+		finally:
+			tickerMod.ctypes.WinDLL = originalWinDLL
+		self.assertEqual(info, (0, 0, 2560, 1440, 144))
+		self.assertEqual(fakeUser32.point, (0, 0))
+		self.assertEqual(fakeUser32.flag, 1)
+
+
+class TickerClockBoundedAdvanceTests(unittest.TestCase):
+	def test_delayed_tick_bounds_measurement_and_carries_backlog(self):
+		clock = FakeClock(0.0)
+		measured = []
+
+		def widthProvider(index):
+			measured.append(index)
+			return 10.0 + (index % 5)
+
+		words = 100000
+		tickerClock = tickerMod.TickerClock(
+			words,
+			wordsPerMinute=120,
+			clock=clock,
+			unitWidthProvider=widthProvider,
+			referenceUnitWidth=100.0,
+		)
+		self.assertTrue(tickerClock.play(0))
+		clock.value = 1000.0
+		firstWord, _firstProgress, finished = tickerClock.current()
+		self.assertFalse(finished)
+		self.assertLessEqual(len(measured), tickerMod.MAX_CLOCK_STEPS_PER_QUERY)
+		self.assertLess(firstWord, words - 1)
+		measured.clear()
+		clock.value += 0.033
+		secondWord, _secondProgress, finished = tickerClock.current()
+		self.assertFalse(finished)
+		self.assertLessEqual(len(measured), tickerMod.MAX_CLOCK_STEPS_PER_QUERY)
+		self.assertGreater(secondWord, firstWord)
+		# Pausing stops at the bounded position and drops the unbounded backlog.
+		measured.clear()
+		self.assertTrue(tickerClock.pause())
+		self.assertLessEqual(len(measured), tickerMod.MAX_CLOCK_STEPS_PER_QUERY)
+		pausedWord = tickerClock.current()[0]
+		self.assertGreaterEqual(pausedWord, secondWord)
+		self.assertLess(pausedWord, words - 1)
+		self.assertTrue(tickerClock.play())
+		clock.value += 0.033
+		resumedWord = tickerClock.current()[0]
+		self.assertLessEqual(resumedWord - pausedWord, tickerMod.MAX_CLOCK_STEPS_PER_QUERY)
+
+
 class TickerMetricsTests(unittest.TestCase):
 	def test_metrics_measure_cache_reference_and_close(self):
 		metrics = tickerMod.TickerMetrics()
@@ -706,6 +797,51 @@ class TickerPresenterTests(unittest.TestCase):
 		self.assertEqual(self.scheduler.live(), [])
 		self.assertFalse(self.presenter.playing)
 
+	def test_async_stage_and_commit_report_lease_readiness(self):
+		class DeferredLease(FakeLease):
+			def __init__(self, reason, windowClass):
+				super().__init__(reason, windowClass)
+				self.readyCallbacks = []
+
+			def whenReady(self, callback):
+				self.readyCallbacks.append(callback)
+				return True
+
+		class DeferredService:
+			def acquireLease(self, reason, windowClass):
+				return DeferredLease(reason, windowClass)
+
+		service = DeferredService()
+		self.presenter._renderService = service
+		self.presenter.prepare(
+			settings=self.settings,
+			source=SimpleNamespace(object=object()),
+			snapshot=self.snapshot,
+		)
+		results = []
+		self.assertTrue(self.presenter.stage_async(results.append, 0))
+		lease = self.presenter.lease
+		self.assertEqual(len(lease.readyCallbacks), 1)
+		self.assertEqual(results, [])
+		lease.readyCallbacks.pop(0)(None)
+		self.assertEqual(results, [None])
+		self.assertFalse(self.presenter.playing)
+		self.assertTrue(self.presenter.commit_async(results.append, playing=True, visible=True))
+		self.assertEqual(len(lease.readyCallbacks), 1)
+		self.assertFalse(self.presenter.playing)
+		lease.readyCallbacks.pop(0)(None)
+		self.assertEqual(results[-1], None)
+		self.assertFalse(self.presenter.playing)
+		self.assertTrue(self.presenter.activate_after_show())
+		self.assertTrue(self.presenter.playing)
+		self.assertEqual(self.controller.anchors[-1], (0, 0, 0))
+		self.assertFalse(self.presenter.activate_after_show())
+		# A failed show never leaves a pending activation that could later start.
+		self.assertTrue(self.presenter.commit_async(results.append, playing=True, visible=True))
+		lease.readyCallbacks.pop(0)("show_failed")
+		self.assertEqual(results[-1], "show_failed")
+		self.assertFalse(self.presenter.activate_after_show())
+
 	def test_stage_hidden_does_not_show_or_touch_magnifier_until_commit(self):
 		self.presenter.prepare(
 			settings=self.settings,
@@ -819,6 +955,50 @@ class TickerPresenterTests(unittest.TestCase):
 		self.assertTrue(self.presenter.on_display_change())
 		self.assertEqual(lease.snapshots[-1].bounds, (40, 50, 800, 70))
 		self.assertEqual(self.magnifier.targets[-1].to_tuple(), (40, 50, 800, 70))
+
+	def test_sync_commit_and_update_reject_false_lease_results(self):
+		class FailingLease(FakeLease):
+			def __init__(self, reason, windowClass):
+				super().__init__(reason, windowClass)
+				self.failUpdate = False
+				self.failShow = False
+
+			def update(self, snapshot):
+				if self.failUpdate:
+					return False
+				return super().update(snapshot)
+
+			def show(self):
+				if self.failShow:
+					return False
+				return super().show()
+
+		class FailingService:
+			def __init__(self):
+				self.lease = None
+
+			def acquireLease(self, reason, windowClass):
+				self.lease = FailingLease(reason, windowClass)
+				return self.lease
+
+		service = FailingService()
+		self.presenter._renderService = service
+		self.presenter.prepare(
+			settings=self.settings,
+			source=SimpleNamespace(object=object()),
+			snapshot=self.snapshot,
+		)
+		self.presenter.stage(0)
+		service.lease.failUpdate = True
+		with self.assertRaises(tickerMod.TickerError) as raised:
+			self.presenter.stage(0)
+		self.assertEqual(raised.exception.reason, "update_failed")
+		service.lease.failUpdate = False
+		self.presenter.stage(0)
+		service.lease.failShow = True
+		with self.assertRaises(tickerMod.TickerError) as raised:
+			self.presenter.commit(playing=True, visible=True)
+		self.assertEqual(raised.exception.reason, "show_failed")
 
 	def test_lease_error_fails_closed_through_controller(self):
 		lease = self._open()

@@ -139,6 +139,34 @@ class RenderLease:
 		self.service._submitRelease(self)
 		return True
 
+	def whenReady(self, callback):
+		"""Schedule ``callback(errorType)`` on the main thread after prior lease tasks.
+
+		The callback never runs synchronously on the render thread. It reports the
+		lease's static error identifier, or ``None`` when window creation, update and
+		show tasks submitted so far all succeeded.
+		"""
+		if not callable(callback):
+			return False
+		with self._lock:
+			if self._releaseRequested or self._releasedEvent.is_set():
+				return False
+
+		def task():
+			errorType = self._errorType
+			if errorType is None and (self.releaseRequested or self.service._shutdown):
+				errorType = "service_shutdown"
+
+			def deliver():
+				try:
+					callback(errorType)
+				except Exception:
+					log.debug("Visual Tools: render readiness callback failed")
+
+			self.service._dispatchMain(deliver)
+
+		return self.service._submit(task)
+
 	# --- render-thread tasks ----------------------------------------------------------------
 
 	def _isStillWanted(self):
@@ -618,7 +646,7 @@ class RenderService:
 		if callable(dispatcher):
 			try:
 				dispatcher(callback)
-				return
+				return True
 			except Exception:
 				pass
 		try:
@@ -627,11 +655,13 @@ class RenderService:
 			callAfter = getattr(wx, "CallAfter", None)
 			if callable(callAfter):
 				callAfter(callback)
-				return
+				return True
 		except Exception:
 			pass
-		# Test harnesses without wx can dispatch synchronously; production always has wx.
-		callback()
+		# Never invoke listener callbacks synchronously on the render thread. Production
+		# always has a dispatcher; tests inject one. Losing a notification is fail-closed.
+		log.debug("Visual Tools: render main-thread dispatch unavailable")
+		return False
 
 	def _destroyAllWindowsOnThread(self):
 		with self._lock:

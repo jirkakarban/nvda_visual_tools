@@ -300,6 +300,47 @@ class RenderServiceTests(unittest.TestCase):
 		lease.release()
 		self.assertTrue(lease.waitReleased(2.0))
 
+	def test_when_ready_reports_delayed_window_creation_failure(self):
+		service, _listener = self._service()
+		received = []
+		done = threading.Event()
+
+		class FailingWindow:
+			def __init__(self):
+				raise RuntimeError("window create failed")
+
+		lease = service.acquireLease("reading", FailingWindow)
+		self.assertTrue(lease.update(("snapshot",)))
+		self.assertTrue(
+			lease.whenReady(
+				lambda errorType: (
+					received.append(errorType),
+					done.set(),
+				),
+			),
+		)
+		self.assertTrue(done.wait(2.0))
+		self.assertEqual(received, ["window_create_failed"])
+		self.assertEqual(lease.errorType, "window_create_failed")
+		lease.release()
+		self.assertTrue(lease.waitReleased(2.0))
+
+	def test_dispatch_failure_never_runs_listener_synchronously(self):
+		service = module.RenderService(
+			dispatch_to_main=lambda callback: (_ for _ in ()).throw(RuntimeError("no dispatch")),
+		)
+		called = []
+		savedWx = sys.modules.get("wx", "missing")
+		sys.modules["wx"] = None
+		try:
+			self.assertFalse(service._dispatchMain(lambda: called.append(True)))
+		finally:
+			if savedWx == "missing":
+				sys.modules.pop("wx", None)
+			else:
+				sys.modules["wx"] = savedWx
+		self.assertEqual(called, [])
+
 	def test_gdiplus_recovery_is_capped_at_one_per_active_interval(self):
 		service, _listener = self._service()
 		compatState.tokenActive = False

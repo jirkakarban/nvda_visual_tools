@@ -68,6 +68,7 @@ CONFIG_SPEC = {
 		"ticker": {
 			"position": 'option("top", "bottom", "center", default="bottom")',
 			"monitor": 'option("source", "primary", default="source")',
+			"fullscreen": "boolean(default=false)",
 			"wordsPerMinute": "integer(min=20, max=1000, default=120)",
 			"updateIntervalMs": "integer(min=20, max=60, default=33)",
 			"fontFamily": 'string(default="Segoe UI")',
@@ -78,6 +79,7 @@ CONFIG_SPEC = {
 		"reader": {
 			"speechEnabled": "boolean(default=true)",
 			"autoScroll": "boolean(default=true)",
+			"fullscreen": "boolean(default=false)",
 			"fontFamily": 'string(default="Segoe UI")',
 			"fontSizePt": "integer(min=8, max=200, default=28)",
 			"foregroundColor": 'string(default="#000000")',

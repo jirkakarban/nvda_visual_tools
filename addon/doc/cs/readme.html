@@ -521,10 +521,12 @@ pozastavená. Když řeč není dostupná, statický dialog s chybou vysvětlí 
 řeči, stavu pozastavení nebo pozice ve zdroji.</li>
 <li><strong>Režim kurzoru zdroje:</strong> Virtuální čtení (výchozí) ponechává kurzor aplikace a čtecí
 kurzor NVDA beze změny. Sledovat kurzor zdroje volá veřejnou aktualizaci kurzoru rozsahu na
-hranicích bloků, aby aplikace normálně posouvala obsah; pokud zdroj vysílá konkurující události
-kurzoru, relace se vrátí k Virtuálnímu čtení místo opakovaného pozastavování.</li>
+hranicích bloků, aby aplikace normálně posouvala obsah; jakákoli jiná změna kurzoru se považuje za
+změnu zdroje a relaci pozastaví, místo aby byla ignorována.</li>
 <li><strong>Zvýraznění:</strong> uznané slovo nebo věta se zvýrazní plným nastavitelným obrysem;
-víceřádkové rozsahy vykreslí každý viditelný obdélník bez duplicit. Pokud poskytovatel vrátí
+víceřádkové rozsahy vykreslí každý viditelný obdélník bez duplicit. Pokud syntetizér sloučí nebo
+vynechá zpětná volání hranic slov, relace přejde ke zvýrazňování celého aktuálního bloku a pro postup
+použije pouze dokončení bloku, místo aby odhadovala časování. Pokud poskytovatel vrátí
 obdélníky s nulovou výškou, použije se náhradní výška podle rozestupu řádků nebo metrik písma
 ovládacího prvku; když není použitelný obdélník, řeč pokračuje a omezení se oznámí jednou.</li>
 <li><strong>Sledování lupou:</strong> je-li zapnuté, lupa doplňku sleduje uznaný obdélník čtení na
@@ -589,8 +591,9 @@ Je-li zapnutá <em>Čtečka dokumentů na celou obrazovku</em>, stejné dostupn�
 vyplní displej v celoobrazovkovém režimu, aby omezily rušivé okolí; přepnutí nastavení za běhu
 přepíná mezi normálním a celoobrazovkovým zobrazením a ponechá fokus ve čtečce. Klávesa Escape
 zavře čtečku, když má fokus její okno nebo ovládací prvek. Po otevření čtečka převezme fokus;
-zavření okno zničí, uvolní snímek a obnoví fokus do platného zdrojového okna, pokud čtečka fokus
-měla.</p>
+zavření okno zničí, uvolní snímek a obnoví fokus do zdrojového okna pouze tehdy, když čtečka fokus
+měla, zdroj je stále platný a v očekávaném kontextu popředí je přítomno stejné zdrojové
+okno/aplikace.</p>
 <ul>
 <li><strong>Strukturovaný snímek:</strong> omezený snímek čte pouze povolená strukturní pole z
 veřejných dat NVDA <code>getTextWithFields</code>: odstavce, úrovně nadpisů, položky seznamu a
@@ -601,7 +604,8 @@ znaků snímku a příkaz <em>Pokračovat po snímku</em>.</li>
 <li><strong>Automatický režim:</strong> je-li zapnuté <em>Číst Čtečku dokumentů nahlas, když je řeč
 dostupná</em> a režim řeči NVDA mluvení s použitelným syntetizérem a zpětnými voláními je dostupný,
 čtečka předčítá snímek blok po bloku. Uznané slovo zvýrazní atributy textu (nikdy pohybujícím se
-výběrem) a automatické posouvání ho při zapnutí udržuje viditelné. Otevření čtečky se samo
+výběrem), a když jsou zpětná volání slov sloučená nebo nedostupná, zvýrazní celý aktuální blok;
+automatické posouvání při zapnutí udržuje aktuální rozsah viditelný. Otevření čtečky se samo
 nepozastaví vlastním oznámením fokusu. Externí řeč pozastaví automatické čtení u zmrazeného
 zvýraznění bez zrušení této řeči; explicitní Přehrát znovu ověří dostupnost řeči a pokračuje od
 uznaného slova. Změna režimu řeči nebo syntetizéru během relace přepne čtečku na Ruční režim na

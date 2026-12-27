@@ -147,7 +147,7 @@ def _loadModule():
 	renderService = types.ModuleType("vt_ro_pkg.renderService")
 	renderService.ensureGdiPlusForPaint = lambda: True
 	reading = types.ModuleType("vt_ro_pkg.reading")
-	reading.__path__ = []
+	reading.__path__ = [str(ROOT / "addon/globalPlugins/nvdaVisualTools/reading")]
 	modules = {
 		"addonHandler": addonHandler,
 		"winGDI": winGDI,

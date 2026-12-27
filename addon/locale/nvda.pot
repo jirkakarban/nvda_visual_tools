@@ -251,6 +251,170 @@ msgid ""
 "Last error: {error}"
 msgstr ""
 
+msgctxt "reading diagnostic speech"
+msgid "None"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "OK"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Not applicable"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Disabled"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech mode off"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech mode beeps"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech on demand"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech paused"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Silent synthesizer"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "No synthesizer"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Unsupported speech notifications"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech error"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "None"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Source changed"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Source invalid"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Source unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Position could not be mapped"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Position is stale"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Snapshot endpoint is stale"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "No readable text"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Invalid snapshot"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Protected text"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Text cannot be rendered"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Speech unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Presenter unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Reader window unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Window creation failed"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Document Reader unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Invalid settings"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Ticker layout unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Visual display unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Visual update failed"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Visual show failed"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Graphics fault"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Graphics unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Renderer stopped"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Speech canceled"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Text chunk is too large"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Mode unavailable"
+msgstr ""
+
 #. Translators: Shown when the reading highlight color field is invalid.
 msgid "Reading highlight color must use #RRGGBB format."
 msgstr ""

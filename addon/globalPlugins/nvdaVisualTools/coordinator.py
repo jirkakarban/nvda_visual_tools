@@ -49,6 +49,7 @@ class Coordinator:
 		self._highlighterRestoreSerial = 0
 		self._highlighterRestorePending = False
 		self._highlighterRestorePersist = False
+		self._lastWrittenSnapshotKey = None
 		self._terminated = False
 		self.reading = None
 		self.renderService = None
@@ -855,10 +856,10 @@ class Coordinator:
 			log.debugWarning("Visual Tools: magnifier removal shutdown failed", exc_info=True)
 		try:
 			if self.renderService is not None:
+				# Signal renderer shutdown without blocking NVDA's main thread. The render
+				# thread destroys its own windows and completes lease teardown asynchronously;
+				# installTasks restores built-in config and actual startup is deferred to restart.
 				self.renderService.shutdown()
-				wait = getattr(self.renderService, "waitForShutdown", None)
-				if callable(wait):
-					wait(1.0)
 		except Exception:
 			log.debugWarning("Visual Tools: render service removal shutdown failed", exc_info=True)
 		for unregister in (
@@ -1042,6 +1043,14 @@ class Coordinator:
 
 	def _writeSnapshot(self, forceSave=False):
 		try:
+			key = (
+				bool(self._snapshotMagnifier),
+				bool(self._snapshotHighlighter),
+				bool(self._suppressMagnifier),
+				bool(self._suppressHighlighter),
+			)
+			if not forceSave and key == self._lastWrittenSnapshotKey:
+				return
 			self._writeSnapshotFields()
 			shared.writeValue(
 				COORDINATOR_PATH + ("snapshotTimestamp",),
@@ -1049,6 +1058,7 @@ class Coordinator:
 			)
 			if forceSave or self._suppressMagnifier or self._suppressHighlighter:
 				config.conf.save()
+			self._lastWrittenSnapshotKey = key
 		except Exception:
 			log.debugWarning("Visual Tools: could not write coordinator snapshot", exc_info=True)
 

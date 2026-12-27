@@ -21,6 +21,7 @@ TICKER_MONITORS = ("source", "primary")
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 _TRUE_STRINGS = ("true", "1", "yes", "on")
 _FALSE_STRINGS = ("false", "0", "no", "off", "")
+_MISSING = object()
 
 
 @dataclass(frozen=True)
@@ -129,10 +130,23 @@ def _section(raw, key, errors):
 	return value
 
 
+def _section_value(section, key, prefix, errors):
+	"""Read one untrusted config field without letting validator exceptions escape."""
+	if not hasattr(section, "get"):
+		return _MISSING
+	try:
+		if key not in section:
+			return _MISSING
+		return section.get(key)
+	except Exception:
+		errors.append(prefix + key)
+		return _MISSING
+
+
 def _parse_bool(section, key, default, prefix, errors):
-	if not hasattr(section, "get") or key not in section:
+	value = _section_value(section, key, prefix, errors)
+	if value is _MISSING:
 		return default
-	value = section.get(key)
 	if isinstance(value, bool):
 		return value
 	if isinstance(value, str):
@@ -148,15 +162,15 @@ def _parse_bool(section, key, default, prefix, errors):
 
 
 def _parse_int(section, key, default, minimum, maximum, prefix, errors):
-	if not hasattr(section, "get") or key not in section:
+	value = _section_value(section, key, prefix, errors)
+	if value is _MISSING:
 		return default
-	value = section.get(key)
 	if isinstance(value, bool):
 		errors.append(prefix + key)
 		return default
 	try:
 		parsed = int(value)
-	except (TypeError, ValueError):
+	except (TypeError, ValueError, OverflowError):
 		errors.append(prefix + key)
 		return default
 	if parsed < minimum or parsed > maximum:
@@ -166,9 +180,9 @@ def _parse_int(section, key, default, minimum, maximum, prefix, errors):
 
 
 def _parse_enum(section, key, allowed, default, prefix, errors, aliases=None):
-	if not hasattr(section, "get") or key not in section:
+	value = _section_value(section, key, prefix, errors)
+	if value is _MISSING:
 		return default
-	value = section.get(key)
 	if not isinstance(value, str):
 		errors.append(prefix + key)
 		return default
@@ -182,19 +196,35 @@ def _parse_enum(section, key, allowed, default, prefix, errors, aliases=None):
 
 
 def _parse_color(section, key, default, prefix, errors):
-	if not hasattr(section, "get") or key not in section:
+	value = _section_value(section, key, prefix, errors)
+	if value is _MISSING:
 		return default
-	value = section.get(key)
 	if not isinstance(value, str) or not _COLOR_RE.match(value.strip()):
 		errors.append(prefix + key)
 		return default
 	return value.strip().upper()
 
 
-def _parse_font(section, key, default, prefix, errors):
-	if not hasattr(section, "get") or key not in section:
+def _installed_font_map(installedFonts):
+	if installedFonts is None:
+		return None
+	try:
+		result = {}
+		for family in installedFonts:
+			if not isinstance(family, str):
+				continue
+			name = family.strip()
+			if name:
+				result.setdefault(name.casefold(), name)
+	except Exception:
+		return None
+	return result or None
+
+
+def _parse_font(section, key, default, prefix, errors, installedFonts=None):
+	value = _section_value(section, key, prefix, errors)
+	if value is _MISSING:
 		return default
-	value = section.get(key)
 	if not isinstance(value, str):
 		errors.append(prefix + key)
 		return default
@@ -211,16 +241,83 @@ def _parse_font(section, key, default, prefix, errors):
 	):
 		errors.append(prefix + key)
 		return default
+	if installedFonts is not None:
+		canonical = installedFonts.get(normalized.casefold())
+		if canonical is None:
+			errors.append(prefix + key)
+			return default
+		return canonical
 	return normalized
 
 
-def parse_reading_settings(raw):
+_availableFontsCache = None
+
+
+def available_font_families(refresh=False):
+	"""Return installed wx font families (cached; empty when wx is unavailable)."""
+	global _availableFontsCache
+	if not refresh and _availableFontsCache is not None:
+		return list(_availableFontsCache)
+	try:
+		import wx
+	except Exception:
+		return []
+	try:
+		enumerator = getattr(wx, "FontEnumerator", None)
+		if enumerator is None:
+			return []
+		families = []
+		getter = getattr(enumerator, "GetFacetFamilies", None)
+		if callable(getter):
+			try:
+				families = list(getter(""))
+			except Exception:
+				families = []
+		if not families:
+			getter = getattr(enumerator, "GetFacenames", None)
+			if callable(getter):
+				try:
+					families = list(getter())
+				except Exception:
+					families = []
+		result = []
+		seen = set()
+		for family in families:
+			if not isinstance(family, str):
+				continue
+			name = family.strip()
+			if (
+				not name
+				or name.casefold() in seen
+				or len(name) > MAX_FONT_NAME_LENGTH
+				or "/" in name
+				or "\\" in name
+				or any(ord(char) < 32 for char in name)
+			):
+				continue
+			seen.add(name.casefold())
+			result.append(name)
+		result.sort(key=str.casefold)
+		_availableFontsCache = tuple(result)
+		return result
+	except Exception:
+		return []
+
+
+def clear_available_font_families_cache():
+	global _availableFontsCache
+	_availableFontsCache = None
+
+
+def parse_reading_settings(raw, installed_fonts=None):
 	"""Validate raw config data and return (ReadingSettings, error field list).
 
 	Missing keys silently use defaults. Present but invalid values fall back per field and
-	record a static field path; field values themselves are never logged.
+	record a static field path; field values themselves are never logged. When
+	``installed_fonts`` is provided, font families must match an installed wx family.
 	"""
 	errors = []
+	installedFonts = _installed_font_map(installed_fonts)
 	if raw is None:
 		raw = {}
 	elif not hasattr(raw, "get"):
@@ -326,6 +423,7 @@ def parse_reading_settings(raw):
 			"Segoe UI",
 			"ticker.",
 			errors,
+			installedFonts,
 		),
 		fontSizePt=_parse_int(
 			ticker_raw,
@@ -362,6 +460,7 @@ def parse_reading_settings(raw):
 			"Segoe UI",
 			"reader.",
 			errors,
+			installedFonts,
 		),
 		fontSizePt=_parse_int(
 			reader_raw,
@@ -419,7 +518,7 @@ def load_reading_settings(warn=None, now=None):
 	from .. import shared
 
 	raw = shared.readValue(("nvdaVisualTools", "reading"), {})
-	settings, errors = parse_reading_settings(raw)
+	settings, errors = parse_reading_settings(raw, available_font_families() or None)
 	if errors:
 		key = tuple(sorted(set(errors)))
 		current = now() if now is not None else time.monotonic()
@@ -445,7 +544,10 @@ def save_reading_settings(settings):
 	"""Write normalized preferences to the add-on reading section."""
 	from .. import shared
 
-	normalized, errors = parse_reading_settings(settings.to_config_dict())
+	normalized, errors = parse_reading_settings(
+		settings.to_config_dict(),
+		available_font_families() or None,
+	)
 	if errors:
 		return False
 	return bool(shared.writeValue(("nvdaVisualTools", "reading"), normalized.to_config_dict()))

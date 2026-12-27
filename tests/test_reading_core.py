@@ -422,6 +422,42 @@ class SettingsTests(unittest.TestCase):
 		self.assertIn("inPlace.section", errors)
 		self.assertEqual(settings.inPlace.highlightGranularity, "word")
 
+	def test_config_validator_exceptions_fail_soft_per_field(self):
+		class RaisingSection:
+			def __contains__(self, key):
+				raise ValueError("malformed validator value")
+
+			def get(self, key, default=None):
+				raise ValueError("malformed validator value")
+
+		settings, errors = settingsMod.parse_reading_settings(RaisingSection())
+		self.assertEqual(settings, settingsMod.ReadingSettings())
+		self.assertIn("followMagnifier", errors)
+		self.assertIn("maxSnapshotCharacters", errors)
+		self.assertNotIn("raising validator value", " ".join(errors))
+
+		settings, errors = settingsMod.parse_reading_settings(
+			{"ticker": RaisingSection(), "reader": RaisingSection()},
+		)
+		self.assertEqual(settings.ticker, settingsMod.TickerSettings())
+		self.assertEqual(settings.reader, settingsMod.ReaderSettings())
+		self.assertIn("ticker.fontFamily", errors)
+		self.assertIn("reader.fontFamily", errors)
+
+	def test_font_validation_requires_installed_families_when_available(self):
+		raw = {
+			"ticker": {"fontFamily": "Definitely Not Installed"},
+			"reader": {"fontFamily": "tahoma"},
+		}
+		settings, errors = settingsMod.parse_reading_settings(
+			raw,
+			installed_fonts=["Segoe UI", "Tahoma"],
+		)
+		self.assertIn("ticker.fontFamily", errors)
+		self.assertNotIn("reader.fontFamily", errors)
+		self.assertEqual(settings.ticker.fontFamily, "Segoe UI")
+		self.assertEqual(settings.reader.fontFamily, "Tahoma")
+
 
 class SourceTests(unittest.TestCase):
 	def test_protected_check_includes_es_password_style_for_edit(self):
@@ -1313,6 +1349,7 @@ class FakeSource:
 		self.resumeFailure = False
 		self.sourceFromRangeCalls = []
 		self.nextChunkCalls = 0
+		self.object = None
 
 	@property
 	def finished(self):
@@ -1355,7 +1392,7 @@ class FakeSource:
 			startInfo="start",
 			endpointInfo="endpoint" if selected else None,
 			limitInfo=None,
-			object=None,
+			object=self.object,
 			kind="caret",
 			totalCharacters=total,
 			blocks=blocks,
@@ -1375,17 +1412,19 @@ class FakeSource:
 			if self.continuationChunks is not None
 			else list(self.chunks[self.index :])
 		)
-		return FakeSource(
+		created = FakeSource(
 			chunks,
 			generation=self.generation + 1,
 			snapshotTruncated=self.continuationTruncated,
 		)
+		created.object = self.object
+		return created
 
 	def source_from_range(self, rangeInfo, generation=None):
 		self.sourceFromRangeCalls.append(rangeInfo)
 		if self._invalidated or rangeInfo is None:
 			raise sourceMod.SourceError("mapping_failed")
-		return FakeSource(
+		created = FakeSource(
 			list(self.chunks[self.index :] if self.index < len(self.chunks) else self.chunks),
 			mappingFailure=self.mappingFailure,
 			caretFailure=self.caretFailure,
@@ -1394,6 +1433,8 @@ class FakeSource:
 			continuationChunks=self.continuationChunks,
 			continuationTruncated=self.continuationTruncated,
 		)
+		created.object = self.object
+		return created
 
 	def resume_after_chunk(self, chunk):
 		self.resumeChunkCalls.append(chunk)
@@ -1546,6 +1587,23 @@ class FakeTickerPresenter:
 		self.calls.append(("release",))
 
 
+class FakeAsyncTickerPresenter(FakeTickerPresenter):
+	def __init__(self):
+		super().__init__()
+		self.stageCallbacks = []
+		self.commitCallbacks = []
+
+	def stage_async(self, callback, linearWord=0, *, now=None):
+		self.calls.append(("stage_async", linearWord))
+		self.stageCallbacks.append(callback)
+		return True
+
+	def commit_async(self, callback, *, playing=True, visible=True, now=None):
+		self.calls.append(("commit_async", playing, visible))
+		self.commitCallbacks.append(callback)
+		return True
+
+
 class FakeReaderPresenter:
 	def __init__(self):
 		self.calls = []
@@ -1566,6 +1624,7 @@ class FakeReaderPresenter:
 		self._lastWord = 0
 		self._snapshot = None
 		self.ownsObjects = set()
+		self.focused = True
 
 	@property
 	def mode(self):
@@ -1661,6 +1720,9 @@ class FakeReaderPresenter:
 
 	def ownsWindowObject(self, obj):
 		return obj == "reader-window" or obj in self.ownsObjects
+
+	def isFocused(self):
+		return self.focused
 
 
 class FakeSpeechEngine:
@@ -1889,6 +1951,27 @@ class ControllerSpeechAndStateTests(ControllerTestCase):
 		self.controller.on_speech_complete(secondToken, "synth_done")
 		self.assertEqual(self.announcements.count("Reading finished."), 1)
 
+	def test_coalesced_word_callbacks_fall_back_to_whole_chunk_highlighting(self):
+		chunks = _chunks()
+		chunks[0].rangeInfo = "chunk0-range"
+		chunks[1].rangeInfo = "chunk1-range"
+		self.source = FakeSource(chunks)
+		self.controller = self._makeController()
+		self.assertTrue(self.controller.start())
+		firstToken = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		# No intermediate callbacks arrived for the first multi-word chunk.
+		self.controller.on_speech_complete(firstToken, "end_callback")
+		self.assertFalse(self.controller._chunkWordSync)
+		shows = [call for call in self.presenter.calls if call[0] == "show"]
+		lastShow = shows[-1][1]
+		self.assertEqual(lastShow["rangeInfo"], "chunk1-range")
+		self.assertEqual(lastShow["wordIndex"], 0)
+		secondToken = [call for call in self.speech.calls if call[0] == "speak"][-1][1]["token"]
+		showCount = len(shows)
+		self.controller.on_speech_boundary(secondToken, 1)
+		self.assertEqual(len([call for call in self.presenter.calls if call[0] == "show"]), showCount)
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], 0)
+
 	def test_pause_resume_user_and_restart_after_external_handoff(self):
 		self.assertTrue(self.controller.start())
 		firstToken = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
@@ -2049,19 +2132,17 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 		self.assertTrue(self.controller.start())
 		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
 
-	def test_caret_mode_falls_back_to_virtual_without_repeated_pause(self):
+	def test_caret_mode_external_change_fails_closed_immediately(self):
 		self.settings = settingsMod.ReadingSettings(sourceCaretMode="follow")
 		self.controller = self._makeController()
 		self.assertTrue(self.controller.start())
-		# A caret event outside the own-caret window disables follow for this session
-		# instead of pausing/restarting; a later caret event pauses normally.
-		self.assertFalse(self.controller.on_caret_event())
-		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
-		self.assertEqual(self.controller.diagnostics()["pausedReason"], "")
-		self.assertEqual(self.source.invalidations, [])
+		# A genuine caret event outside the own-caret window is a source change and must
+		# pause immediately (unless competing caret speech could be identified).
 		self.assertTrue(self.controller.on_caret_event())
 		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
-		self.assertTrue(self.source.invalidations)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")
+		self.assertEqual(self.source.invalidations, ["caret_changed"])
+		self.assertIn("Reading paused because the source changed.", self.announcements)
 
 	def test_pause_refusal_restores_preexisting_pause_token(self):
 		class PauseAwareSpeech(FakeSpeechEngine):
@@ -2270,6 +2351,8 @@ class TickerControllerTests(ControllerTestCase):
 		self.assertEqual(self.speech.calls, [])
 
 	def test_ticker_anchor_navigation_return_and_end(self):
+		self.source = FakeSource(_chunks())
+		self.controller = self._makeTickerController()
 		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
 		self.controller._onTickerAnchor(self.tickerPresenter, 1, 0, 1)
 		self.assertEqual(self.controller.diagnostics()["wordIndex"], 1)
@@ -2292,6 +2375,24 @@ class TickerControllerTests(ControllerTestCase):
 		# Stale presenter end callback after stop is ignored.
 		self.controller._onTickerEnd(self.tickerPresenter)
 		self.assertEqual(self.announcements.count("Reading finished."), 1)
+
+	def test_ticker_truncated_auto_end_pauses_at_snapshot_end_and_continue_plays(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.controller._onTickerAnchor(self.tickerPresenter, 1, 0, 1)
+		self.controller._onTickerEnd(self.tickerPresenter)
+		diag = self.controller.diagnostics()
+		self.assertEqual(diag["state"], "paused")
+		self.assertEqual(diag["pausedReason"], "snapshot_end")
+		self.assertEqual(diag["errorId"], "")
+		self.assertFalse(any(call[0] == "release" for call in self.tickerPresenter.calls))
+		self.assertIn("End of snapshot. Use Continue after snapshot to read further.", self.announcements)
+		self.assertEqual(self.source.returnedPositions, [])
+		oldSource = self.source
+		self.assertTrue(self.controller.continue_after_snapshot())
+		self.assertEqual(oldSource.continueCalls, 1)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		commit = [call for call in self.tickerPresenter.calls if call[0] == "commit"][-1]
+		self.assertEqual(commit, ("commit", True, True))
 
 	def test_ticker_source_change_hides_pauses_and_resume_stops(self):
 		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
@@ -2390,6 +2491,203 @@ class TickerControllerTests(ControllerTestCase):
 		self.assertFalse(self.controller.continue_after_snapshot())
 		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
 		self.assertEqual(self.announcements.count("Reading finished."), 1)
+
+	def test_ticker_switch_async_waits_for_readiness_before_releasing_old_view(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.IN_PLACE))
+		asyncTicker = FakeAsyncTickerPresenter()
+		self.controller._presenterFactory = (
+			lambda controller, mode=None: asyncTicker
+			if mode == model.ReadingMode.TICKER
+			else self.presenter
+		)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.state, model.ReadingState.SWITCHING)
+		self.assertEqual(len(asyncTicker.stageCallbacks), 1)
+		self.assertEqual(asyncTicker.commitCallbacks, [])
+		self.assertFalse(any(call[0] == "release" for call in self.presenter.calls))
+		asyncTicker.stageCallbacks.pop(0)(None)
+		self.assertEqual(len(asyncTicker.commitCallbacks), 1)
+		self.assertFalse(any(call[0] == "release" for call in self.presenter.calls))
+		asyncTicker.commitCallbacks.pop(0)(None)
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertTrue(any(call[0] == "release" for call in self.presenter.calls))
+		self.assertEqual(self.controller.diagnostics()["counts"]["switches"], 1)
+
+	def test_ticker_pending_async_operations_cancel_cleanly(self):
+		# stop during pending switch releases the hidden new presenter and ignores callbacks.
+		self.assertTrue(self.controller.start(model.ReadingMode.IN_PLACE))
+		asyncTicker = FakeAsyncTickerPresenter()
+		self.controller._presenterFactory = (
+			lambda controller, mode=None: asyncTicker
+			if mode == model.ReadingMode.TICKER
+			else self.presenter
+		)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertTrue(any(timer.delay == controllerMod.PENDING_OPERATION_TIMEOUT_MS for timer in self.scheduler.live()))
+		self.assertTrue(self.controller.stop("user"))
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertIsNone(self.controller._pendingPresenter)
+		self.assertTrue(any(call[0] == "release" for call in asyncTicker.calls))
+		asyncTicker.stageCallbacks[0](None)
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(asyncTicker.commitCallbacks, [])
+
+		# suspend during pending switch similarly cancels pending work.
+		self.source = FakeSource(_chunks())
+		self.controller = self._makeController()
+		self.assertTrue(self.controller.start(model.ReadingMode.IN_PLACE))
+		asyncTicker = FakeAsyncTickerPresenter()
+		self.controller._presenterFactory = (
+			lambda controller, mode=None: asyncTicker
+			if mode == model.ReadingMode.TICKER
+			else self.presenter
+		)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.suspend("screen_curtain"))
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+		self.assertIsNone(self.controller._pendingPresenter)
+		asyncTicker.stageCallbacks[0](None)
+		self.assertEqual(asyncTicker.commitCallbacks, [])
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+
+		# source change during pending Continue fails closed without committing new view.
+		firstTicker = FakeAsyncTickerPresenter()
+		secondTicker = FakeAsyncTickerPresenter()
+		tickerPresenters = [firstTicker, secondTicker]
+		self.source = FakeSource(_chunks(), snapshotTruncated=True, continuationChunks=_chunks())
+
+		def factory(controller, mode=None):
+			if mode == model.ReadingMode.TICKER:
+				return tickerPresenters.pop(0)
+			return self.presenter
+
+		self.controller = controllerMod.ReadingController(
+			source_factory=lambda: self.source,
+			speech_engine=self.speech,
+			presenter_factory=factory,
+			settings_provider=lambda: self.settings,
+			announce=self.announcements.append,
+			show_unavailable_dialog=self.dialogs.append,
+			call_later=self.scheduler,
+			curtain_query=lambda: self.curtain,
+		)
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.continue_after_snapshot())
+		self.assertEqual(self.controller.state, model.ReadingState.SWITCHING)
+		self.assertTrue(self.controller.on_foreground_change(object()))
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")
+		self.assertIsNone(self.controller._pendingPresenter)
+		self.assertFalse(any(call[0] == "release" for call in firstTicker.calls))
+		self.assertTrue(any(call[0] == "release" for call in secondTicker.calls))
+		secondTicker.stageCallbacks[0](None)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+
+		# timeout fails closed and restores the old paused session.
+		firstTicker = FakeAsyncTickerPresenter()
+		secondTicker = FakeAsyncTickerPresenter()
+		tickerPresenters = [firstTicker, secondTicker]
+		self.source = FakeSource(_chunks(), snapshotTruncated=True, continuationChunks=_chunks())
+		self.controller = controllerMod.ReadingController(
+			source_factory=lambda: self.source,
+			speech_engine=self.speech,
+			presenter_factory=factory,
+			settings_provider=lambda: self.settings,
+			announce=self.announcements.append,
+			show_unavailable_dialog=self.dialogs.append,
+			call_later=self.scheduler,
+			curtain_query=lambda: self.curtain,
+		)
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.continue_after_snapshot())
+		timeout = [timer for timer in self.scheduler.live() if timer.delay == controllerMod.PENDING_OPERATION_TIMEOUT_MS]
+		self.assertEqual(len(timeout), 1)
+		self.scheduler.fire(timeout[0])
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "visual_unavailable")
+		self.assertIsNone(self.controller._pendingPresenter)
+		self.assertTrue(any(call[0] == "release" for call in secondTicker.calls))
+		self.assertFalse(any(call[0] == "release" for call in firstTicker.calls))
+
+	def test_ticker_async_switch_and_continue_failures_keep_old_paused_view(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.IN_PLACE))
+		failedTicker = FakeAsyncTickerPresenter()
+		self.controller._presenterFactory = (
+			lambda controller, mode=None: failedTicker
+			if mode == model.ReadingMode.TICKER
+			else self.presenter
+		)
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.TICKER))
+		failedTicker.stageCallbacks.pop(0)("window_create_failed")
+		diag = self.controller.diagnostics()
+		self.assertEqual(self.controller.mode, model.ReadingMode.IN_PLACE)
+		self.assertEqual(diag["state"], "paused")
+		self.assertEqual(diag["pausedReason"], "switch_failed")
+		self.assertEqual(diag["errorId"], "window_create_failed")
+		self.assertFalse(any(call[0] == "release" for call in self.presenter.calls))
+		self.assertTrue(any(call[0] == "release" for call in failedTicker.calls))
+		self.assertIn("Ticker is unavailable for this text.", self.announcements)
+
+		# Continue after snapshot keeps the old Ticker paused until new renderer readiness.
+		firstTicker = FakeAsyncTickerPresenter()
+		secondTicker = FakeAsyncTickerPresenter()
+		tickerPresenters = [firstTicker, secondTicker]
+		self.source = FakeSource(_chunks(), snapshotTruncated=True, continuationChunks=_chunks())
+
+		def factory(controller, mode=None):
+			if mode == model.ReadingMode.TICKER:
+				return tickerPresenters.pop(0)
+			return self.presenter
+
+		self.controller = controllerMod.ReadingController(
+			source_factory=lambda: self.source,
+			speech_engine=self.speech,
+			presenter_factory=factory,
+			settings_provider=lambda: self.settings,
+			announce=self.announcements.append,
+			show_unavailable_dialog=self.dialogs.append,
+			call_later=self.scheduler,
+			curtain_query=lambda: self.curtain,
+		)
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.controller._onTickerAnchor(firstTicker, 1, 0, 1)
+		self.assertTrue(self.controller.continue_after_snapshot())
+		self.assertEqual(self.controller.state, model.ReadingState.SWITCHING)
+		self.assertFalse(any(call[0] == "release" for call in firstTicker.calls))
+		secondTicker.stageCallbacks.pop(0)("show_failed")
+		diag = self.controller.diagnostics()
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		self.assertEqual(diag["state"], "paused")
+		self.assertEqual(diag["pausedReason"], "continue_failed")
+		self.assertEqual(diag["errorId"], "show_failed")
+		self.assertEqual(diag["wordIndex"], 1)
+		self.assertFalse(any(call[0] == "release" for call in firstTicker.calls))
+		self.assertTrue(any(call[0] == "release" for call in secondTicker.calls))
+
+		# A successful async Continue releases the old presenter only after show readiness.
+		firstTicker = FakeAsyncTickerPresenter()
+		secondTicker = FakeAsyncTickerPresenter()
+		tickerPresenters = [firstTicker, secondTicker]
+		self.controller = controllerMod.ReadingController(
+			source_factory=lambda: self.source,
+			speech_engine=self.speech,
+			presenter_factory=factory,
+			settings_provider=lambda: self.settings,
+			announce=self.announcements.append,
+			show_unavailable_dialog=self.dialogs.append,
+			call_later=self.scheduler,
+			curtain_query=lambda: self.curtain,
+		)
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.continue_after_snapshot())
+		self.assertFalse(any(call[0] == "release" for call in firstTicker.calls))
+		secondTicker.stageCallbacks.pop(0)(None)
+		self.assertEqual(len(secondTicker.commitCallbacks), 1)
+		self.assertFalse(any(call[0] == "release" for call in firstTicker.calls))
+		secondTicker.commitCallbacks.pop(0)(None)
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertTrue(any(call[0] == "release" for call in firstTicker.calls))
 
 	def test_ticker_switch_from_a_uses_current_acknowledged_word(self):
 		self.assertTrue(self.controller.start(model.ReadingMode.IN_PLACE))
@@ -2654,6 +2952,25 @@ class ReaderControllerTests(ControllerTestCase):
 		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
 		self.assertIsNone(self.controller._snapshot)
 
+	def test_reader_coalesced_boundaries_highlight_whole_chunk(self):
+		chunks = _chunks()
+		chunks[0].rangeInfo = "chunk0-range"
+		chunks[1].rangeInfo = "chunk1-range"
+		self.source = FakeSource(chunks)
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		firstToken = [call for call in self.speech.calls if call[0] == "speak"][0][1]["token"]
+		self.controller.on_speech_complete(firstToken, "end_callback")
+		self.assertFalse(self.controller._chunkWordSync)
+		secondChunk = chunks[1]
+		self.assertEqual(self.readerPresenter.showCalls[-1], (secondChunk, None))
+		before = len(self.readerPresenter.showCalls)
+		secondToken = [call for call in self.speech.calls if call[0] == "speak"][-1][1]["token"]
+		self.controller.on_speech_boundary(secondToken, 1)
+		self.assertEqual(len(self.readerPresenter.showCalls), before)
+		self.assertEqual(self.controller.diagnostics()["wordIndex"], 0)
+
 	def test_reader_pause_resume_external_speech_and_manual_fallback(self):
 		self.assertTrue(self.controller.start(model.ReadingMode.READER))
 		self._fireDeferredSpeechStart()
@@ -2809,6 +3126,55 @@ class ReaderControllerTests(ControllerTestCase):
 		self.assertEqual(self.controller.state, model.ReadingState.STARTING)
 		self.assertTrue(self._fireDeferredSpeechStart())
 		self.assertEqual(self.controller.diagnostics()["state"], "playing")
+
+	def test_reader_invalid_source_switch_announces_restart_before_speech_check(self):
+		self.settings = self._readerSettings(speechEnabled=False)
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self.controller.on_foreground_change(object())
+		self.speech._availability = model.SpeechAvailability(False, "paused")
+		self.announcements.clear()
+		self.assertFalse(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
+		self.assertEqual(self.controller.mode, model.ReadingMode.READER)
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["errorId"], "source_changed")
+		self.assertIn(
+			"The reading position is no longer available. Stop reading, then start again.",
+			self.announcements,
+		)
+		self.assertNotIn("Speech is not available for reading right now.", self.announcements)
+
+	def test_reader_switch_suppresses_only_expected_source_focus_event(self):
+		topWindow = SimpleNamespace(windowHandle=999, parent=None)
+		sourceObject = SimpleNamespace(windowHandle=777, parent=topWindow)
+		self.source.object = sourceObject
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertEqual(self.controller.mode, model.ReadingMode.TICKER)
+		# Expected focus restoration event on the source object's top-level window is ignored.
+		self.assertFalse(self.controller.on_foreground_change(topWindow))
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		# An unrelated foreground change within the same window still fails closed.
+		other = SimpleNamespace(windowHandle=888, parent=None)
+		self.assertTrue(self.controller.on_foreground_change(other))
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")
+		self.assertTrue(any(call[0] == "hide" for call in self.tickerPresenter.calls))
+		# An unfocused Reader close must not arm any suppression for the same object.
+		self.controller.stop("user")
+		self.source = FakeSource(_chunks())
+		self.source.object = sourceObject
+		self.readerPresenter = FakeReaderPresenter()
+		self.readerPresenter.focused = False
+		self.tickerPresenter = FakeTickerPresenter()
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.on_foreground_change(sourceObject))
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
 
 	def test_reader_manual_b_to_ticker_and_a_to_b_manual(self):
 		self.settings = self._readerSettings(speechEnabled=False)

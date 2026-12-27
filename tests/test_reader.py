@@ -2,6 +2,8 @@
 """Document Reader (B) window/presenter tests with an isolated wx stub (M9)."""
 
 import builtins
+import ctypes
+from ctypes import wintypes
 import importlib.util
 import re
 import sys
@@ -641,9 +643,17 @@ class ReaderPresenterTests(unittest.TestCase):
 		)
 		self.assertFalse(self.presenter.ownsWindowObject(SimpleNamespace(windowHandle=999999, parent=None)))
 
+	def _allowSourceRestore(self):
+		self.presenter._sourceWindowIdentity = (100, 100)
+		self.presenter._windowIdentity = lambda handle: (100, 100)
+		self.presenter._isWindowHandle = lambda handle: True
+		self.presenter._foregroundProcessId = lambda: 100
+		self.presenter._currentProcessId = lambda: 9999
+
 	def test_release_clears_content_and_restores_focus_only_when_reader_had_focus(self):
 		self._prepare()
 		self.presenter.open(model.ReaderMode.MANUAL, offset=0, focus=True)
+		self._allowSourceRestore()
 		window = self.presenter.window
 		restored = []
 		self.presenter._restoreSourceFocus = lambda sourceObject, handle: restored.append((sourceObject, handle)) or True
@@ -668,6 +678,88 @@ class ReaderPresenterTests(unittest.TestCase):
 		self.presenter._restoreSourceFocus = lambda sourceObject, handle: restored.append((sourceObject, handle)) or True
 		self.presenter.release()
 		self.assertEqual(restored, [])
+
+	def test_release_refuses_focus_restore_for_invalid_source_or_unexpected_foreground(self):
+		def prepareStored():
+			global _focusWidget
+			_focusWidget = None
+			self.presenter = readerMod.ReaderPresenter(self.controller)
+			self._prepare()
+			self.presenter.open(model.ReaderMode.MANUAL, offset=0, focus=True)
+			self._allowSourceRestore()
+			restored = []
+			self.presenter._restoreSourceFocus = lambda sourceObject, handle: restored.append(handle) or True
+			return restored
+
+		restored = prepareStored()
+		self.presenter._source._invalidated = True
+		self.presenter.release()
+		self.assertEqual(restored, [])
+
+		restored = prepareStored()
+		self.presenter._source.generation = 1
+		self.presenter._source._invalidated = False
+		self.presenter._snapshot.generation = 0
+		self.presenter.release()
+		self.assertEqual(restored, [])
+
+		restored = prepareStored()
+		self.presenter._sourceObject.windowHandle = 778
+		self.presenter.release()
+		self.assertEqual(restored, [])
+
+		restored = prepareStored()
+		self.presenter._windowIdentity = lambda handle: (101, 101)
+		self.presenter.release()
+		self.assertEqual(restored, [])
+
+		restored = prepareStored()
+		self.presenter._foregroundProcessId = lambda: 555
+		self.presenter.release()
+		self.assertEqual(restored, [])
+
+		# Missing/zero foreground is refused conservatively instead of treating it as valid.
+		restored = prepareStored()
+		self.presenter._foregroundProcessId = lambda: 0
+		self.presenter.release()
+		self.assertEqual(restored, [])
+
+	def test_focus_identity_helpers_preserve_64bit_handles_and_reject_zero(self):
+		seen = []
+
+		class FakeUser32:
+			def GetWindowThreadProcessId(self, hwnd, pointer):
+				seen.append(int(hwnd.value if hasattr(hwnd, "value") else hwnd))
+				pid = ctypes.cast(pointer, ctypes.POINTER(wintypes.DWORD))
+				pid[0] = 222
+				return 111
+
+			def GetForegroundWindow(self):
+				return 0x100000001
+
+			def IsWindow(self, hwnd):
+				return 1
+
+		class FakeKernel32:
+			def GetCurrentProcessId(self):
+				return 999
+
+		fakeUser32 = FakeUser32()
+		originalUser32 = readerMod._user32
+		originalKernel32 = readerMod._kernel32
+		readerMod._user32 = lambda: fakeUser32
+		readerMod._kernel32 = lambda: FakeKernel32()
+		try:
+			presenter = readerMod.ReaderPresenter(self.controller)
+			self.assertIsNone(presenter._windowIdentity(0))
+			self.assertEqual(presenter._windowIdentity(0x100000001), (111, 222))
+			self.assertEqual(seen[-1], 0x100000001)
+			self.assertEqual(presenter._foregroundProcessId(), 222)
+			self.assertTrue(presenter._isWindowHandle(0x100000001))
+			self.assertEqual(presenter._currentProcessId(), 999)
+		finally:
+			readerMod._user32 = originalUser32
+			readerMod._kernel32 = originalKernel32
 
 	def test_validation_errors_are_static_and_close_falls_back_when_controller_declines(self):
 		with self.assertRaises(readerMod.ReaderError) as raised:

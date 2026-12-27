@@ -760,6 +760,26 @@ class StartupAndSuppressionTests(CoordinatorTestCase):
 		# save guard unregistered
 		self.assertNotIn(coordinator._onPreSave, configModule.pre_configSave.handlers)
 
+	def test_shutdown_for_removal_does_not_wait_for_renderer(self):
+		self._install_config(_base_config())
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+
+		class FakeRenderService:
+			def __init__(self):
+				self.shutdownCalls = 0
+
+			def shutdown(self):
+				self.shutdownCalls += 1
+
+			def waitForShutdown(self, timeout=None):
+				raise AssertionError("must not block NVDA's main thread")
+
+		fakeRender = FakeRenderService()
+		coordinator.renderService = fakeRender
+		self.assertTrue(coordinator.shutdownForRemoval())
+		self.assertEqual(fakeRender.shutdownCalls, 1)
+
 	def test_restore_builtin_magnifier_skips_start_while_screen_curtain_active(self):
 		conf = self._install_config(
 			_base_config(addonMagnifier=True, builtinMagnifier=True),

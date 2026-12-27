@@ -1,9 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Click-through layered outline window for Read from Here (A)."""
 
-from collections import OrderedDict
 import ctypes
-from ctypes import wintypes
 
 import addonHandler
 
@@ -13,6 +11,7 @@ from locationHelper import RectLTRB  # noqa: E402
 from logHandler import log  # noqa: E402
 
 from .. import nvdaCompat  # noqa: E402
+from .gdiFontMetrics import GdiFontMetrics  # noqa: E402
 
 winGDI = nvdaCompat.winGDI
 winUser = nvdaCompat.winUser
@@ -235,243 +234,11 @@ def _parseRgb(color):
 	return value
 
 
-class TickerTextRenderer:
+class TickerTextRenderer(GdiFontMetrics):
 	"""Render-thread native GDI word measurement and text drawing with a bounded cache."""
 
 	def __init__(self):
-		self._gdi32 = None
-		self._hDc = None
-		self._hFont = None
-		self._fontKey = None
-		self._widthCache = OrderedDict()
-		self._spaceWidth = 0
-		self._fontHeight = 0
-		self._measureCalls = 0
-		self._drawCalls = 0
-
-	@property
-	def fontKey(self):
-		return self._fontKey
-
-	@property
-	def widthCacheSize(self):
-		return len(self._widthCache)
-
-	@property
-	def measureCalls(self):
-		return self._measureCalls
-
-	@property
-	def drawCalls(self):
-		return self._drawCalls
-
-	def _load(self):
-		if self._gdi32 is not None:
-			return self._gdi32
-		gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
-		gdi32.CreateCompatibleDC.argtypes = [wintypes.HDC]
-		gdi32.CreateCompatibleDC.restype = wintypes.HDC
-		gdi32.CreateFontW.argtypes = [
-			ctypes.c_int,
-			ctypes.c_int,
-			ctypes.c_int,
-			ctypes.c_int,
-			ctypes.c_int,
-			wintypes.DWORD,
-			wintypes.DWORD,
-			wintypes.DWORD,
-			wintypes.DWORD,
-			wintypes.DWORD,
-			wintypes.DWORD,
-			wintypes.DWORD,
-			wintypes.DWORD,
-			wintypes.LPCWSTR,
-		]
-		gdi32.CreateFontW.restype = wintypes.HFONT
-		gdi32.SelectObject.argtypes = [wintypes.HDC, wintypes.HGDIOBJ]
-		gdi32.SelectObject.restype = wintypes.HGDIOBJ
-		gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
-		gdi32.DeleteObject.restype = wintypes.BOOL
-		gdi32.DeleteDC.argtypes = [wintypes.HDC]
-		gdi32.DeleteDC.restype = wintypes.BOOL
-		gdi32.SetBkMode.argtypes = [wintypes.HDC, ctypes.c_int]
-		gdi32.SetBkMode.restype = ctypes.c_int
-		gdi32.SetTextColor.argtypes = [wintypes.HDC, wintypes.COLORREF]
-		gdi32.SetTextColor.restype = wintypes.COLORREF
-		gdi32.GetTextExtentPoint32W.argtypes = [
-			wintypes.HDC,
-			wintypes.LPCWSTR,
-			ctypes.c_int,
-			ctypes.POINTER(wintypes.SIZE),
-		]
-		gdi32.GetTextExtentPoint32W.restype = wintypes.BOOL
-		gdi32.TextOutW.argtypes = [
-			wintypes.HDC,
-			ctypes.c_int,
-			ctypes.c_int,
-			wintypes.LPCWSTR,
-			ctypes.c_int,
-		]
-		gdi32.TextOutW.restype = wintypes.BOOL
-		self._gdi32 = gdi32
-		return gdi32
-
-	def _ensureDc(self):
-		gdi32 = self._load()
-		if self._hDc:
-			return True
-		self._hDc = gdi32.CreateCompatibleDC(None)
-		return bool(self._hDc)
-
-	def setFont(self, fontFamily, fontSizePt, dpi):
-		key = (str(fontFamily), int(fontSizePt), int(dpi))
-		if key == self._fontKey and self._hFont:
-			return True
-		if not self._ensureDc():
-			return False
-		gdi32 = self._gdi32
-		height = -max(1, int(round(float(fontSizePt) * float(dpi) / 72.0)))
-		hFont = gdi32.CreateFontW(
-			height,
-			0,
-			0,
-			0,
-			400,
-			0,
-			0,
-			0,
-			1,
-			0,
-			0,
-			5,
-			0,
-			str(fontFamily),
-		)
-		if not hFont:
-			return False
-		oldFont = gdi32.SelectObject(self._hDc, hFont)
-		if oldFont == 0 or oldFont == -1:
-			gdi32.DeleteObject(hFont)
-			return False
-		if self._hFont:
-			gdi32.DeleteObject(self._hFont)
-		self._hFont = hFont
-		self._fontKey = key
-		self._widthCache.clear()
-		space = self._measureUncached(" ")
-		if space is None:
-			return False
-		spaceWidth, textHeight = space
-		if textHeight <= 0:
-			return False
-		self._spaceWidth = max(0, int(spaceWidth))
-		self._fontHeight = int(textHeight)
-		return True
-
-	def invalidateFont(self):
-		if self._fontKey is None and self._hFont is None and self._hDc is None:
-			return
-		gdi32 = self._gdi32
-		if gdi32 is not None:
-			if self._hDc:
-				try:
-					gdi32.DeleteDC(self._hDc)
-				except Exception:
-					pass
-			if self._hFont:
-				try:
-					gdi32.DeleteObject(self._hFont)
-				except Exception:
-					pass
-		self._hDc = None
-		self._hFont = None
-		self._fontKey = None
-		self._widthCache.clear()
-		self._spaceWidth = 0
-		self._fontHeight = 0
-
-	def _utf16Length(self, text):
-		try:
-			return len(text.encode("utf-16-le")) // 2
-		except Exception:
-			return None
-
-	def _measureUncached(self, text):
-		gdi32 = self._gdi32
-		if gdi32 is None or not self._hDc or not self._hFont:
-			return None
-		length = self._utf16Length(text)
-		if length is None:
-			return None
-		size = wintypes.SIZE()
-		try:
-			if not gdi32.GetTextExtentPoint32W(self._hDc, text, length, ctypes.byref(size)):
-				return None
-		except Exception:
-			return None
-		width = int(size.cx)
-		height = int(size.cy)
-		if width < 0 or height < 0:
-			return None
-		return width, height
-
-	def measure(self, text, *, cache=True):
-		if not isinstance(text, str) or not text:
-			return None
-		if self._gdi32 is None or not self._hDc or not self._hFont:
-			return None
-		if cache and text in self._widthCache:
-			value = self._widthCache.pop(text)
-			self._widthCache[text] = value
-			return value
-		self._measureCalls += 1
-		value = self._measureUncached(text)
-		if value is None:
-			return None
-		if cache:
-			self._widthCache[text] = value
-			while len(self._widthCache) > TICKER_CACHE_LIMIT:
-				self._widthCache.popitem(last=False)
-		return value
-
-	@property
-	def spaceWidth(self):
-		return self._spaceWidth
-
-	@property
-	def fontHeight(self):
-		return self._fontHeight
-
-	def drawRun(self, hdc, items, y, colorRef):
-		gdi32 = self._gdi32
-		if gdi32 is None or not self._hFont or not self._hDc:
-			return False
-		oldFont = gdi32.SelectObject(hdc, self._hFont)
-		if oldFont == 0 or oldFont == -1:
-			return False
-		ok = True
-		try:
-			gdi32.SetBkMode(hdc, 1)
-			gdi32.SetTextColor(hdc, colorRef)
-			for text, x in items:
-				length = self._utf16Length(text)
-				if length is None:
-					ok = False
-					break
-				self._drawCalls += 1
-				if not gdi32.TextOutW(hdc, int(round(x)), int(y), text, length):
-					ok = False
-					break
-		finally:
-			try:
-				gdi32.SelectObject(hdc, oldFont)
-			except Exception:
-				pass
-		return ok
-
-	def close(self):
-		self.invalidateFont()
-		self._widthCache.clear()
+		super().__init__(cacheLimit=TICKER_CACHE_LIMIT)
 
 
 class TickerWindow(_CustomWindow if _CustomWindow is not None else _UnavailableWindow):

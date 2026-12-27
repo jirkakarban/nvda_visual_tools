@@ -400,6 +400,11 @@ class ManifestTests(unittest.TestCase):
 		self.assertIn("def isValid(self):", readingPanel)
 		self.assertIn("def onSave(self):", readingPanel)
 
+	def test_reading_config_spec_includes_fullscreen_keys(self):
+		text = (ROOT / "addon/globalPlugins/nvdaVisualTools/shared.py").read_text(encoding="utf-8")
+		readingSpec = text.split('"reading": {', 1)[1].split('HIGHLIGHTER_PROVIDER_SPEC', 1)[0]
+		self.assertGreaterEqual(readingSpec.count('"fullscreen": "boolean(default=false)"'), 2)
+
 	def test_reading_default_gestures_and_unbound_optional_commands(self):
 		plugin = ROOT / "addon/globalPlugins/nvdaVisualTools/__init__.py"
 		tree = ast.parse(plugin.read_text(encoding="utf-8"))
@@ -627,6 +632,15 @@ class CatalogTests(unittest.TestCase):
 		pot = POT.read_text(encoding="utf-8")
 		self.assertIn('msgid "Magnifier tracking unavailable"', pot)
 
+	def test_czech_catalog_has_no_replacement_mark_corruption(self):
+		text = PO.read_text(encoding="utf-8")
+		self.assertNotIn("??", text)
+		segment = text.split('msgctxt "reading diagnostic speech"', 1)[1].split(
+			"#. Translators: Shown when the reading highlight color field is invalid.",
+			1,
+		)[0]
+		self.assertNotIn("?", segment)
+
 	def test_catalogs_match_and_cover_all_source_strings(self):
 		potEntries = _parse_po(POT)
 		poEntries = _parse_po(PO)
@@ -654,6 +668,26 @@ class CatalogTests(unittest.TestCase):
 
 
 class SecurityScanTests(unittest.TestCase):
+	def test_logaudit_exercises_all_reading_modes_with_unique_markers(self):
+		runner = (ROOT / "tools/logaudit/run.ps1").read_text(encoding="utf-8")
+		for token in (
+			"markerA",
+			"markerC",
+			"markerB",
+			"reading-probe-control.json",
+			"reading-probe.json",
+			"vtLogAuditProbe",
+		):
+			self.assertIn(token, runner)
+		probe = (
+			ROOT / "tools/logaudit/probe/globalPlugins/vtLogAuditProbe.py"
+		).read_text(encoding="utf-8")
+		for token in ("_stepA", "_stepC", "_stepB", "markersConsumed", "reading controller"):
+			self.assertIn(token, probe)
+		fixture = (ROOT / "tools/logaudit/fixture.ps1").read_text(encoding="utf-8")
+		self.assertIn("System.Windows.Forms.TextBox", fixture)
+		self.assertIn("Document Reader", fixture)
+
 	def test_forbidden_constructs(self):
 		hits = []
 		for path in (ROOT / "addon").rglob("*.py"):

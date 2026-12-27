@@ -263,6 +263,170 @@ msgstr ""
 "Řeč: {speech}\n"
 "Poslední chyba: {error}"
 
+msgctxt "reading diagnostic speech"
+msgid "None"
+msgstr "Žádná"
+
+msgctxt "reading diagnostic speech"
+msgid "OK"
+msgstr "V pořádku"
+
+msgctxt "reading diagnostic speech"
+msgid "Not applicable"
+msgstr "Neuplatňuje se"
+
+msgctxt "reading diagnostic speech"
+msgid "Disabled"
+msgstr "Vypnuto"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech mode off"
+msgstr "Režim řeči vypnut"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech mode beeps"
+msgstr "Režim řeči pípnutí"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech on demand"
+msgstr "Řeč na vyžádání"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech paused"
+msgstr "Řeč pozastavena"
+
+msgctxt "reading diagnostic speech"
+msgid "Silent synthesizer"
+msgstr "Tichý syntetizér"
+
+msgctxt "reading diagnostic speech"
+msgid "No synthesizer"
+msgstr "Žádný syntetizér"
+
+msgctxt "reading diagnostic speech"
+msgid "Unsupported speech notifications"
+msgstr "Nepodporovaná oznámení řeči"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech error"
+msgstr "Chyba řeči"
+
+msgctxt "reading diagnostic speech"
+msgid "Unavailable"
+msgstr "Nedostupné"
+
+msgctxt "reading diagnostic error"
+msgid "None"
+msgstr "Žádná"
+
+msgctxt "reading diagnostic error"
+msgid "Source changed"
+msgstr "Zdroj se změnil"
+
+msgctxt "reading diagnostic error"
+msgid "Source invalid"
+msgstr "Zdroj je neplatný"
+
+msgctxt "reading diagnostic error"
+msgid "Source unavailable"
+msgstr "Zdroj není dostupný"
+
+msgctxt "reading diagnostic error"
+msgid "Position could not be mapped"
+msgstr "Pozici nebylo možné namapovat"
+
+msgctxt "reading diagnostic error"
+msgid "Position is stale"
+msgstr "Pozice je zastaralá"
+
+msgctxt "reading diagnostic error"
+msgid "Snapshot endpoint is stale"
+msgstr "Koncový bod snímku je zastaralý"
+
+msgctxt "reading diagnostic error"
+msgid "No readable text"
+msgstr "Žádný čitelný text"
+
+msgctxt "reading diagnostic error"
+msgid "Invalid snapshot"
+msgstr "Neplatný snímek"
+
+msgctxt "reading diagnostic error"
+msgid "Protected text"
+msgstr "Chráněný text"
+
+msgctxt "reading diagnostic error"
+msgid "Unavailable"
+msgstr "Nedostupné"
+
+msgctxt "reading diagnostic error"
+msgid "Text cannot be rendered"
+msgstr "Text nelze vykreslit"
+
+msgctxt "reading diagnostic error"
+msgid "Speech unavailable"
+msgstr "Řeč není dostupná"
+
+msgctxt "reading diagnostic error"
+msgid "Presenter unavailable"
+msgstr "Prezentační prvek není dostupný"
+
+msgctxt "reading diagnostic error"
+msgid "Reader window unavailable"
+msgstr "Okno čtečky není dostupné"
+
+msgctxt "reading diagnostic error"
+msgid "Window creation failed"
+msgstr "Vytvoření okna selhalo"
+
+msgctxt "reading diagnostic error"
+msgid "Document Reader unavailable"
+msgstr "Čtečka dokumentů není dostupná"
+
+msgctxt "reading diagnostic error"
+msgid "Invalid settings"
+msgstr "Neplatná nastavení"
+
+msgctxt "reading diagnostic error"
+msgid "Ticker layout unavailable"
+msgstr "Rozvržení běžícího řádku není dostupné"
+
+msgctxt "reading diagnostic error"
+msgid "Visual display unavailable"
+msgstr "Vizuální zobrazení není dostupné"
+
+msgctxt "reading diagnostic error"
+msgid "Visual update failed"
+msgstr "Aktualizace vizuálu selhala"
+
+msgctxt "reading diagnostic error"
+msgid "Visual show failed"
+msgstr "Zobrazení vizuálu selhalo"
+
+msgctxt "reading diagnostic error"
+msgid "Graphics fault"
+msgstr "Porucha grafiky"
+
+msgctxt "reading diagnostic error"
+msgid "Graphics unavailable"
+msgstr "Grafika není dostupná"
+
+msgctxt "reading diagnostic error"
+msgid "Renderer stopped"
+msgstr "Vykreslovací služba zastavena"
+
+msgctxt "reading diagnostic error"
+msgid "Speech canceled"
+msgstr "Řeč zrušena"
+
+msgctxt "reading diagnostic error"
+msgid "Text chunk is too large"
+msgstr "Textový blok je příliš velký"
+
+msgctxt "reading diagnostic error"
+msgid "Mode unavailable"
+msgstr "Režim není dostupný"
+
 #. Translators: Shown when the reading highlight color field is invalid.
 msgid "Reading highlight color must use #RRGGBB format."
 msgstr "Barva zvýraznění čtení musí mít formát #RRGGBB."

@@ -552,6 +552,13 @@ class ReadingSource:
 	def generation(self):
 		return self._generation
 
+	def isValidFor(self, generation):
+		try:
+			expected = int(generation)
+		except Exception:
+			return False
+		return not self._invalidated and self._generation == expected
+
 	@property
 	def kind(self):
 		return self._kind

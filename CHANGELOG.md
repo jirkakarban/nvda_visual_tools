@@ -71,3 +71,12 @@ and GitHub release tags.
   pauses them, mode switches from an invalidated session direct the user to stop reading and start
   again instead of reporting a generic mapping error, and resuming an invalidated session asks the
   user to start reading again.
+- Hardened reading reliability and privacy after review: malformed configuration validator errors
+  and uninstalled fonts fall back safely; reading diagnostics show localized labels; render
+  notifications never run synchronously on the render thread; uninstall no longer waits on the
+  renderer; Ticker switch/Continue commit only after asynchronous renderer readiness and delayed
+  ticks drain measurements in bounded steps; truncated Ticker snapshots offer Continue at the
+  snapshot end; coalesced word callbacks fall back to whole-chunk highlighting; external source
+  events (including follow-caret changes) fail closed while only the expected Reader focus restore
+  is filtered; Reader focus restore validates source/application identity; and the log-privacy
+  audit now drives Read from Here, Ticker, and Document Reader with unique markers.

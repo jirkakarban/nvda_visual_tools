@@ -101,10 +101,11 @@ filter=normal`), no traceback attributable to the add-on. **Pass.**
 text, control values, clipboard, speech) to NVDA's log or to its configuration.
 
 **Method.** (1) Every logging call in the shipped tree (`addon/`) was inventoried and classified;
-(2) `tools/logaudit/run.ps1` stages the add-on in an isolated config, starts NVDA at the most
-verbose level (`-l 10`, "debug, unredacted"), shows a dedicated WinForms fixture window whose title
-and body contain unique markers (`SECRETMARK_*`), changes focus, and then checks the log and config
-for the markers.
+(2) `tools/logaudit/run.ps1` stages the add-on and a test-only probe in an isolated config, starts
+NVDA at the most verbose level (`-l 10`, "debug, unredacted"), shows a dedicated WinForms text
+fixture whose title and body contain unique markers (`SECRETMARK_*`) for Read from Here, Ticker, and
+Document Reader, drives all three reading modes over those markers, changes focus, and then checks
+the log and config for the markers. The probe report contains only booleans and numeric counts.
 
 **Inventory (what the add-on logs).**
 

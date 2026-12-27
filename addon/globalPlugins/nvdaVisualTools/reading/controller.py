@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Reading session controller and state machine (M7-T1/T2/T3/T5/T6)."""
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import inspect
 import time
 
@@ -28,6 +28,7 @@ from .speech import SpeechEngine  # noqa: E402
 
 CURTAIN_POLL_MS = 250
 SPEECH_RECHECK_MS = 250
+PENDING_OPERATION_TIMEOUT_MS = 2000
 
 
 def _defaultCallLater(delay, callback):
@@ -48,8 +49,41 @@ def _reader_mode_for(speech_enabled, availability):
 	return ReaderMode.MANUAL
 
 
-class SpeechUnavailableDialogMixin:
-	pass
+_TICKER_UNAVAILABLE_REASONS = frozenset(
+	(
+		"layout",
+		"visual_unavailable",
+		"update_failed",
+		"window_create_failed",
+		"show_failed",
+		"gdiplus_fault",
+		"gdiplus_unavailable",
+		"service_shutdown",
+	)
+)
+
+
+@dataclass(frozen=True)
+class _SessionCheckpoint:
+	mode: object
+	state: object
+	pausedReason: str
+	returnAllowed: bool
+	readerMode: object
+
+
+def _releasePresenterSafely(presenter):
+	if presenter is None:
+		return
+	for methodName in ("release", "hide"):
+		method = getattr(presenter, methodName, None)
+		if callable(method):
+			try:
+				method()
+			except Exception:
+				pass
+			if methodName == "release":
+				break
 
 
 class _ReasonProxy(Exception):
@@ -102,6 +136,9 @@ class ReadingController:
 		self._presenterReleased = True
 		self._wordIndex = 0
 		self._chunkIndex = 0
+		self._chunkWordSync = True
+		self._speechBoundaryIndexes = set()
+		self._speechExpectedStart = 0
 		self._activeSpeechToken = 0
 		self._utteranceActive = False
 		self._curtainActive = False
@@ -114,7 +151,14 @@ class ReadingController:
 		self._resuming = False
 		self._shutdown = False
 		self._dialogOpen = False
-		self._sourceEventSuppressUntil = 0.0
+		self._expectedSourceEventDeadline = 0.0
+		self._expectedSourceObject = None
+		self._expectedSourceHandles = set()
+		self._expectedSourceEventReasons = set()
+		self._operationSerial = 0
+		self._pendingPresenter = None
+		self._pendingOperationTimer = None
+		self._pendingOperationFailure = None
 		self._ownCaretGuard = OwnCaretGuard(clock=self._clock)
 		self._counts = {
 			"starts": 0,
@@ -282,15 +326,7 @@ class ReadingController:
 			try:
 				prepare(**kwargs)
 			except Exception:
-				for methodName in ("release", "hide"):
-					method = getattr(presenter, methodName, None)
-					if callable(method):
-						try:
-							method()
-						except Exception:
-							pass
-						if methodName == "release":
-							break
+				_releasePresenterSafely(presenter)
 				raise
 		return presenter
 
@@ -311,23 +347,28 @@ class ReadingController:
 			return True
 		granularity = self._settings.inPlace.highlightGranularity
 		rangeInfo = None
+		displayWordIndex = wordIndex
 		if granularity == "sentence":
 			rangeInfo = chunk.rangeInfo
 		elif granularity == "word" and chunk.words:
 			if wordIndex < 0 or wordIndex >= len(chunk.words):
 				return False
-			resolveSource = source if source is not None else self._source
-			if resolveSource is None:
-				return False
-			rangeInfo = resolveSource.resolve_word(chunk, wordIndex)
-			if rangeInfo is None:
-				return False
+			if not self._chunkWordSync:
+				rangeInfo = chunk.rangeInfo
+				displayWordIndex = 0
+			else:
+				resolveSource = source if source is not None else self._source
+				if resolveSource is None:
+					return False
+				rangeInfo = resolveSource.resolve_word(chunk, wordIndex)
+				if rangeInfo is None:
+					return False
 		show = getattr(presenter, "show", None)
 		if callable(show):
 			try:
 				result = show(
 					chunk=chunk,
-					wordIndex=wordIndex,
+					wordIndex=displayWordIndex,
 					rangeInfo=rangeInfo,
 					settings=self._settings,
 					followMagnifier=self._followMagnifier,
@@ -355,28 +396,102 @@ class ReadingController:
 			except Exception:
 				pass
 
+	def _presenterHasFocus(self, presenter):
+		if presenter is None:
+			return False
+		isFocused = getattr(presenter, "isFocused", None)
+		if not callable(isFocused):
+			return False
+		try:
+			return bool(isFocused())
+		except Exception:
+			return False
+
+	def _expectSourceFocusRestore(self, source=None, snapshot=None):
+		source = source if source is not None else self._source
+		snapshot = snapshot if snapshot is not None else self._snapshot
+		if source is None:
+			return
+		sourceObject = getattr(source, "object", None) or getattr(snapshot, "object", None)
+		if sourceObject is None:
+			return
+		handles = set()
+		current = sourceObject
+		for _ in range(8):
+			if current is None:
+				break
+			try:
+				handle = int(getattr(current, "windowHandle", 0) or 0)
+			except Exception:
+				handle = 0
+			if handle > 0:
+				handles.add(handle)
+			try:
+				current = getattr(current, "parent", None)
+			except Exception:
+				break
+		if not handles:
+			return
+		self._expectedSourceObject = sourceObject
+		self._expectedSourceHandles = handles
+		self._expectedSourceEventDeadline = self._clock() + 0.35
+		self._expectedSourceEventReasons = {"foreground_changed", "focus_changed", "caret_changed"}
+
+	def _sourceEventMatches(self, obj, expectedObject, expectedHandles):
+		if obj is None:
+			return False
+		current = obj
+		for _ in range(8):
+			if current is None:
+				break
+			if current is expectedObject:
+				return True
+			try:
+				handle = int(getattr(current, "windowHandle", 0) or 0)
+			except Exception:
+				handle = 0
+			if handle > 0 and handle in expectedHandles:
+				return True
+			try:
+				current = getattr(current, "parent", None)
+			except Exception:
+				break
+		return False
+
+	def _consumeExpectedSourceEvent(self, reason, obj):
+		if not self._expectedSourceEventReasons:
+			return False
+		if self._clock() > self._expectedSourceEventDeadline:
+			self._expectedSourceEventReasons.clear()
+			self._expectedSourceObject = None
+			self._expectedSourceHandles = set()
+			return False
+		if reason not in self._expectedSourceEventReasons:
+			return False
+		if not self._sourceEventMatches(
+			obj,
+			self._expectedSourceObject,
+			self._expectedSourceHandles,
+		):
+			return False
+		self._expectedSourceEventReasons.discard(reason)
+		if not self._expectedSourceEventReasons:
+			self._expectedSourceObject = None
+			self._expectedSourceHandles = set()
+			self._expectedSourceEventDeadline = 0.0
+		return True
+
 	def _releasePresenter(self):
 		presenter = self._presenter
 		self._presenter = None
 		self._presenterReleased = True
 		if presenter is None:
 			return
-		if callable(getattr(presenter, "ownsWindowObject", None)) and callable(
-			getattr(presenter, "isFocused", None),
-		):
-			# Closing the reader may restore source focus and emit one expected
-			# foreground/focus/caret event; do not treat it as a source change during
-			# a transactional switch/stop.
-			self._sourceEventSuppressUntil = self._clock() + 0.35
-		for methodName in ("release", "hide"):
-			method = getattr(presenter, methodName, None)
-			if callable(method):
-				try:
-					method()
-				except Exception:
-					pass
-				if methodName == "release":
-					break
+		if self._presenterHasFocus(presenter) and not self._sourcePositionInvalid():
+			# Closing a focused Document Reader may restore source focus and emit one
+			# expected foreground/focus/caret event on that source object only.
+			self._expectSourceFocusRestore()
+		_releasePresenterSafely(presenter)
 
 	def _stopTimer(self, timer):
 		if timer is not None:
@@ -384,6 +499,75 @@ class ReadingController:
 				timer.Stop()
 			except Exception:
 				pass
+
+	def _stopPendingOperationTimer(self):
+		timer = self._pendingOperationTimer
+		self._pendingOperationTimer = None
+		self._stopTimer(timer)
+
+	def _cancelPendingOperation(self):
+		self._operationSerial += 1
+		self._stopPendingOperationTimer()
+		self._pendingOperationFailure = None
+		presenter = self._pendingPresenter
+		self._pendingPresenter = None
+		if presenter is not None:
+			_releasePresenterSafely(presenter)
+		return presenter is not None
+
+	def _beginPendingOperation(self, presenter, failureCallback):
+		self._cancelPendingOperation()
+		self._operationSerial += 1
+		token = self._operationSerial
+		self._pendingPresenter = presenter
+		self._pendingOperationFailure = failureCallback
+		try:
+			self._pendingOperationTimer = self._callLater(
+				PENDING_OPERATION_TIMEOUT_MS,
+				lambda: self._onPendingOperationTimeout(token),
+			)
+		except Exception:
+			self._pendingOperationTimer = None
+		return token
+
+	def _onPendingOperationTimeout(self, token):
+		self._pendingOperationTimer = None
+		if token != self._operationSerial:
+			return
+		failure = self._pendingOperationFailure
+		if callable(failure):
+			failure("visual_unavailable")
+		else:
+			self._cancelPendingOperation()
+
+	def _operationIsCurrent(self, token, presenter, oldPresenter):
+		return (
+			token == self._operationSerial
+			and self._pendingPresenter is presenter
+			and not self._shutdown
+			and self._session.state == ReadingState.SWITCHING
+			and self._presenter is oldPresenter
+			and not self._sourcePositionInvalid()
+		)
+
+	def _discardPendingOperation(self, token, presenter):
+		if token != self._operationSerial or self._pendingPresenter is not presenter:
+			return False
+		self._operationSerial += 1
+		self._stopPendingOperationTimer()
+		self._pendingOperationFailure = None
+		self._pendingPresenter = None
+		_releasePresenterSafely(presenter)
+		return True
+
+	def _completePendingOperation(self, token, presenter):
+		if token != self._operationSerial or self._pendingPresenter is not presenter:
+			return False
+		self._operationSerial += 1
+		self._stopPendingOperationTimer()
+		self._pendingOperationFailure = None
+		self._pendingPresenter = None
+		return True
 
 	def _stopReaderStartTimer(self):
 		self._stopTimer(self._readerStartTimer)
@@ -445,9 +629,32 @@ class ReadingController:
 			and self._session.state == ReadingState.PLAYING
 		)
 
+	def _evaluateSpeechBoundaries(self, chunk, startWordIndex):
+		if not self._chunkWordSync or chunk is None:
+			return
+		words = getattr(chunk, "words", ()) or ()
+		if len(words) <= 1:
+			return
+		try:
+			start = max(0, min(int(startWordIndex), len(words)))
+		except Exception:
+			start = 0
+		expected = len(words) - start
+		if expected <= 1:
+			return
+		observed = {
+			index
+			for index in self._speechBoundaryIndexes
+			if isinstance(index, int) and start <= index < len(words)
+		}
+		if len(observed) < expected:
+			self._chunkWordSync = False
+
 	def _speakChunkWith(self, chunk, startWordIndex=0):
 		if self._source is None or chunk is None:
 			return SpeechStartResult(False, "no_source")
+		self._speechBoundaryIndexes = set()
+		self._speechExpectedStart = max(0, int(startWordIndex or 0))
 		token = self._invalidateSpeechToken()
 		try:
 			result = self._speechEngine.speak_chunk(
@@ -475,8 +682,26 @@ class ReadingController:
 		return self._speakChunkWith(self._chunk, startWordIndex)
 
 	def _applySnapshotSession(self, snapshot):
-		self._session.snapshotTruncated = bool(getattr(snapshot, "truncated", False))
-		self._session.snapshotCharacters = int(getattr(snapshot, "totalCharacters", 0) or 0)
+		try:
+			truncated = bool(getattr(snapshot, "truncated", False))
+		except Exception:
+			truncated = False
+		try:
+			characters = int(getattr(snapshot, "totalCharacters", 0) or 0)
+		except Exception:
+			characters = 0
+		self._session.snapshotTruncated = truncated
+		self._session.snapshotCharacters = max(0, characters)
+
+	def _pauseAtSnapshotEnd(self):
+		if self._session.mode == ReadingMode.TICKER:
+			self._pauseTickerPresentation()
+		self._stopSpeechTimer()
+		self._session.state = ReadingState.PAUSED
+		self._session.pausedReason = "snapshot_end"
+		self._session.errorId = ""
+		self._announce(_("End of snapshot. Use Continue after snapshot to read further."))
+		self._notifyState()
 
 	def _linearForCurrentPosition(self):
 		snapshot = self._snapshot
@@ -521,16 +746,33 @@ class ReadingController:
 
 	# --- Document Reader (B) helpers -------------------------------------------------------
 
-	def _readerFailureMessage(self, reason):
-		if reason in ("empty", "invalid_snapshot"):
+	def _failureMessage(self, reason, mode=None, context="start"):
+		if reason in ("empty", "invalid_snapshot", "no_text"):
 			return _("No readable text is available at the current position.")
-		if reason in ("mapping_failed", "unrenderable"):
+		if context == "continue" and reason in ("stale", "stale_endpoint"):
+			return _("The reading position is no longer available.")
+		if context == "switch" and reason == "speech_unavailable":
+			return _("Speech is not available for reading right now.")
+		if reason in ("mapping_failed", "unrenderable", "stale", "stale_endpoint"):
 			return _("The reading position could not be mapped.")
-		if reason == "invalid_settings":
-			return _("Document Reader settings are invalid.")
-		if reason in ("no_text",):
-			return _("No readable text is available at the current position.")
+		if context == "switch":
+			if reason in ("window_unavailable", "reader_unavailable", "invalid_settings"):
+				return self._failureMessage(reason, ReadingMode.READER)
+			if reason in _TICKER_UNAVAILABLE_REASONS:
+				return _("Ticker is unavailable for this text.")
+			return _("Reading could not resume.")
+		if mode == ReadingMode.READER:
+			if reason == "invalid_settings":
+				return _("Document Reader settings are invalid.")
+			return _("Document Reader is unavailable.")
+		if mode == ReadingMode.TICKER:
+			if reason in _TICKER_UNAVAILABLE_REASONS or reason == "invalid_settings":
+				return _("Ticker is unavailable for this text.")
+			return _("Reading could not resume.")
 		return _("Document Reader is unavailable.")
+
+	def _readerFailureMessage(self, reason):
+		return self._failureMessage(reason, ReadingMode.READER)
 
 	def _readerAvailabilityForStart(self):
 		if not self._settings.reader.speechEnabled:
@@ -557,8 +799,9 @@ class ReadingController:
 		method = getattr(presenter, "show_position", None)
 		if not callable(method):
 			return False
+		wordIndex = self._wordIndex if self._chunkWordSync else None
 		try:
-			return bool(method(self._chunk, self._wordIndex))
+			return bool(method(self._chunk, wordIndex))
 		except Exception:
 			return False
 
@@ -630,6 +873,14 @@ class ReadingController:
 		if self._session.state != ReadingState.STARTING:
 			return
 		if generation != self._session.generation or self._source is None or self._chunk is None:
+			return
+		if self._sourcePositionInvalid():
+			self._pauseSession(
+				"source_changed",
+				hide=True,
+				errorId="source_changed",
+				announceMessage=_("Reading paused because the source changed."),
+			)
 			return
 		availability = self._speechAvailability()
 		self._session.speechAvailable = availability.available
@@ -948,7 +1199,36 @@ class ReadingController:
 		finally:
 			self._resuming = False
 
-	def _resetStopped(self, errorId=""):
+	def _captureCheckpoint(self):
+		return _SessionCheckpoint(
+			mode=self._session.mode,
+			state=self._session.state,
+			pausedReason=self._session.pausedReason,
+			returnAllowed=self._returnAllowed,
+			readerMode=self._session.readerMode,
+		)
+
+	def _restorePausedCheckpoint(self, checkpoint, fallbackReason):
+		self._session.mode = checkpoint.mode
+		self._session.readerMode = checkpoint.readerMode
+		if checkpoint.mode == ReadingMode.READER and checkpoint.readerMode == ReaderMode.MANUAL:
+			self._session.state = ReadingState.PAUSED
+			self._session.pausedReason = checkpoint.pausedReason or "manual"
+		else:
+			self._session.state = ReadingState.PAUSED
+			self._session.pausedReason = (
+				checkpoint.pausedReason
+				if checkpoint.state == ReadingState.PAUSED and checkpoint.pausedReason
+				else fallbackReason
+			)
+		self._returnAllowed = checkpoint.returnAllowed
+
+	def _clearSession(self, errorId="", *, countError=False):
+		self._cancelPendingOperation()
+		self._expectedSourceEventReasons.clear()
+		self._expectedSourceObject = None
+		self._expectedSourceHandles = set()
+		self._expectedSourceEventDeadline = 0.0
 		self._stopSpeechTimer()
 		self._stopCurtainTimer()
 		self._releasePresenter()
@@ -972,28 +1252,18 @@ class ReadingController:
 		self._session.chunkIndex = 0
 		self._session.snapshotTruncated = False
 		self._session.snapshotCharacters = 0
-		if errorId:
+		self._chunkWordSync = True
+		self._speechBoundaryIndexes = set()
+		self._speechExpectedStart = 0
+		if countError and errorId:
 			self._counts["errors"] += 1
+
+	def _resetStopped(self, errorId=""):
+		self._clearSession(errorId, countError=True)
 		self._notifyState()
 
 	def _tickerFailureMessage(self, reason):
-		if reason in ("empty", "invalid_snapshot"):
-			return _("No readable text is available at the current position.")
-		if reason in ("mapping_failed", "unrenderable"):
-			return _("The reading position could not be mapped.")
-		if reason in (
-			"layout",
-			"visual_unavailable",
-			"update_failed",
-			"window_create_failed",
-			"show_failed",
-			"gdiplus_fault",
-			"gdiplus_unavailable",
-			"service_shutdown",
-			"invalid_settings",
-		):
-			return _("Ticker is unavailable for this text.")
-		return _("Reading could not resume.")
+		return self._failureMessage(reason, ReadingMode.TICKER)
 
 	def _staticFailureReason(self, error, default="presenter_error"):
 		reason = getattr(error, "reason", None)
@@ -1109,6 +1379,9 @@ class ReadingController:
 		self._settings = self._loadSettings()
 		self._followMagnifier = bool(self._settings.followMagnifier)
 		self._followCaretDisabled = False
+		self._chunkWordSync = True
+		self._speechBoundaryIndexes = set()
+		self._speechExpectedStart = 0
 		self._counts["starts"] += 1
 		sessionId = self._session.sessionId + 1
 		self._session = ReadingSession(
@@ -1221,29 +1494,7 @@ class ReadingController:
 					self._speechEngine.cancel_owned()
 			except Exception:
 				pass
-		self._stopSpeechTimer()
-		self._stopCurtainTimer()
-		self._releasePresenter()
-		self._source = None
-		self._snapshot = None
-		self._chunk = None
-		self._utteranceActive = False
-		self._wordIndex = 0
-		self._chunkIndex = 0
-		self._invalidateSpeechToken()
-		self._ownCaretGuard.reset()
-		self._returnAllowed = False
-		self._followCaretDisabled = False
-		self._session.mode = None
-		self._session.state = ReadingState.STOPPED
-		self._session.generation = 0
-		self._session.readerMode = None
-		self._session.pausedReason = ""
-		self._session.errorId = ""
-		self._session.wordIndex = 0
-		self._session.chunkIndex = 0
-		self._session.snapshotTruncated = False
-		self._session.snapshotCharacters = 0
+		self._clearSession("", countError=False)
 		if reason == "end":
 			self._announce(_("Reading finished."))
 		self._notifyState()
@@ -1291,31 +1542,8 @@ class ReadingController:
 				self._cancelSpeechOwned()
 			self._stopSpeechTimer()
 
-	def _failSwitch(
-		self,
-		oldMode,
-		oldState,
-		oldPausedReason,
-		reason,
-		message,
-		oldReaderMode=None,
-	):
-		self._session.mode = oldMode
-		if oldMode == ReadingMode.READER:
-			self._session.readerMode = oldReaderMode
-			if oldReaderMode == ReaderMode.MANUAL:
-				self._session.state = ReadingState.PAUSED
-				self._session.pausedReason = oldPausedReason or "manual"
-			else:
-				self._session.state = ReadingState.PAUSED
-				self._session.pausedReason = (
-					oldPausedReason if oldState == ReadingState.PAUSED and oldPausedReason else "switch_failed"
-				)
-		else:
-			self._session.state = ReadingState.PAUSED
-			self._session.pausedReason = (
-				oldPausedReason if oldState == ReadingState.PAUSED and oldPausedReason else "switch_failed"
-			)
+	def _failSwitch(self, checkpoint, reason, message):
+		self._restorePausedCheckpoint(checkpoint, "switch_failed")
 		self._session.errorId = reason
 		self._counts["errors"] += 1
 		self._restoreOldSettingsFollow()
@@ -1333,24 +1561,30 @@ class ReadingController:
 			return True
 		if self._session.state in (ReadingState.STARTING, ReadingState.SWITCHING, ReadingState.SUSPENDED):
 			return False
-		oldMode = self._session.mode
-		oldState = self._session.state
-		oldPausedReason = self._session.pausedReason
-		oldReturnAllowed = self._returnAllowed
-		oldReaderMode = self._session.readerMode
+		oldCheckpoint = self._captureCheckpoint()
+		oldMode = oldCheckpoint.mode
+		oldReturnAllowed = oldCheckpoint.returnAllowed
+		oldReaderMode = oldCheckpoint.readerMode
 		if (
 			mode not in (ReadingMode.IN_PLACE, ReadingMode.TICKER, ReadingMode.READER)
 			or self._presenterFactory is None
 			or oldMode not in (ReadingMode.IN_PLACE, ReadingMode.TICKER, ReadingMode.READER)
 		):
-			self._session.state = ReadingState.PAUSED
-			self._session.pausedReason = "switch_failed"
+			self._restorePausedCheckpoint(oldCheckpoint, "switch_failed")
 			self._session.errorId = "mode_unavailable"
 			self._counts["errors"] += 1
-			if oldState == ReadingState.PAUSED and oldPausedReason:
-				self._session.pausedReason = oldPausedReason
 			self._announce(_("This reading mode is not available yet."))
 			self._notifyState()
+			return False
+		if self._sourcePositionInvalid():
+			self._session.state = ReadingState.SWITCHING
+			self._notifyState()
+			self._freezeForSwitch()
+			self._failSwitch(
+				oldCheckpoint,
+				"source_changed",
+				_("The reading position is no longer available. Stop reading, then start again."),
+			)
 			return False
 		if mode == ReadingMode.IN_PLACE:
 			availability = self._speechAvailability()
@@ -1364,12 +1598,9 @@ class ReadingController:
 				self._notifyState()
 				self._freezeForSwitch()
 				self._failSwitch(
-					oldMode,
-					oldState,
-					oldPausedReason,
+					oldCheckpoint,
 					"speech_unavailable",
 					_("Speech is not available for reading right now."),
-					oldReaderMode=oldReaderMode,
 				)
 				return False
 			self._session.speechAvailable = availability.available
@@ -1377,16 +1608,6 @@ class ReadingController:
 		self._session.state = ReadingState.SWITCHING
 		self._notifyState()
 		self._freezeForSwitch()
-		if self._sourcePositionInvalid():
-			self._failSwitch(
-				oldMode,
-				oldState,
-				oldPausedReason,
-				"source_changed",
-				_("The reading position is no longer available. Stop reading, then start again."),
-				oldReaderMode=oldReaderMode,
-			)
-			return False
 		newPresenter = None
 		newSource = None
 		newSnapshot = None
@@ -1419,11 +1640,6 @@ class ReadingController:
 					source=newSource,
 					snapshot=newSnapshot,
 				)
-				stageMethod = getattr(newPresenter, "stage", None)
-				if not callable(stageMethod):
-					raise RuntimeError("presenter unavailable")
-				if stageMethod(0) is False:
-					raise RuntimeError("presenter unavailable")
 				newChunk = newSnapshot.chunks[0]
 				newWordIndex = 0
 				newChunkIndex = 0
@@ -1544,17 +1760,239 @@ class ReadingController:
 					source=newSource,
 					snapshot=newSnapshot,
 				)
-				stageMethod = getattr(newPresenter, "stage", None)
-				if not callable(stageMethod):
-					raise RuntimeError("presenter unavailable")
-				if stageMethod(0) is False:
-					raise RuntimeError("presenter unavailable")
 				newChunk = newSnapshot.chunks[0]
 				newWordIndex = 0
 				newChunkIndex = 0
 			else:
 				raise SourceError("mapping_failed")
+
+			def applyCommit(pendingToken=None):
+				oldPresenterRef = self._presenter
+				if pendingToken is not None and not self._operationIsCurrent(
+					pendingToken,
+					newPresenter,
+					oldPresenterRef,
+				):
+					return False
+				if oldMode == ReadingMode.IN_PLACE or (
+					oldMode == ReadingMode.READER and oldReaderMode == ReaderMode.AUTOMATIC
+				):
+					self._cancelSpeechOwned()
+					self._stopSpeechTimer()
+				oldPresenter = self._presenter
+				oldSource = self._source
+				oldSnapshot = self._snapshot
+				oldChunk = self._chunk
+				oldWordIndex = self._wordIndex
+				oldChunkIndex = self._chunkIndex
+				oldSession = (
+					self._session.mode,
+					self._session.state,
+					self._session.generation,
+					self._session.readerMode,
+					self._session.pausedReason,
+					self._session.errorId,
+					self._session.wordIndex,
+					self._session.chunkIndex,
+					self._session.snapshotTruncated,
+					self._session.snapshotCharacters,
+					self._session.speechAvailable,
+					self._session.speechReason,
+				)
+				oldUtteranceActive = self._utteranceActive
+				oldReturnAllowed = self._returnAllowed
+				oldWordSync = self._chunkWordSync
+				oldBoundaryIndexes = set(self._speechBoundaryIndexes)
+				oldExpectedStart = self._speechExpectedStart
+				try:
+					self._presenter = newPresenter
+					self._presenterReleased = False
+					self._source = newSource
+					self._snapshot = newSnapshot if mode in (ReadingMode.TICKER, ReadingMode.READER) else None
+					self._chunk = newChunk
+					self._wordIndex = newWordIndex
+					self._chunkIndex = newChunkIndex
+					self._session.mode = mode
+					self._session.generation = int(getattr(newSource, "generation", 0))
+					self._session.readerMode = newReaderMode if mode == ReadingMode.READER else None
+					self._session.wordIndex = newWordIndex
+					self._session.chunkIndex = newChunkIndex
+					if mode == ReadingMode.TICKER:
+						self._applySnapshotSession(newSnapshot)
+						self._utteranceActive = False
+						self._session.speechAvailable = False
+						self._session.speechReason = "not_applicable"
+						self._session.state = ReadingState.PLAYING
+						self._session.pausedReason = ""
+						self._session.errorId = ""
+						if pendingToken is not None:
+							activate = getattr(newPresenter, "activate_after_show", None)
+							if callable(activate) and activate() is False:
+								raise RuntimeError("presenter unavailable")
+					elif mode == ReadingMode.READER:
+						self._applySnapshotSession(newSnapshot)
+						self._utteranceActive = False
+						if newReaderMode == ReaderMode.AUTOMATIC and newSpeechAvailability is not None:
+							self._session.speechAvailable = newSpeechAvailability.available
+							self._session.speechReason = newSpeechAvailability.reason
+						else:
+							self._session.speechAvailable = bool(
+								newSpeechAvailability.available if newSpeechAvailability is not None else False
+							)
+							self._session.speechReason = (
+								newSpeechAvailability.reason if newSpeechAvailability is not None else "disabled"
+							)
+						self._session.state = ReadingState.PAUSED
+						self._session.pausedReason = "manual"
+						self._session.errorId = ""
+					else:
+						self._session.snapshotTruncated = False
+						self._session.snapshotCharacters = 0
+						self._session.speechAvailable = True
+						self._session.speechReason = "ok"
+						self._utteranceActive = bool(speechStarted)
+						if deferInlineSpeech:
+							self._session.state = ReadingState.STARTING
+						else:
+							self._session.state = ReadingState.PLAYING
+						self._session.pausedReason = ""
+						self._session.errorId = ""
+					if pendingToken is not None and not self._completePendingOperation(
+						pendingToken,
+						newPresenter,
+					):
+						raise RuntimeError("presenter unavailable")
+				except Exception:
+					self._presenter = oldPresenter
+					self._presenterReleased = oldPresenter is None
+					self._source = oldSource
+					self._snapshot = oldSnapshot
+					self._chunk = oldChunk
+					self._wordIndex = oldWordIndex
+					self._chunkIndex = oldChunkIndex
+					(
+						self._session.mode,
+						self._session.state,
+						self._session.generation,
+						self._session.readerMode,
+						self._session.pausedReason,
+						self._session.errorId,
+						self._session.wordIndex,
+						self._session.chunkIndex,
+						self._session.snapshotTruncated,
+						self._session.snapshotCharacters,
+						self._session.speechAvailable,
+						self._session.speechReason,
+					) = oldSession
+					self._utteranceActive = oldUtteranceActive
+					self._returnAllowed = oldReturnAllowed
+					self._chunkWordSync = oldWordSync
+					self._speechBoundaryIndexes = oldBoundaryIndexes
+					self._speechExpectedStart = oldExpectedStart
+					raise
+				if mode in (ReadingMode.TICKER, ReadingMode.READER):
+					self._counts["snapshots"] += 1
+					self._counts["chunks"] += len(newSnapshot.chunks)
+				self._counts["switches"] += 1
+				self._chunkWordSync = True
+				self._speechBoundaryIndexes = set()
+				self._speechExpectedStart = 0
+				if oldMode == ReadingMode.READER and self._presenterHasFocus(oldPresenter):
+					self._expectSourceFocusRestore(oldSource, oldSnapshot)
+				_releasePresenterSafely(oldPresenter)
+				reapplyFollow = getattr(newPresenter, "set_follow_magnifier", None)
+				if callable(reapplyFollow):
+					try:
+						reapplyFollow(self._followMagnifier)
+					except Exception:
+						pass
+				if mode == ReadingMode.READER and newReaderMode == ReaderMode.AUTOMATIC:
+					self._session.state = ReadingState.STARTING
+					self._session.pausedReason = ""
+					self._session.errorId = ""
+					self._scheduleCurtainTimer()
+					self._scheduleReaderSpeechStart()
+				elif deferInlineSpeech:
+					self._scheduleCurtainTimer()
+					self._scheduleInlineSpeechStart()
+				else:
+					self._startTimers()
+				self._notifyState()
+				return True
+
+			asyncOutcome = {"done": False, "ok": False}
+			operationToken = None
+			oldPresenterRef = self._presenter
+
+			def failAsync(error):
+				if operationToken is None:
+					return
+				if not self._discardPendingOperation(operationToken, newPresenter):
+					return
+				if speechStarted:
+					self._cancelSpeechOwned()
+				if isinstance(error, BaseException):
+					reason = self._staticFailureReason(error, "visual_unavailable")
+				else:
+					reason = self._staticFailureReason(
+						_ReasonProxy(str(error or "visual_unavailable")),
+						"visual_unavailable",
+					)
+				message = self._failureMessage(reason, context="switch")
+				self._failSwitch(oldCheckpoint, reason, message)
+				asyncOutcome["done"] = True
+				asyncOutcome["ok"] = False
+
 			if mode == ReadingMode.TICKER:
+				stageAsync = getattr(newPresenter, "stage_async", None)
+				commitAsync = getattr(newPresenter, "commit_async", None)
+				if callable(stageAsync) and callable(commitAsync):
+					def afterCommit(error):
+						if not self._operationIsCurrent(operationToken, newPresenter, oldPresenterRef):
+							return
+						if error is not None:
+							failAsync(error)
+							return
+						try:
+							if not applyCommit(operationToken):
+								return
+						except Exception as asyncError:
+							failAsync(asyncError)
+							return
+						asyncOutcome["done"] = True
+						asyncOutcome["ok"] = True
+
+					def afterStage(error):
+						if not self._operationIsCurrent(operationToken, newPresenter, oldPresenterRef):
+							return
+						if error is not None:
+							failAsync(error)
+							return
+						try:
+							result = commitAsync(afterCommit, playing=True, visible=True)
+						except Exception as asyncError:
+							failAsync(asyncError)
+							return
+						if result is False:
+							failAsync("visual_unavailable")
+
+					operationToken = self._beginPendingOperation(newPresenter, failAsync)
+					try:
+						scheduled = stageAsync(afterStage, 0)
+					except Exception as asyncError:
+						failAsync(asyncError)
+						return False
+					if scheduled is False:
+						failAsync("visual_unavailable")
+						return False
+					if asyncOutcome["done"]:
+						return asyncOutcome["ok"]
+					return True
+				stageMethod = getattr(newPresenter, "stage", None)
+				if not callable(stageMethod):
+					raise RuntimeError("presenter unavailable")
+				if stageMethod(0) is False:
+					raise RuntimeError("presenter unavailable")
 				commit = getattr(newPresenter, "commit", None)
 				if not callable(commit):
 					raise RuntimeError("presenter unavailable")
@@ -1566,140 +2004,15 @@ class ReadingController:
 					raise RuntimeError("presenter unavailable")
 				if commit(focus=True) is False:
 					raise RuntimeError("presenter unavailable")
-			if oldMode == ReadingMode.IN_PLACE or (
-				oldMode == ReadingMode.READER and oldReaderMode == ReaderMode.AUTOMATIC
-			):
-				self._cancelSpeechOwned()
-				self._stopSpeechTimer()
-			oldPresenter = self._presenter
-			self._presenter = newPresenter
-			self._presenterReleased = False
-			self._source = newSource
-			self._snapshot = newSnapshot if mode in (ReadingMode.TICKER, ReadingMode.READER) else None
-			self._chunk = newChunk
-			self._wordIndex = newWordIndex
-			self._chunkIndex = newChunkIndex
-			self._session.mode = mode
-			self._session.generation = int(getattr(newSource, "generation", 0))
-			self._session.readerMode = newReaderMode if mode == ReadingMode.READER else None
-			self._session.wordIndex = newWordIndex
-			self._session.chunkIndex = newChunkIndex
-			if mode == ReadingMode.TICKER:
-				self._applySnapshotSession(newSnapshot)
-				self._utteranceActive = False
-				self._session.speechAvailable = False
-				self._session.speechReason = "not_applicable"
-				self._counts["snapshots"] += 1
-				self._counts["chunks"] += len(newSnapshot.chunks)
-				self._session.state = ReadingState.PLAYING
-				self._session.pausedReason = ""
-				self._session.errorId = ""
-			elif mode == ReadingMode.READER:
-				self._applySnapshotSession(newSnapshot)
-				self._utteranceActive = False
-				self._counts["snapshots"] += 1
-				self._counts["chunks"] += len(newSnapshot.chunks)
-				if newReaderMode == ReaderMode.AUTOMATIC and newSpeechAvailability is not None:
-					self._session.speechAvailable = newSpeechAvailability.available
-					self._session.speechReason = newSpeechAvailability.reason
-				else:
-					self._session.speechAvailable = bool(
-						newSpeechAvailability.available if newSpeechAvailability is not None else False
-					)
-					self._session.speechReason = (
-						newSpeechAvailability.reason if newSpeechAvailability is not None else "disabled"
-					)
-				self._session.state = ReadingState.PAUSED
-				self._session.pausedReason = "manual"
-				self._session.errorId = ""
-			else:
-				self._session.snapshotTruncated = False
-				self._session.snapshotCharacters = 0
-				self._session.speechAvailable = True
-				self._session.speechReason = "ok"
-				self._utteranceActive = bool(speechStarted)
-				if deferInlineSpeech:
-					self._session.state = ReadingState.STARTING
-				else:
-					self._session.state = ReadingState.PLAYING
-				self._session.pausedReason = ""
-				self._session.errorId = ""
-			self._returnAllowed = oldReturnAllowed
-			self._counts["switches"] += 1
-			if oldMode == ReadingMode.READER:
-				self._sourceEventSuppressUntil = self._clock() + 0.35
-			if oldPresenter is not None:
-				for methodName in ("release", "hide"):
-					method = getattr(oldPresenter, methodName, None)
-					if callable(method):
-						try:
-							method()
-						except Exception:
-							pass
-						if methodName == "release":
-							break
-			reapplyFollow = getattr(newPresenter, "set_follow_magnifier", None)
-			if callable(reapplyFollow):
-				try:
-					reapplyFollow(self._followMagnifier)
-				except Exception:
-					pass
-			if mode == ReadingMode.READER and newReaderMode == ReaderMode.AUTOMATIC:
-				self._session.state = ReadingState.STARTING
-				self._session.pausedReason = ""
-				self._session.errorId = ""
-				self._scheduleCurtainTimer()
-				self._scheduleReaderSpeechStart()
-			elif deferInlineSpeech:
-				self._scheduleCurtainTimer()
-				self._scheduleInlineSpeechStart()
-			else:
-				self._startTimers()
-			self._notifyState()
+			applyCommit()
 			return True
 		except Exception as error:
 			if speechStarted:
 				self._cancelSpeechOwned()
-			if newPresenter is not None:
-				for methodName in ("release", "hide"):
-					method = getattr(newPresenter, methodName, None)
-					if callable(method):
-						try:
-							method()
-						except Exception:
-							pass
-						if methodName == "release":
-							break
+			_releasePresenterSafely(newPresenter)
 			reason = self._staticFailureReason(error, "mapping_failed")
-			if reason in ("no_text", "empty"):
-				message = _("No readable text is available at the current position.")
-			elif reason == "speech_unavailable":
-				message = _("Speech is not available for reading right now.")
-			elif reason in ("mapping_failed", "unrenderable", "stale", "stale_endpoint"):
-				message = _("The reading position could not be mapped.")
-			elif reason in ("window_unavailable", "reader_unavailable", "invalid_settings"):
-				message = self._readerFailureMessage(reason)
-			elif reason in (
-				"layout",
-				"visual_unavailable",
-				"update_failed",
-				"window_create_failed",
-				"show_failed",
-				"gdiplus_fault",
-				"gdiplus_unavailable",
-				"service_shutdown",
-			):
-				message = _("Ticker is unavailable for this text.")
-			else:
-				message = _("Reading could not resume.")
-			self._failSwitch(
-				oldMode,
-				oldState,
-				oldPausedReason,
-				reason,
-				message,
-				oldReaderMode=oldReaderMode,
-			)
+			message = self._failureMessage(reason, context="switch")
+			self._failSwitch(oldCheckpoint, reason, message)
 			return False
 
 	def pause(self, reason="user"):
@@ -1822,11 +2135,7 @@ class ReadingController:
 				self._announce(_("The reading position is no longer available."))
 				self.stop("source_invalid", return_to_source=False)
 				return False
-			try:
-				sourceGeneration = int(getattr(self._source, "generation", 0))
-			except Exception:
-				sourceGeneration = -1
-			if sourceGeneration != self._session.generation or getattr(self._source, "_invalidated", False):
+			if self._sourcePositionInvalid():
 				self._announce(_("The reading position is no longer available. Start reading again."))
 				self.stop("source_invalid", return_to_source=False)
 				return False
@@ -1891,11 +2200,7 @@ class ReadingController:
 			self._announce(_("The reading position is no longer available."))
 			self.stop("source_invalid", return_to_source=False)
 			return False
-		try:
-			sourceGeneration = int(getattr(self._source, "generation", 0))
-		except Exception:
-			sourceGeneration = -1
-		if sourceGeneration != self._session.generation or getattr(self._source, "_invalidated", False):
+		if self._sourcePositionInvalid():
 			self._announce(_("The reading position is no longer available. Start reading again."))
 			self.stop("source_invalid", return_to_source=False)
 			return False
@@ -1955,6 +2260,7 @@ class ReadingController:
 		state = self._session.state
 		if state in (ReadingState.STOPPED, ReadingState.SUSPENDED):
 			return False
+		self._cancelPendingOperation()
 		if self._sessionOwnsSpeechMode():
 			try:
 				if callable(getattr(self._speechEngine, "cancel_owned", None)):
@@ -1984,6 +2290,7 @@ class ReadingController:
 		state = self._session.state
 		if state in (ReadingState.STOPPED, ReadingState.SUSPENDED):
 			return False
+		self._cancelPendingOperation()
 		if self._sessionOwnsSpeechMode():
 			try:
 				if callable(getattr(self._speechEngine, "cancel_owned", None)):
@@ -2005,6 +2312,7 @@ class ReadingController:
 		state = self._session.state
 		if state in (ReadingState.STOPPED, ReadingState.SUSPENDED):
 			return False
+		self._cancelPendingOperation()
 		if self._sessionOwnsSpeechMode():
 			try:
 				if callable(getattr(self._speechEngine, "cancel_owned", None)):
@@ -2021,21 +2329,29 @@ class ReadingController:
 		return True
 
 	def _isOwnReaderObject(self, obj):
-		if self._session.mode != ReadingMode.READER or obj is None:
+		if obj is None:
 			return False
-		presenter = self._presenter
-		method = getattr(presenter, "ownsWindowObject", None) if presenter is not None else None
-		if not callable(method):
-			return False
-		try:
-			return bool(method(obj))
-		except Exception:
-			return False
+		for presenter in (self._presenter, self._pendingPresenter):
+			method = getattr(presenter, "ownsWindowObject", None) if presenter is not None else None
+			if not callable(method):
+				continue
+			try:
+				if bool(method(obj)):
+					return True
+			except Exception:
+				continue
+		return False
 
 	def _sourcePositionInvalid(self):
 		source = self._source
 		if source is None:
 			return True
+		validator = getattr(source, "isValidFor", None)
+		if callable(validator):
+			try:
+				return not bool(validator(self._session.generation))
+			except Exception:
+				return True
 		try:
 			sourceGeneration = int(getattr(source, "generation", 0))
 		except Exception:
@@ -2044,23 +2360,40 @@ class ReadingController:
 			return True
 		return bool(getattr(source, "_invalidated", False))
 
-	def _sourceChanged(self, reason):
+	def _sourceChanged(self, reason, obj=None):
 		if self._session.state == ReadingState.STOPPED or self._dialogOpen:
 			return False
-		if self._clock() < self._sourceEventSuppressUntil:
+		if self._consumeExpectedSourceEvent(reason, obj):
 			return False
+		if self._logger is not None:
+			try:
+				self._logger.debug("Visual Tools: reading source event %s", reason)
+			except Exception:
+				pass
 		if self._source is not None:
 			try:
 				self._source.invalidate(reason)
 			except Exception:
 				pass
 		self._returnAllowed = False
+		if self._session.state == ReadingState.SWITCHING:
+			self._cancelPendingOperation()
+			if self._session.mode == ReadingMode.TICKER:
+				self._pauseTickerPresentation()
+			elif self._session.mode != ReadingMode.READER:
+				self._hidePresenter()
+			self._session.state = ReadingState.PAUSED
+			self._session.pausedReason = "source_changed"
+			self._session.errorId = "source_changed"
+			self._announce(_("Reading paused because the source changed."))
+			self._notifyState()
+			return True
 		if self._session.mode == ReadingMode.READER:
 			# The reader window owns a materialized snapshot; keep it open so snapshot
 			# reading remains usable while switch/return/Continue fail closed on the
 			# invalidated source generation.
 			return True
-		if self._session.state == ReadingState.PLAYING:
+		if self._session.state in (ReadingState.PLAYING, ReadingState.STARTING):
 			return self._pauseSession(
 				"source_changed",
 				cancelOwned=True,
@@ -2081,35 +2414,24 @@ class ReadingController:
 	def on_foreground_change(self, obj=None):
 		if self._isOwnReaderObject(obj):
 			return False
-		return self._sourceChanged("foreground_changed")
+		return self._sourceChanged("foreground_changed", obj)
 
 	def on_focus_change(self, obj=None):
 		if self._isOwnReaderObject(obj):
 			return False
-		return self._sourceChanged("focus_changed")
+		return self._sourceChanged("focus_changed", obj)
 
 	def on_caret_event(self, obj=None):
 		if self._isOwnReaderObject(obj):
 			return False
 		if self._ownCaretGuard.consume():
 			return False
-		if (
-			self._session.mode == ReadingMode.IN_PLACE
-			and self._settings.sourceCaretMode == "follow"
-			and not self._followCaretDisabled
-			and self._session.state == ReadingState.PLAYING
-		):
-			# A caret event arrived outside the own-caret window (for example a delayed
-			# source event competing with follow-mode scrolling). Fall back to virtual
-			# reading for the rest of this session instead of repeatedly pausing.
-			self._followCaretDisabled = True
-			return False
-		return self._sourceChanged("caret_changed")
+		return self._sourceChanged("caret_changed", obj)
 
 	def on_document_reload(self, obj=None):
 		if self._isOwnReaderObject(obj):
 			return False
-		return self._sourceChanged("document_reload")
+		return self._sourceChanged("document_reload", obj)
 
 	def on_source_invalidated(self, reason="source_invalid"):
 		return self._sourceChanged(reason)
@@ -2156,6 +2478,9 @@ class ReadingController:
 		state = self._session.state
 		if state in (ReadingState.STOPPED, ReadingState.SUSPENDED):
 			return
+		self._chunkWordSync = True
+		self._speechBoundaryIndexes = set()
+		self._speechExpectedStart = 0
 		if self._session.mode == ReadingMode.READER:
 			if self._session.readerMode != ReaderMode.AUTOMATIC:
 				return
@@ -2191,10 +2516,13 @@ class ReadingController:
 				return
 			if wordIndex < 0 or wordIndex >= len(chunk.words):
 				return
+			self._speechBoundaryIndexes.add(wordIndex)
+			self._counts["boundaries"] += 1
+			if not self._chunkWordSync:
+				return
 			self._wordIndex = wordIndex
 			self._session.wordIndex = wordIndex
 			self._readerShowCurrentPosition()
-			self._counts["boundaries"] += 1
 			return
 		if self._session.mode != ReadingMode.IN_PLACE:
 			return
@@ -2204,6 +2532,10 @@ class ReadingController:
 		if chunk is None or self._source is None:
 			return
 		if wordIndex < 0 or wordIndex >= len(chunk.words):
+			return
+		self._speechBoundaryIndexes.add(wordIndex)
+		self._counts["boundaries"] += 1
+		if not self._chunkWordSync:
 			return
 		if not self._showChunk(chunk, wordIndex):
 			self._pauseSession(
@@ -2215,7 +2547,6 @@ class ReadingController:
 			return
 		self._wordIndex = wordIndex
 		self._session.wordIndex = wordIndex
-		self._counts["boundaries"] += 1
 
 	def on_speech_complete(self, token, reason):
 		if self._session.mode == ReadingMode.READER:
@@ -2229,6 +2560,7 @@ class ReadingController:
 		chunk = self._chunk
 		if chunk is None or self._source is None:
 			return
+		self._evaluateSpeechBoundaries(chunk, self._speechExpectedStart)
 		if self._settings.sourceCaretMode == "follow" and not self._followCaretDisabled:
 			self._ownCaretGuard.expect()
 			try:
@@ -2237,11 +2569,7 @@ class ReadingController:
 				ok = False
 			if not ok:
 				self._followCaretDisabled = True
-		try:
-			sourceGeneration = int(getattr(self._source, "generation", 0))
-		except Exception:
-			sourceGeneration = -1
-		if sourceGeneration != self._session.generation or getattr(self._source, "_invalidated", False):
+		if self._sourcePositionInvalid():
 			self._pauseSession(
 				"source_changed",
 				hide=True,
@@ -2298,6 +2626,7 @@ class ReadingController:
 		chunk = self._chunk
 		if snapshot is None or chunk is None:
 			return
+		self._evaluateSpeechBoundaries(chunk, self._speechExpectedStart)
 		chunks = getattr(snapshot, "chunks", ())
 		currentIndex = -1
 		for index, candidate in enumerate(chunks):
@@ -2330,12 +2659,7 @@ class ReadingController:
 			self._notifyState()
 			return
 		if getattr(snapshot, "truncated", False):
-			self._stopSpeechTimer()
-			self._session.state = ReadingState.PAUSED
-			self._session.pausedReason = "snapshot_end"
-			self._session.errorId = ""
-			self._announce(_("End of snapshot. Use Continue after snapshot to read further."))
-			self._notifyState()
+			self._pauseAtSnapshotEnd()
 			return
 		self.stop("end", return_to_source=False)
 
@@ -2425,12 +2749,7 @@ class ReadingController:
 		if target is None:
 			if direction > 0:
 				if getattr(snapshot, "truncated", False):
-					self._stopSpeechTimer()
-					self._session.state = ReadingState.PAUSED
-					self._session.pausedReason = "snapshot_end"
-					self._session.errorId = ""
-					self._announce(_("End of snapshot. Use Continue after snapshot to read further."))
-					self._notifyState()
+					self._pauseAtSnapshotEnd()
 				else:
 					self.stop("end", return_to_source=False)
 			return False
@@ -2501,7 +2820,10 @@ class ReadingController:
 		if targetIndex < 0:
 			return False
 		if targetIndex >= len(chunks):
-			self.stop("end", return_to_source=False)
+			if getattr(snapshot, "truncated", False):
+				self._pauseAtSnapshotEnd()
+			else:
+				self.stop("end", return_to_source=False)
 			return False
 		targetChunk = chunks[targetIndex]
 		if not targetChunk.words:
@@ -2653,11 +2975,7 @@ class ReadingController:
 		):
 			self._announce(_("The reading position is no longer available."))
 			return False
-		try:
-			sourceGeneration = int(getattr(self._source, "generation", 0))
-		except Exception:
-			sourceGeneration = -1
-		if sourceGeneration != self._session.generation:
+		if self._sourcePositionInvalid():
 			self._announce(_("The reading position is no longer available."))
 			return False
 		self._ownCaretGuard.expect()
@@ -2673,11 +2991,12 @@ class ReadingController:
 		return False
 
 	def _continueReaderSnapshot(self, snapshot, source):
-		oldState = self._session.state
-		oldPausedReason = self._session.pausedReason
-		oldReaderMode = self._session.readerMode
+		oldCheckpoint = self._captureCheckpoint()
+		oldState = oldCheckpoint.state
+		oldPausedReason = oldCheckpoint.pausedReason
+		oldReaderMode = oldCheckpoint.readerMode
 		oldPresenter = self._presenter
-		oldReturnAllowed = self._returnAllowed
+		oldReturnAllowed = oldCheckpoint.returnAllowed
 		wasPlaying = oldState == ReadingState.PLAYING
 		shouldPlayAutomatic = oldReaderMode == ReaderMode.AUTOMATIC and (
 			wasPlaying or oldPausedReason == "snapshot_end"
@@ -2724,6 +3043,10 @@ class ReadingController:
 			if not callable(commit) or commit(focus=True) is False:
 				raise RuntimeError("presenter unavailable")
 			firstChunk = newSnapshot.chunks[0]
+			try:
+				newGeneration = int(getattr(newSource, "generation", 0))
+			except Exception:
+				raise SourceError("mapping_failed")
 			self._presenter = newPresenter
 			self._presenterReleased = False
 			self._source = newSource
@@ -2731,7 +3054,7 @@ class ReadingController:
 			self._chunk = firstChunk
 			self._wordIndex = 0
 			self._chunkIndex = 0
-			self._session.generation = int(getattr(newSource, "generation", 0))
+			self._session.generation = newGeneration
 			self._session.wordIndex = 0
 			self._session.chunkIndex = 0
 			self._applySnapshotSession(newSnapshot)
@@ -2756,18 +3079,9 @@ class ReadingController:
 					"user" if oldPausedReason in ("snapshot_end", "") else oldPausedReason
 				)
 				self._session.errorId = ""
-			if oldReaderMode is not None:
-				self._sourceEventSuppressUntil = self._clock() + 0.35
-			if oldPresenter is not None:
-				for methodName in ("release", "hide"):
-					method = getattr(oldPresenter, methodName, None)
-					if callable(method):
-						try:
-							method()
-						except Exception:
-							pass
-						if methodName == "release":
-							break
+			if oldReaderMode is not None and self._presenterHasFocus(oldPresenter):
+				self._expectSourceFocusRestore(source, snapshot)
+			_releasePresenterSafely(oldPresenter)
 			if targetMode == ReaderMode.AUTOMATIC and shouldPlayAutomatic:
 				self._session.state = ReadingState.STARTING
 				self._session.pausedReason = ""
@@ -2780,31 +3094,15 @@ class ReadingController:
 			self._notifyState()
 			return True
 		except Exception as error:
-			if newPresenter is not None:
-				for methodName in ("release", "hide"):
-					method = getattr(newPresenter, methodName, None)
-					if callable(method):
-						try:
-							method()
-						except Exception:
-							pass
-						if methodName == "release":
-							break
+			if newPresenter is not None and self._presenter is newPresenter:
+				self._presenter = oldPresenter
+				self._presenterReleased = False
+			_releasePresenterSafely(newPresenter)
 			reason = self._staticFailureReason(error, "mapping_failed")
 			if isinstance(error, SourceError) and error.reason in ("stale", "stale_endpoint"):
 				reason = "stale_endpoint"
-			if reason in ("stale", "stale_endpoint"):
-				message = _("The reading position is no longer available.")
-			elif reason in ("mapping_failed", "unrenderable"):
-				message = _("The reading position could not be mapped.")
-			else:
-				message = self._readerFailureMessage(reason)
-			self._session.mode = ReadingMode.READER
-			self._session.readerMode = oldReaderMode
-			self._session.state = ReadingState.PAUSED
-			self._session.pausedReason = (
-				oldPausedReason if oldState == ReadingState.PAUSED and oldPausedReason else "continue_failed"
-			)
+			message = self._failureMessage(reason, ReadingMode.READER, context="continue")
+			self._restorePausedCheckpoint(oldCheckpoint, "continue_failed")
 			self._session.errorId = reason
 			self._counts["errors"] += 1
 			self._announce(message)
@@ -2828,25 +3126,51 @@ class ReadingController:
 		):
 			self._announce(_("No further snapshot is available to continue."))
 			return False
-		try:
-			sourceGeneration = int(getattr(source, "generation", 0))
-		except Exception:
-			sourceGeneration = -1
-		if sourceGeneration != self._session.generation or getattr(source, "_invalidated", False):
+		if self._sourcePositionInvalid():
 			self._announce(_("The reading position is no longer available."))
 			return False
 		if self._session.mode == ReadingMode.READER:
 			return self._continueReaderSnapshot(snapshot, source)
-		oldState = self._session.state
-		oldPausedReason = self._session.pausedReason
+		oldCheckpoint = self._captureCheckpoint()
+		oldState = oldCheckpoint.state
+		oldPausedReason = oldCheckpoint.pausedReason
 		wasPlaying = oldState == ReadingState.PLAYING
+		continuePlaying = wasPlaying or oldPausedReason == "snapshot_end"
 		oldPresenter = self._presenter
-		oldReturnAllowed = self._returnAllowed
+		oldReturnAllowed = oldCheckpoint.returnAllowed
 		self._session.state = ReadingState.SWITCHING
 		self._notifyState()
 		if wasPlaying:
 			self._pauseTickerPresentation()
 		newPresenter = None
+		continueOutcome = {"done": False, "ok": False}
+		operationToken = None
+
+		def failContinue(error):
+			if operationToken is not None:
+				if not self._discardPendingOperation(operationToken, newPresenter):
+					return
+			else:
+				_releasePresenterSafely(newPresenter)
+			if isinstance(error, BaseException):
+				reason = self._staticFailureReason(error, "mapping_failed")
+				if isinstance(error, SourceError) and error.reason in ("stale", "stale_endpoint"):
+					reason = "stale_endpoint"
+			else:
+				reason = self._staticFailureReason(
+					_ReasonProxy(str(error or "visual_unavailable")),
+					"visual_unavailable",
+				)
+			message = self._failureMessage(reason, ReadingMode.TICKER, context="continue")
+			self._restorePausedCheckpoint(oldCheckpoint, "continue_failed")
+			self._session.errorId = reason
+			self._counts["errors"] += 1
+			self._restoreOldSettingsFollow()
+			self._announce(message)
+			self._notifyState()
+			continueOutcome["done"] = True
+			continueOutcome["ok"] = False
+
 		try:
 			newSource = source.continue_after_snapshot(snapshot)
 			newSnapshot = newSource.load_snapshot(self._settings.maxSnapshotCharacters)
@@ -2859,82 +3183,160 @@ class ReadingController:
 				source=newSource,
 				snapshot=newSnapshot,
 			)
+			firstChunk = newSnapshot.chunks[0]
+
+			def applyContinue(pendingToken=None):
+				if pendingToken is not None and not self._operationIsCurrent(
+					pendingToken,
+					newPresenter,
+					oldPresenter,
+				):
+					return False
+				oldSource = self._source
+				oldSnapshot = self._snapshot
+				oldChunk = self._chunk
+				oldWordIndex = self._wordIndex
+				oldChunkIndex = self._chunkIndex
+				oldSession = (
+					self._session.mode,
+					self._session.state,
+					self._session.generation,
+					self._session.readerMode,
+					self._session.pausedReason,
+					self._session.errorId,
+					self._session.wordIndex,
+					self._session.chunkIndex,
+					self._session.snapshotTruncated,
+					self._session.snapshotCharacters,
+					self._session.speechAvailable,
+					self._session.speechReason,
+				)
+				oldUtteranceActive = self._utteranceActive
+				oldReturnAllowedValue = self._returnAllowed
+				try:
+					self._presenter = newPresenter
+					self._presenterReleased = False
+					self._source = newSource
+					self._snapshot = newSnapshot
+					self._chunk = firstChunk
+					self._wordIndex = 0
+					self._chunkIndex = 0
+					self._session.generation = int(getattr(newSource, "generation", 0))
+					self._session.wordIndex = 0
+					self._session.chunkIndex = self._chunkIndex
+					self._applySnapshotSession(newSnapshot)
+					self._session.state = ReadingState.PLAYING if continuePlaying else ReadingState.PAUSED
+					self._session.pausedReason = "" if continuePlaying else (oldPausedReason or "user")
+					self._session.errorId = ""
+					self._returnAllowed = oldReturnAllowed
+					if pendingToken is not None:
+						activate = getattr(newPresenter, "activate_after_show", None)
+						if callable(activate) and activate() is False:
+							raise RuntimeError("presenter unavailable")
+					if pendingToken is not None and not self._completePendingOperation(
+						pendingToken,
+						newPresenter,
+					):
+						raise RuntimeError("presenter unavailable")
+				except Exception:
+					self._presenter = oldPresenter
+					self._presenterReleased = False
+					self._source = oldSource
+					self._snapshot = oldSnapshot
+					self._chunk = oldChunk
+					self._wordIndex = oldWordIndex
+					self._chunkIndex = oldChunkIndex
+					(
+						self._session.mode,
+						self._session.state,
+						self._session.generation,
+						self._session.readerMode,
+						self._session.pausedReason,
+						self._session.errorId,
+						self._session.wordIndex,
+						self._session.chunkIndex,
+						self._session.snapshotTruncated,
+						self._session.snapshotCharacters,
+						self._session.speechAvailable,
+						self._session.speechReason,
+					) = oldSession
+					self._utteranceActive = oldUtteranceActive
+					self._returnAllowed = oldReturnAllowedValue
+					raise
+				self._counts["continues"] += 1
+				self._counts["snapshots"] += 1
+				self._counts["chunks"] += len(newSnapshot.chunks)
+				_releasePresenterSafely(oldPresenter)
+				reapplyFollow = getattr(newPresenter, "set_follow_magnifier", None)
+				if callable(reapplyFollow):
+					try:
+						reapplyFollow(self._followMagnifier)
+					except Exception:
+						pass
+				self._startTimers()
+				self._notifyState()
+				return True
+
+			stageAsync = getattr(newPresenter, "stage_async", None)
+			commitAsync = getattr(newPresenter, "commit_async", None)
+			if callable(stageAsync) and callable(commitAsync):
+				def afterContinueCommit(error):
+					if not self._operationIsCurrent(operationToken, newPresenter, oldPresenter):
+						return
+					if error is not None:
+						failContinue(error)
+						return
+					try:
+						if not applyContinue(operationToken):
+							return
+					except Exception as asyncError:
+						failContinue(asyncError)
+						return
+					continueOutcome["done"] = True
+					continueOutcome["ok"] = True
+
+				def afterContinueStage(error):
+					if not self._operationIsCurrent(operationToken, newPresenter, oldPresenter):
+						return
+					if error is not None:
+						failContinue(error)
+						return
+					try:
+						result = commitAsync(
+							afterContinueCommit,
+							playing=continuePlaying,
+							visible=True,
+						)
+					except Exception as asyncError:
+						failContinue(asyncError)
+						return
+					if result is False:
+						failContinue("visual_unavailable")
+
+				operationToken = self._beginPendingOperation(newPresenter, failContinue)
+				try:
+					scheduled = stageAsync(afterContinueStage, 0)
+				except Exception as asyncError:
+					failContinue(asyncError)
+					return False
+				if scheduled is False:
+					failContinue("visual_unavailable")
+					return False
+				if continueOutcome["done"]:
+					return continueOutcome["ok"]
+				return True
 			stageMethod = getattr(newPresenter, "stage", None)
 			if not callable(stageMethod) or stageMethod(0) is False:
 				raise RuntimeError("presenter unavailable")
 			commit = getattr(newPresenter, "commit", None)
 			if not callable(commit):
 				raise RuntimeError("presenter unavailable")
-			if commit(playing=wasPlaying, visible=True) is False:
+			if commit(playing=continuePlaying, visible=True) is False:
 				raise RuntimeError("presenter unavailable")
-			firstChunk = newSnapshot.chunks[0]
-			self._presenter = newPresenter
-			self._presenterReleased = False
-			self._source = newSource
-			self._snapshot = newSnapshot
-			self._chunk = firstChunk
-			self._wordIndex = 0
-			self._chunkIndex = 0
-			self._session.generation = int(getattr(newSource, "generation", 0))
-			self._session.wordIndex = 0
-			self._session.chunkIndex = self._chunkIndex
-			self._applySnapshotSession(newSnapshot)
-			self._session.state = ReadingState.PLAYING if wasPlaying else ReadingState.PAUSED
-			self._session.pausedReason = "" if wasPlaying else (oldPausedReason or "user")
-			self._session.errorId = ""
-			self._returnAllowed = oldReturnAllowed
-			self._counts["continues"] += 1
-			self._counts["snapshots"] += 1
-			self._counts["chunks"] += len(newSnapshot.chunks)
-			if oldPresenter is not None:
-				for methodName in ("release", "hide"):
-					method = getattr(oldPresenter, methodName, None)
-					if callable(method):
-						try:
-							method()
-						except Exception:
-							pass
-						if methodName == "release":
-							break
-			reapplyFollow = getattr(newPresenter, "set_follow_magnifier", None)
-			if callable(reapplyFollow):
-				try:
-					reapplyFollow(self._followMagnifier)
-				except Exception:
-					pass
-			self._startTimers()
-			self._notifyState()
+			applyContinue()
 			return True
 		except Exception as error:
-			if newPresenter is not None:
-				for methodName in ("release", "hide"):
-					method = getattr(newPresenter, methodName, None)
-					if callable(method):
-						try:
-							method()
-						except Exception:
-							pass
-						if methodName == "release":
-							break
-			reason = self._staticFailureReason(error, "mapping_failed")
-			if isinstance(error, SourceError) and error.reason in ("stale", "stale_endpoint"):
-				reason = "stale_endpoint"
-			if reason in ("stale", "stale_endpoint"):
-				message = _("The reading position is no longer available.")
-			elif reason in ("mapping_failed", "unrenderable"):
-				message = _("The reading position could not be mapped.")
-			else:
-				message = self._tickerFailureMessage(reason)
-			self._session.mode = ReadingMode.TICKER
-			self._session.state = ReadingState.PAUSED
-			self._session.pausedReason = (
-				oldPausedReason if oldState == ReadingState.PAUSED and oldPausedReason else "continue_failed"
-			)
-			self._session.errorId = reason
-			self._counts["errors"] += 1
-			self._restoreOldSettingsFollow()
-			self._announce(message)
-			self._notifyState()
+			failContinue(error)
 			return False
 
 	def _onTickerAnchor(self, presenter, linearIndex, chunkIndex, localWordIndex):
@@ -2968,6 +3370,10 @@ class ReadingController:
 		if presenter is not self._presenter or self._session.mode != ReadingMode.TICKER:
 			return
 		if self._session.state != ReadingState.PLAYING:
+			return
+		snapshot = self._snapshot
+		if snapshot is not None and getattr(snapshot, "truncated", False):
+			self._pauseAtSnapshotEnd()
 			return
 		self.stop("end", return_to_source=False)
 
@@ -3025,23 +3431,7 @@ class ReadingController:
 				self._speechEngine.unregister()
 		except Exception:
 			pass
-		self._releasePresenter()
-		self._source = None
-		self._snapshot = None
-		self._chunk = None
-		self._utteranceActive = False
-		self._invalidateSpeechToken()
-		self._ownCaretGuard.reset()
-		self._session.mode = None
-		self._session.state = ReadingState.STOPPED
-		self._session.generation = 0
-		self._session.readerMode = None
-		self._session.pausedReason = ""
-		self._session.errorId = ""
-		self._session.wordIndex = 0
-		self._session.chunkIndex = 0
-		self._session.snapshotTruncated = False
-		self._session.snapshotCharacters = 0
+		self._clearSession("", countError=False)
 		self._notifyState()
 
 	def shutdown_for_removal(self):

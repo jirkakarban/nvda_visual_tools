@@ -359,6 +359,27 @@ class InPlacePresenter:
 			except Exception:
 				log.debugWarning("Visual Tools: reading presenter settings update failed", exc_info=True)
 
+	def ownsWindowObject(self, obj):
+		lease = self._lease
+		handle = getattr(lease, "handle", None) if lease is not None else None
+		if not handle or obj is None:
+			return False
+		current = obj
+		for _ in range(8):
+			if current is None:
+				break
+			try:
+				candidate = getattr(current, "windowHandle", None)
+			except Exception:
+				candidate = None
+			if candidate and int(candidate) == int(handle):
+				return True
+			try:
+				current = getattr(current, "parent", None)
+			except Exception:
+				break
+		return False
+
 	def set_follow_magnifier(self, enabled):
 		self._followMagnifier = bool(enabled)
 		if not self._followMagnifier:

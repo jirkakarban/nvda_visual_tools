@@ -515,10 +515,12 @@ paused. When unavailable, a static error dialog explains the limitation without 
 speech mode, pause state, or source position.</li>
 <li><strong>Source caret mode:</strong> Virtual reading (default) keeps the application caret and NVDA
 review cursor unchanged. Follow source caret calls the text range's public caret update at chunk
-boundaries to obtain normal application scrolling; if the source emits competing caret events,
-the session falls back to Virtual reading instead of repeatedly pausing.</li>
+boundaries to obtain normal application scrolling; any other caret change is treated as a source
+change and pauses the session rather than being ignored.</li>
 <li><strong>Highlight:</strong> the acknowledged word or sentence is outlined with a solid
 configurable outline; multi-line ranges draw every visible rectangle without duplicates. If the
+synthesizer coalesces or omits word boundary callbacks, the session falls back to highlighting the
+whole current chunk and uses only chunk completion for progression instead of inventing timing. If the
 provider returns zero-height rectangles, line spacing or control font metrics are used as a
 fallback; if no usable rectangle exists, speech continues and the limitation is announced once.</li>
 <li><strong>Magnifier follow:</strong> when enabled, the add-on magnifier tracks the acknowledged
@@ -585,7 +587,8 @@ Reader</em> enabled, the same accessible window and controls fill the display in
 reduce surrounding visual noise; toggling the setting live switches between normal and full-screen
 presentation while keeping the reader focused. Escape closes the reader when its window or a control
 has focus. The reader takes focus on open; closing destroys it and releases its snapshot, restoring
-focus to the valid source window when the reader had focus.</p>
+focus to the source window only when the reader had focus, the source is still valid, and the same
+source window/application identity is present in the expected foreground context.</p>
 <ul>
 <li><strong>Structured snapshot:</strong> the bounded snapshot reads only whitelisted structure
 fields from NVDA's public <code>getTextWithFields</code> data: paragraphs, heading levels, list
@@ -596,7 +599,8 @@ the snapshot safely degrades to paragraphs without losing text. The snapshot cha
 <li><strong>Automatic mode:</strong> when <em>Read Document Reader aloud when speech is available</em>
 is enabled and NVDA speech mode Talk with a usable synthesizer/callback path is available, the
 reader speaks the snapshot chunk by chunk. The acknowledged word is highlighted with text
-attributes (never a moving selection), and automatic scrolling keeps it visible when enabled.
+attributes (never a moving selection), falling back to whole-chunk highlighting when word callbacks
+are coalesced or unavailable; automatic scrolling keeps the current range visible when enabled.
 Opening the reader does not pause itself on its own focus announcement. External speech pauses
 automatic reading at the frozen highlight without cancelling that speech; explicit Play revalidates
 speech availability and continues from the acknowledged word. A mid-session speech-mode or

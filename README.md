@@ -57,8 +57,9 @@ files.
 - `tests/` - pure-logic unit tests (`python -m unittest discover -s tests`).
 - `tools/build.ps1` - clean release bundle builder.
 - `tools/update-translations.ps1` - refresh `addon/locale/nvda.pot` and merge the Czech catalog.
-- `tools/logaudit/run.ps1` - log-privacy audit: runs the add-on at verbose logging over a window
-  with marker text and fails if application content appears in the log or config.
+- `tools/logaudit/run.ps1` - log-privacy audit: runs the add-on at verbose logging over a text
+  fixture, exercises Read from Here, Ticker, and Document Reader with unique markers, and fails if
+  application content appears in the log or config.
 - `tools/m0/`, `tools/m1/`, `tools/m3/`, `tools/m6/` - milestone scenario runners (dev tooling;
   not bundled). `tools/m0/` is **historical**: its `M0PROBE` hooks were spike scaffolding that no
   longer exists in the add-on; the executed evidence is recorded in `docs/M0_REPORT.md`.

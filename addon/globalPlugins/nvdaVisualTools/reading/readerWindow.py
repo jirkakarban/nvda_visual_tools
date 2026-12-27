@@ -2,6 +2,7 @@
 """B (Document Reader): ordinary accessible wx window and presenter (M9-T2/T3/T4)."""
 
 import ctypes
+from ctypes import wintypes
 import re
 
 import addonHandler
@@ -14,6 +15,26 @@ from logHandler import log  # noqa: E402
 from .model import ReaderDocument, ReaderMode  # noqa: E402
 
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _user32():
+	user32 = ctypes.WinDLL("user32", use_last_error=True)
+	user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+	user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+	user32.GetForegroundWindow.argtypes = []
+	user32.GetForegroundWindow.restype = wintypes.HWND
+	user32.IsWindow.argtypes = [wintypes.HWND]
+	user32.IsWindow.restype = wintypes.BOOL
+	user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+	user32.SetForegroundWindow.restype = wintypes.BOOL
+	return user32
+
+
+def _kernel32():
+	kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+	kernel32.GetCurrentProcessId.argtypes = []
+	kernel32.GetCurrentProcessId.restype = wintypes.DWORD
+	return kernel32
 
 
 class ReaderError(Exception):
@@ -546,6 +567,7 @@ class ReaderPresenter:
 		self._document = document
 		self._sourceObject = getattr(source, "object", None) or getattr(snapshot, "object", None)
 		self._sourceWindowHandle = getattr(self._sourceObject, "windowHandle", None)
+		self._sourceWindowIdentity = self._windowIdentity(self._sourceWindowHandle)
 		self._releasing = False
 		self._lastHighlight = None
 		self._lastHighlightChunk = None
@@ -595,9 +617,12 @@ class ReaderPresenter:
 	def show_position(self, chunk, wordIndex):
 		if self._window is None or self._document is None or self._mode != ReaderMode.AUTOMATIC:
 			return False
-		wordRange = self._document.wordRange(chunk, wordIndex)
-		if wordRange is None:
+		if wordIndex is None:
 			wordRange = self._document.chunkRange(chunk)
+		else:
+			wordRange = self._document.wordRange(chunk, wordIndex)
+			if wordRange is None:
+				wordRange = self._document.chunkRange(chunk)
 		if wordRange is None:
 			return False
 		start, end = wordRange
@@ -698,14 +723,93 @@ class ReaderPresenter:
 			except Exception:
 				pass
 
-	def _restoreSourceFocus(self, sourceObject, sourceHandle):
-		if not sourceHandle:
-			return False
+	def _windowIdentity(self, handle):
+		"""Return (threadId, processId) for a window handle, or None when unavailable."""
 		try:
-			user32 = ctypes.windll.user32
-			if not bool(user32.IsWindow(int(sourceHandle))):
-				return False
+			handle = int(handle or 0)
+			if handle <= 0:
+				return None
+			user32 = _user32()
+			processId = wintypes.DWORD(0)
+			threadId = int(
+				user32.GetWindowThreadProcessId(wintypes.HWND(handle), ctypes.byref(processId)),
+			)
+			if threadId <= 0 and processId.value == 0:
+				return None
+			return threadId, int(processId.value)
 		except Exception:
+			return None
+
+	def _foregroundProcessId(self):
+		try:
+			handle = int(_user32().GetForegroundWindow() or 0)
+		except Exception:
+			return None
+		if handle <= 0:
+			return 0
+		identity = self._windowIdentity(handle)
+		return identity[1] if identity is not None else None
+
+	def _currentProcessId(self):
+		try:
+			return int(_kernel32().GetCurrentProcessId())
+		except Exception:
+			return None
+
+	def _isWindowHandle(self, handle):
+		try:
+			return bool(_user32().IsWindow(wintypes.HWND(int(handle))))
+		except Exception:
+			return False
+
+	def _sourceRestoreStillValid(self, source, snapshot, sourceObject, sourceHandle):
+		if not sourceHandle or self._sourceWindowIdentity is None:
+			return False
+		if source is not None:
+			if getattr(source, "_invalidated", False):
+				return False
+			generation = getattr(snapshot, "generation", None) if snapshot is not None else None
+			validator = getattr(source, "isValidFor", None)
+			if generation is not None and callable(validator):
+				try:
+					if not bool(validator(generation)):
+						return False
+				except Exception:
+					return False
+			elif generation is not None:
+				sourceGeneration = getattr(source, "generation", None)
+				if sourceGeneration is not None:
+					try:
+						if int(sourceGeneration) != int(generation):
+							return False
+					except Exception:
+						return False
+		if sourceObject is not None:
+			objectHandle = getattr(sourceObject, "windowHandle", None)
+			if objectHandle:
+				try:
+					if int(objectHandle) != int(sourceHandle):
+						return False
+				except Exception:
+					return False
+		if not self._isWindowHandle(sourceHandle):
+			return False
+		identity = self._windowIdentity(sourceHandle)
+		if identity is None or identity != self._sourceWindowIdentity:
+			return False
+		foregroundPid = self._foregroundProcessId()
+		if not foregroundPid:
+			return False
+		allowed = {identity[1]}
+		currentPid = self._currentProcessId()
+		if currentPid is not None:
+			allowed.add(currentPid)
+		if foregroundPid not in allowed:
+			return False
+		return True
+
+	def _restoreSourceFocus(self, sourceObject, sourceHandle):
+		if not sourceHandle or not self._isWindowHandle(sourceHandle):
 			return False
 		setFocus = getattr(sourceObject, "setFocus", None) if sourceObject is not None else None
 		if callable(setFocus):
@@ -715,9 +819,7 @@ class ReaderPresenter:
 			except Exception:
 				pass
 		try:
-			user32 = ctypes.windll.user32
-			user32.SetForegroundWindow(int(sourceHandle))
-			return True
+			return bool(_user32().SetForegroundWindow(wintypes.HWND(int(sourceHandle))))
 		except Exception:
 			return False
 
@@ -747,16 +849,25 @@ class ReaderPresenter:
 		self._window = None
 		sourceObject = self._sourceObject
 		sourceHandle = self._sourceWindowHandle
+		canRestore = False
+		if hadFocus and sourceHandle:
+			canRestore = self._sourceRestoreStillValid(
+				self._source,
+				self._snapshot,
+				sourceObject,
+				sourceHandle,
+			)
 		self._settings = None
 		self._source = None
 		self._snapshot = None
 		self._document = None
 		self._sourceObject = None
 		self._sourceWindowHandle = None
+		self._sourceWindowIdentity = None
 		self._lastHighlight = None
 		self._lastHighlightChunk = None
 		self._lastHighlightWord = 0
-		if hadFocus and sourceHandle:
+		if canRestore:
 			self._restoreSourceFocus(sourceObject, sourceHandle)
 
 	def ownsWindowObject(self, obj):
