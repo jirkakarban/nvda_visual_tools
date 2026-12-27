@@ -730,8 +730,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			yield _Wait("ticker playing", lambda: controller.diagnostics()["state"] == "playing", 8.0)
 			yield _Wait("ticker painted", lambda: self._painted(coordinator, controller), 8.0)
 			yield from self._waitWords(controller, 1, 8.0)
-			savedWord = controller.diagnostics()["wordIndex"]
-			savedChunk = controller.diagnostics()["chunkIndex"]
 			lease = self._tickerLease(controller)
 			self._require(lease is not None, "lease exists")
 			nvdaCompat.screenCurtainEnabled = lambda: True
@@ -740,6 +738,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				lambda: controller.diagnostics()["state"] == "suspended",
 				3.0,
 			)
+			# Capture the frozen position after suspension: the curtain poll can take up to
+			# one 250 ms interval, during which the visual clock may legitimately cross a word.
+			savedWord = controller.diagnostics()["wordIndex"]
+			savedChunk = controller.diagnostics()["chunkIndex"]
 			self._check("curtainPausedReason", controller.diagnostics()["pausedReason"] == "screen_curtain")
 			self._require(controller._presenter is None, "presenter released on curtain")
 			yield _Wait("curtain lease released", lambda: lease.isReleased, 4.0)

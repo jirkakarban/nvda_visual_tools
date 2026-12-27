@@ -6,8 +6,9 @@ is recorded in `docs/M6_READING_REPORT.md`; M7 shared reading core + Read from H
 status is in `docs/M7_READING_REPORT.md` (verified on NVDA 2026.3.2, including live scenarios and
 30-minute soak); M8 Ticker implementation and verification are in `docs/M8_TICKER_REPORT.md`; M9
 Document Reader implementation and verification are in `docs/M9_READER_REPORT.md`.
-Design and approvals are in `docs/DESIGN.md`; execution evidence is in `docs/M0_REPORT.md` and
-`docs/SECURITY_AUDIT.md`.
+Combined M10 automated hardening, audits, packaging evidence, and remaining manual/release items
+are in `docs/M10_RELEASE_REPORT.md`. Design and approvals are in `docs/DESIGN.md`; execution
+evidence is in `docs/M0_REPORT.md` and `docs/SECURITY_AUDIT.md`.
 
 > **Disclaimer:** Visual Tools is an independent add-on and is not affiliated with or endorsed by
 > NV Access. The patent/IP notes in `docs/` are research notes, not legal advice.
@@ -21,12 +22,12 @@ Design and approvals are in `docs/DESIGN.md`; execution evidence is in `docs/M0_
 | M2 hardening | **done** (config fuzzing, CPU 30 ms, curtain, audit #1; 30-min soak) |
 | M3 highlighter | **done** (provider, rules, click-through overlay, failure recovery) |
 | M4 coordinator/UI | **done** (panels, rule editor, installTasks, profile guards) |
-| M5 release | **in progress** (docs, catalog, bundle, audit #2; manual matrix/Store pending) |
+| M5 release | **release candidate** (docs, catalog, bundle, audit #2; manual matrix/Store pending) |
 | M6 reading compatibility spike | **done** (NVDA 2026.3.2; `docs/M6_READING_REPORT.md`) |
 | M7 shared reading core + A (Read from Here) | **done** (automated checks + full v1 live regression 23/23 + 12 M7 live scenarios + 30-minute soak; `docs/M7_READING_REPORT.md`) |
 | M8 C (Ticker) | **done** (bounded snapshot/Continue, elapsed visual clock, native measurement/render strip, A/C switching, magnifier fixed strip, settings/help/localization, live scenarios + 30-minute visual soak; `docs/M8_TICKER_REPORT.md`) |
 | M9 B (Document Reader) | **done** (structured snapshot, accessible reflowed reader, optional synchronized speech, static Manual mode, A↔B/C↔B switching, settings/help/localization, live scenarios + 30-minute speech/window soak; `docs/M9_READER_REPORT.md`) |
-| M10 combined release | **designed, not started** (combined hardening/full matrix after M9; `docs/IMPLEMENTATION_PLAN.md` §13) |
+| M10 combined release | **automated hardening/audits complete; manual matrix and Store release pending** (`docs/M10_RELEASE_REPORT.md`) |
 
 See `CHANGELOG.md` for notable changes.
 
@@ -79,7 +80,8 @@ files.
   `M7_READING_REPORT.md` (shared reading core + Read from Here implementation and verification),
   `M8_TICKER_REPORT.md` (Ticker implementation, live verification and visual soak report),
   `M9_READER_REPORT.md` (Document Reader implementation, live verification and speech/window soak
-  report),
+  report), `M10_RELEASE_REPORT.md` (combined M10 automated verification, privacy/locale audits,
+  packaging and remaining manual/store gate),
   `ASSISTIVE_READING_MODE_RESEARCH.md` (commercial reading-mode and patent research),
   `ASSISTIVE_READING_MODES_DESIGN.md` (post-v1 A/C/B integration design; implementation M6–M10 in
   `IMPLEMENTATION_PLAN.md`),
@@ -90,10 +92,11 @@ files.
 - Python 3.13.17, Git 2.56.1, 7-Zip 26.06, VS Code 1.149.1.
 - GNU gettext 1.0 (`msgfmt`, `xgettext`, `msgmerge`); NVDA also bundles `msgfmt.exe` in
   `miscDeps\tools`.
-- NVDA 2026.3.2 installed for testing. The manifest uses the three-part API format:
-  `minimumNVDAVersion = 2026.1.0` and `lastTestedNVDAVersion = 2026.2.0` (the newest value in
-  `nvdaAPIVersions.json` at release time), while the manual integration pass covered NVDA 2026.1,
-  2026.2, and 2026.3.2.
+- NVDA 2026.3.3 installed for automated release checks. The manifest uses the three-part API
+  format: `minimumNVDAVersion = 2026.1.0` and `lastTestedNVDAVersion = 2026.2.0` (the newest
+  value in `nvdaAPIVersions.json`; keep this field within the published API-version list until
+  the Add-on Store publishes a newer one), while the manual integration pass covered NVDA 2026.1,
+  2026.2, and 2026.3.2 and the M10 automated pass used 2026.3.3.
 
 ## Build
 
@@ -142,7 +145,7 @@ are `tools/reading/run.ps1` for Read from Here (A), `tools/ticker/run.ps1` for T
 timestamped directory in `%TEMP%\opencode\vt-verify-run-*`; the command exits non-zero if any step
 fails. Physical multi-monitor/DPI rendering, secure-desktop/UAC behavior, real Add-on Manager GUI
 install/uninstall, and native Czech proofreading still require the manual matrix in
-`docs/M5_REPORT.md`.
+`docs/M5_REPORT.md` and `docs/M10_RELEASE_REPORT.md`.
 
 ## Localization
 
@@ -174,12 +177,13 @@ Binding security rules live in docs/DESIGN.md §17 (guardrail 7). Summary: no `e
 config data (JSON + schema validation only), no subprocess/network/telemetry/self-update code, no
 Windows hooks or input synthesis, click-through outline overlays, secure-desktop pause, system DLLs
 only, no screen content ever stored or sent. A forbidden-construct audit runs at M2, at M5 before
-add-on store submission, and at every NVDA release (see docs/UPSTREAM.md).
+add-on store submission, at M10 (reading release audit #4), and at every NVDA release (see
+docs/UPSTREAM.md).
 
 Log privacy: the add-on logs only feature states, settings values, booleans, coordinates,
 rectangles, context names, and static error identifiers — never object names, window titles,
-document text, clipboard, speech, or file paths. Verified by `tools/logaudit/run.ps1`; see
-`docs/SECURITY_AUDIT.md` audit #3.
+document text, clipboard, speech, or file paths. Verified by `tools/logaudit/run.ps1` across
+Read from Here, Ticker, and Document Reader; see `docs/SECURITY_AUDIT.md` audits #3 and #4.
 
 Patent/IP: new features must avoid patented UX signatures and algorithms (RSVP/ORP, colour-gradient
 line guidance, generated accessibility frames, media speech-mark pipelines, OCR, eye tracking).
@@ -211,8 +215,11 @@ magnifier, and combined startup/termination; built-in coexistence; Czech speech 
 Screen Curtain hide/stop/restore; Notepad++ edit, Calculator UIA, Edge and Firefox browse mode,
 and Firefox MathCAT math navigation; portable default `userConfig`; live settings-panel
 construction in English and Czech; and Add-on Store removal with config cleanup and built-in
-restore. Still manual-only: 150/200% DPI, dual monitor/negative coordinates, secure desktop/UAC,
-Office/Java/OCR content, full keyboard panel walkthrough, Store submission, and translator review.
+restore. The 2026-12-27 M10 automated pass re-ran the installed NVDA 2026.3.3 release suite and
+the isolated A/C/B live harnesses; details and remaining manual-only rows (150/200% DPI, physical
+dual monitor/negative coordinates, secure desktop/UAC, Office/Java/OCR content, real Input
+Gestures GUI, real Add-on Manager uninstall, Store submission, and native Czech proofreading) are
+in `docs/M10_RELEASE_REPORT.md`.
 
 For manual testing, install the built `.nvda-addon` (or copy the contents of `addon/` to
 `%APPDATA%\nvda\addons\nvdaVisualTools`) and restart NVDA.

@@ -124,3 +124,13 @@ Updated `tests/test_ticker.py` adds measured-width constant-velocity clock/prese
 metrics cache/reference-width/fallback coverage, and metric failure fail-closed cleanup; full
 automated suite and build verification are re-run for this fix. Design §7.2 and both help pages
 describe the constant-velocity timing.
+
+## 6. M10 automated re-verification (2026-12-27)
+
+On installed NVDA 2026.3.3, all seven M8 Ticker scenarios were re-run through
+`tools\ticker\run.ps1` and passed (`smoke`, `continue`, `curtain`, `magnifier`, `leases`,
+`privacy`, `source-close`). The test-only WinForms fixture now declares DPI awareness before
+creating its form for deterministic coordinates at non-100% scaling. The Ticker curtain probe
+also now records the frozen word/chunk after the 250 ms Screen Curtain poll suspends the clock
+instead of racing it at 240 WPM; the `curtain` check passes on re-run. See
+`M10_RELEASE_REPORT.md`.

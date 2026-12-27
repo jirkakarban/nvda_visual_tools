@@ -512,7 +512,7 @@ class DocumentationTests(unittest.TestCase):
 	REQUIRED_TEXT = {
 		"en": (
 			"Windows 10 or 11",
-			"2026.3.2",
+			"2026.3.3",
 			"NVDA+shift+w",
 			"Enable Visual Tools magnifier",
 			"Enable outline highlighting",
@@ -547,7 +547,7 @@ class DocumentationTests(unittest.TestCase):
 		),
 		"cs": (
 			"Windows 10 nebo 11",
-			"2026.3.2",
+			"2026.3.3",
 			"NVDA+shift+w",
 			"Povolit lupu Vizuálních nástrojů",
 			"Povolit zvýrazňování obrysů",
@@ -687,6 +687,20 @@ class SecurityScanTests(unittest.TestCase):
 		fixture = (ROOT / "tools/logaudit/fixture.ps1").read_text(encoding="utf-8")
 		self.assertIn("System.Windows.Forms.TextBox", fixture)
 		self.assertIn("Document Reader", fixture)
+
+	def test_live_ui_fixtures_declare_dpi_awareness(self):
+		# WinForms fixtures must match NVDA's DPI-awareness so screen coordinates, Edit
+		# boundingRects, and screenshot assertions agree at non-100% display scaling.
+		for relative in (
+			"tools/reading/text_fixture.ps1",
+			"tools/ticker/text_fixture.ps1",
+			"tools/reader/text_fixture.ps1",
+			"tools/logaudit/fixture.ps1",
+			"tools/m3/button.ps1",
+			"tools/m3/run.ps1",
+		):
+			text = (ROOT / relative).read_text(encoding="utf-8")
+			self.assertIn("SetProcessDPIAware", text, relative)
 
 	def test_forbidden_constructs(self):
 		hits = []

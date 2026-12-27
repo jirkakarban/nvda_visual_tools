@@ -1,14 +1,20 @@
 # Assistive reading modes — integration design (v0.4, post-M6 compatibility update)
 
-> **Status:** proposed post-v1 design, not implemented. Reading work starts only after the v1
-> release baseline is frozen and the M6 compatibility spike is accepted. Task-level work is in
-> `IMPLEMENTATION_PLAN.md` M6–M10; executed M6 evidence is in `M6_READING_REPORT.md`.
-> **Basis:** `ASSISTIVE_READING_MODE_RESEARCH.md` options **A → C → B**, NVDA 2026.3.2 public APIs,
-> `DESIGN.md` D1–D7 and §17. No OCR, audio export, private NVDA imports, or patented UX signatures.
+> **Status:** implemented for M7–M9 (Read from Here, Ticker, Document Reader) on
+> `feature/assistive_reading`; M10 automated hardening/verification is recorded in
+> `M10_RELEASE_REPORT.md`, while the manual environment matrix and Add-on Store release remain
+> pending. Task-level work is in `IMPLEMENTATION_PLAN.md` M6–M10; executed evidence is in
+> `M6_READING_REPORT.md`, `M7_READING_REPORT.md`, `M8_TICKER_REPORT.md`, and `M9_READER_REPORT.md`.
+> **Basis:** `ASSISTIVE_READING_MODE_RESEARCH.md` options **A → C → B**, NVDA 2026.3.2 public APIs
+> (automated re-verification on NVDA 2026.3.3), `DESIGN.md` D1–D7 and §17. No OCR, audio export,
+> private NVDA imports, or patented UX signatures.
 > **Date:** 2026-12-12; **v0.2:** corrected after API/lifecycle feasibility review.
 > **v0.3:** magnifier and reading share one **Visual Tools** settings category.
 > **v0.4:** M6 findings incorporated (profile identity, zero-height rectangles, password-capability
 > gap, speech callback/thread behavior, wx reader control choice and shared renderer evidence).
+> **v0.4 post-implementation note:** the pre-release shortcut audit changed the default reading
+> gestures to H/B/V/Enter/X (see §3.1 and `SHORTCUT_AUDIT.md`), and full-screen Ticker/Document
+> Reader variants were added before release (§7.2–§7.3).
 
 ## 1. Product decisions
 

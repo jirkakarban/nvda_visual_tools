@@ -19,6 +19,7 @@ using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public class M7Focus {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
@@ -45,6 +46,10 @@ public class M7Focus {
   }
 }
 "@
+# Match NVDA's DPI-awareness so NVDA's boundingRects point queries and the WinForms client
+# coordinates agree at non-100% display scaling. Without this, WinForms window coordinates are
+# virtualized while NVDA's EditTextInfo point lookup is physical, causing LookupError at 125% DPI.
+[M7Focus]::SetProcessDPIAware() | Out-Null
 
 if (-not $ReadyFile) {
   $root = Join-Path $env:TEMP "opencode\nvda-m7"

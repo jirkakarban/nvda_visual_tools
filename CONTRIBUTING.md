@@ -19,7 +19,7 @@ it under those terms. No separate CLA is required.
 ## Development environment
 
 - Windows 10 or 11 x64, Python 3.13, Git, and PowerShell.
-- NVDA 2026.3.2 for live checks (portable or another installed version can be selected with
+- NVDA 2026.3.3 for live checks (portable or another installed version can be selected with
   `-NvdaExe`).
 - GNU gettext (`msgfmt.exe`); the build and live probe also look for the copy bundled with NVDA in
   `miscDeps\tools`.

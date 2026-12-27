@@ -20,12 +20,24 @@ and GitHub release tags.
 - English and Czech localization for the interface, announcements, manifest, and help pages.
 - Automated unit/release/security checks, isolated live NVDA verification scripts, and Windows CI.
 
+- Assistive reading modes: Read from Here (in-place outline, speech synchronization, magnifier
+  follow), Ticker (single-line visual ticker with bounded snapshots, Continue after snapshot,
+  constant measured scroll velocity, and full-screen variant), and Document Reader (accessible
+  reflowed reader with automatic speech, static Manual mode, and full-screen variant), sharing
+  one session, transactional switching, source mappings, Reading settings, localized help, and
+  the Visual Tools settings category.
+- M10 automated hardening: release/live regression coverage, log-privacy audit across A/C/B,
+  catalog/help and forbidden-construct audits, DPI-aware live fixtures (including the M3/M7/M8/M9
+  and log-audit harnesses) with a frozen-position Ticker curtain probe, and release bundle
+  verification; see `docs/M10_RELEASE_REPORT.md`.
+
 ### Notes
 
 - The manual environment matrix and Add-on Store submission are still pending before the final
-  1.0.0 release; see `docs/M5_REPORT.md`.
-- Post-v1 reading modes A/C/B are designed but not implemented; see
-  `docs/ASSISTIVE_READING_MODES_DESIGN.md`.
+  1.0.0 release; see `docs/M5_REPORT.md` and `docs/M10_RELEASE_REPORT.md`.
+- Reading features follow `docs/ASSISTIVE_READING_MODES_DESIGN.md` and `docs/IMPLEMENTATION_PLAN.md`
+  M6–M10; full-screen Ticker/Document Reader variants and the collision-audited H/B/V/Enter/X
+  reading defaults are included in this release candidate.
 
 ## Unreleased
 

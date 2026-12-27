@@ -20,6 +20,7 @@ using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public class M7Focus {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
@@ -46,6 +47,7 @@ public class M7Focus {
   }
 }
 "@
+[M7Focus]::SetProcessDPIAware() | Out-Null
 
 if (-not $ReadyFile) {
   $root = Join-Path $env:TEMP "opencode\nvda-m7"

@@ -16,6 +16,14 @@ param(
 $ErrorActionPreference = "Stop"
 . (Join-Path (Split-Path $PSScriptRoot -Parent) "verify\common.ps1")
 Assert-NvdaExecutable $NvdaExe
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class VtDpiAwareness {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+}
+"@
+[VtDpiAwareness]::SetProcessDPIAware() | Out-Null
 $script:failures = New-Object System.Collections.Generic.List[string]
 $script:followPassed = $false
 $script:clickThroughPassed = $false

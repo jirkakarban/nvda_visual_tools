@@ -287,6 +287,13 @@ one session.
 
 ## 13. M10 — Combined reading hardening and feature release
 
+> **Status (2026-12-27):** M10 automated hardening, audits, and packaging checks complete on
+> `feature/assistive_reading` on installed NVDA 2026.3.3 (unit/static/release suite, full live
+> v1/logaudit/panel verification, all M7–M9 functional reading harnesses, catalog/help audits,
+> privacy audit #4, and clean bundle inspection). The manual environment matrix, Add-on Store
+> submission, and tag/push remain pending; evidence and the exact remaining gates are in
+> `M10_RELEASE_REPORT.md`.
+
 **Entry:** M7–M9 complete. **Exit:** the combined reading acceptance criteria and all v1 regressions
 pass; the feature release is packaged with current NVDA compatibility metadata.
 

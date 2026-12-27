@@ -13,8 +13,8 @@ It is a living document: update it at every NVDA release and before every add-on
 
 | Item | Value |
 |---|---|
-| NVDA version | 2026.1, 2026.2, 2026.3.2 runtime-tested (portable) and 2026.3.2 installed; 2026.3.1 historical M0 baseline |
-| Source reference | `nvaccess/nvda` `release-2026.3.2` tag for post-review checks (M0/highlighter v0.5 used `release-2026.3.1`) |
+| NVDA version | 2026.1, 2026.2, 2026.3.2 runtime-tested (portable) and 2026.3.2 installed; M10 automated reading/v1 release checks on installed 2026.3.3; 2026.3.1 historical M0 baseline |
+| Source reference | `nvaccess/nvda` `release-2026.3.2` tag for post-review checks; `release-2026.3.3` checked for the M10 automated reading verification (M0/highlighter v0.5 used `release-2026.3.1`) |
 | License | GPL-2.0-or-later |
 
 ## Derived files
@@ -65,7 +65,7 @@ See `M0_REPORT.md` for evidence.
 | `winUser.peekMessage` / `getMessage` / `translateMessage` / `dispatchMessage` + Win32 `PostThreadMessageW`/`PostQuitMessage` | public NVDA helpers + documented OS API | One lazy add-on render thread message loop and cooperative window teardown (M6-T4/M7-T4) | Renderer leases fail closed; no painting on the main thread |
 | `winGDI.gdiPlusInitialize` / `gdipToken` (guarded through `nvdaCompat`) | public | Shared renderer GDI+ initialization and one capped recovery after an independent token termination (M6-T4/M7-T4) | Paint fails closed without add-on GDI+ termination; never call `gdiPlusTerminate` |
 | `config.post_configProfileSwitch(prevConf=...)`, `pre_configReset`, `post_configReset` | public | Reading pause and per-profile suppression; no pre-profile hook exists (M6-T1/T4) | Previous-profile snapshots remain memory-only; fail closed on reset |
-| `wx.TextCtrl` with `TE_MULTILINE \| TE_READONLY \| TE_RICH2` (wx.richtext is unavailable in NVDA 2026.3.2) | public | B reader surface, non-selection styling, geometry and auto-scroll (M6-T5) | Use ordinary read-only text control with chunk navigation if styling unavailable |
+| `wx.Frame` and `wx.TextCtrl` with `TE_MULTILINE \| TE_READONLY \| TE_RICH2` (wx.richtext is unavailable in NVDA 2026.3.2) | public | B reader window/surface, non-selection styling, geometry, auto-scroll, full-screen presentation and focus return (M6-T5/M9) | Use ordinary framed read-only text control with chunk navigation if styling/full-screen unavailable |
 | Win32 `gdi32.GetTextExtentPoint32W`/`CreateFontW`/`TextOutW` local prototypes (GDI+ text functions also present) | documented OS API | Native Unicode measurement and visible-run rendering on the render thread (M6-T4) | Refuse C / preserve previous view if no readable measurement |
 | `_magnifier` | **not used (Option A)** | — | — |
 
@@ -83,5 +83,8 @@ See `M0_REPORT.md` for evidence.
 - Runtime dependencies: Python standard library + NVDA public APIs only. **No third-party packages,
   no bundled native binaries, no network code, no self-update mechanism.**
 - System DLLs are loaded only via NVDA `winBindings` or standard system search (no DLL planting).
-- The §17.4 forbidden-construct audit runs at M2, at M5 before add-on store submission, and at every
-  NVDA release (§16.6). Record audit results alongside this file each release.
+- The §17.4 forbidden-construct audit runs at M2, at M5 before add-on store submission, at M10
+  (reading release audit #4), and at every NVDA release (§16.6). Record audit results alongside this
+  file each release; see `M10_RELEASE_REPORT.md` and `SECURITY_AUDIT.md` audit #4. The manifest
+  `lastTestedNVDAVersion` stays at `2026.2.0`, the newest published `nvdaAPIVersions.json` API
+  value, while automated M10 verification ran on NVDA 2026.3.3.

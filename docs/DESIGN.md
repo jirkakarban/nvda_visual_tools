@@ -2,8 +2,9 @@
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). M0–M4 are implemented; M5 release evidence remains
-> the v1 gate. Post-v1 reading modes A/C/B are designed in `ASSISTIVE_READING_MODES_DESIGN.md` and
-> planned as M6–M10; their implementation requires the separate M6 compatibility gate.
+> the v1 gate. Post-v1 reading modes A/C/B are specified in `ASSISTIVE_READING_MODES_DESIGN.md` and
+> implemented through M6–M9; M10 automated hardening/release verification is recorded in
+> `M10_RELEASE_REPORT.md`, with the manual environment matrix and store submission still pending.
 > Review basis: NVDA 2026.3.1 installed build plus `nvaccess/nvda` `release-2026.3.1` tag sources
 > (highlighter review v0.5 verified against the exact release, not master).
 > Revision history: v0.1 draft; v0.2 post-review corrections; v0.3 decisions resolved + fix matrix +

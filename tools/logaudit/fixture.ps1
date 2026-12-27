@@ -17,6 +17,7 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public class LogAuditFixtureFocus {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
@@ -77,10 +78,13 @@ public class LogAuditFixtureFocus {
   }
 }
 "@
+[LogAuditFixtureFocus]::SetProcessDPIAware() | Out-Null
 $form = New-Object System.Windows.Forms.Form
 $form.Text = $Title
-$form.Width = 640
-$form.Height = 280
+# Wide enough that all unique markers remain on one physical line after DPI awareness
+# and font scaling, so the first Read from Here sentence chunk covers every marker.
+$form.Width = 1100
+$form.Height = 320
 $form.StartPosition = "CenterScreen"
 $box = New-Object System.Windows.Forms.TextBox
 $box.Multiline = $true

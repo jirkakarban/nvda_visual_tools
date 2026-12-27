@@ -131,3 +131,11 @@ entries except the privacy scenario's documented positive control:
 
 M9 gate criteria are met on NVDA 2026.3.2 for the automated and live fixture scope above; the
 remaining manual application/DPI items are recorded in §3 as release-matrix follow-ups.
+
+## 5. M10 automated re-verification (2026-12-27)
+
+On installed NVDA 2026.3.3, all nine M9 Document Reader scenarios were re-run through
+`tools\reader\run.ps1` and passed (`auto`, `manual`, `fallback`, `events`, `switch`,
+`manual-switch`, `magnifier`, `source-close`, `privacy`). The test-only WinForms fixture now
+declares DPI awareness before creating its form for deterministic coordinates at non-100%
+scaling; see `M10_RELEASE_REPORT.md`.

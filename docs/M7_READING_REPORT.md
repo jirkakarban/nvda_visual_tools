@@ -158,3 +158,19 @@ text is refused with the existing generic unavailable announcement instead of si
 reasons. Help pages document the Firefox browse-buffer prerequisite (refocus or reload the page
 once after starting NVDA on an already-focused page). `tests/test_reading_core.py` covers
 placeholder-only rejection.
+
+## 6. M10 automated re-verification (2026-12-27)
+
+On installed NVDA 2026.3.3, all 12 functional M7 Read from Here scenarios were re-run through
+`tools\reading\run.ps1` and passed: `smoke`, `finish`, `follow-caret`, `protected`,
+`speech-unavailable`, `curtain`, `magnifier`, `leases`, `privacy`, `espeak`, `sapi5`, and
+`speech-events`. The `magnifier` scenario passed with the current add-on and exercised the real
+reading-target transform, manual-pan latch, explicit follow, secure-desktop suspension, and
+clean teardown.
+
+The test-only WinForms fixture now calls `SetProcessDPIAware()` before creating its form. Without
+this, at 125% display scaling the PowerShell process reported virtualized coordinates while
+NVDA's `EditTextInfo` point queries and outline rectangles were physical, causing the fixture's
+`boundingRects` call to raise `LookupError` (`Point with client coordinates x=-1, y=-1 ...`) even
+though production reading code was correct. The same DPI-awareness fix was applied to the
+other live WinForms fixtures and `tools\m3\run.ps1`; see `M10_RELEASE_REPORT.md`.
