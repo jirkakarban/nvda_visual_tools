@@ -126,20 +126,9 @@ try:
 except Exception:
 	_magnificationDll = None
 
-_dllMagGetFullscreenTransform = None
 _dllMagSetFullscreenTransform = None
 _dllMagSetInputTransform = None
 if _magnificationDll is not None:
-	try:
-		_dllMagGetFullscreenTransform = _magnificationDll.MagGetFullscreenTransform
-		_dllMagGetFullscreenTransform.argtypes = [
-			ctypes.POINTER(ctypes.c_float),
-			ctypes.POINTER(ctypes.c_int),
-			ctypes.POINTER(ctypes.c_int),
-		]
-		_dllMagGetFullscreenTransform.restype = ctypes.c_int
-	except Exception:
-		_dllMagGetFullscreenTransform = None
 	try:
 		_dllMagSetFullscreenTransform = _magnificationDll.MagSetFullscreenTransform
 		_dllMagSetFullscreenTransform.argtypes = [ctypes.c_float, ctypes.c_int, ctypes.c_int]
@@ -278,25 +267,10 @@ def objectFromFocusedWindow(hwnd):
 		return None
 
 
-#: Optional read-only transform probe. A non-neutral result is a best-effort conflict
-#: signal. A failure is inconclusive.
-def magnifierTransform():
-	"""Return (level, xOffset, yOffset) for an active full-screen magnifier, or None."""
-	if _dllMagGetFullscreenTransform is None:
-		return None
-	try:
-		level = ctypes.c_float()
-		xOffset = ctypes.c_int()
-		yOffset = ctypes.c_int()
-		if not _dllMagGetFullscreenTransform(
-			ctypes.byref(level),
-			ctypes.byref(xOffset),
-			ctypes.byref(yOffset),
-		):
-			return None
-		return level.value, xOffset.value, yOffset.value
-	except Exception:
-		return None
+#: The former raw-DLL full-screen transform probe was removed: MagGetFullscreenTransform
+#: fails unless MagInitialize ran on the calling thread, and calling it from a probe would
+#: disturb the process-global magnification session shared with Screen Curtain. Conflict
+#: detection uses the Windows Magnifier window scan only.
 
 
 #: GDI+ SmoothingModeNone. Not exported by winBindings.gdiplus on 2026.3.1; declare the documented

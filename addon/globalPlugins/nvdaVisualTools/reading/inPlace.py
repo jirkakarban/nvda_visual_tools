@@ -129,7 +129,10 @@ class InPlacePresenter:
 			try:
 				announce(message)
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _announce failed",
+					exc_info=True,
+				)
 
 	def prepare(self, *, settings, source=None):
 		self._settings = settings
@@ -145,7 +148,10 @@ class InPlacePresenter:
 				try:
 					begin()
 				except Exception:
-					pass
+					log.debugWarning(
+						"Visual Tools: prepare failed",
+						exc_info=True,
+					)
 
 	def _ensureLease(self):
 		if self._lease is not None:
@@ -242,7 +248,10 @@ class InPlacePresenter:
 			try:
 				self._magnifier.clearReadingTarget()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _applyMagnifierTarget failed",
+					exc_info=True,
+				)
 			return
 		try:
 			result = self._magnifier.setReadingTarget(rect)
@@ -280,7 +289,10 @@ class InPlacePresenter:
 					if scroll(chunk):
 						rects = self._rectsForInfo(highlightInfo, chunk)
 				except Exception:
-					pass
+					log.debugWarning(
+						"Visual Tools: show failed",
+						exc_info=True,
+					)
 		if granularity != "none" and highlightInfo is not None and not rects:
 			self._showVisualLimitationOnce()
 		if granularity == "none":
@@ -323,12 +335,18 @@ class InPlacePresenter:
 			try:
 				self._lease.hide()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: hide failed",
+					exc_info=True,
+				)
 		if self._magnifier is not None:
 			try:
 				self._magnifier.clearReadingTarget()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: hide failed",
+					exc_info=True,
+				)
 
 	def _releaseLease(self):
 		lease = self._lease
@@ -337,7 +355,10 @@ class InPlacePresenter:
 			try:
 				lease.release()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _releaseLease failed",
+					exc_info=True,
+				)
 
 	def release(self):
 		self.hide()
@@ -394,6 +415,9 @@ class InPlacePresenter:
 				try:
 					method()
 				except Exception:
-					pass
+					log.debugWarning(
+						"Visual Tools: follow_reading_position failed",
+						exc_info=True,
+					)
 		self._followMagnifier = True
 		self._applyMagnifierTarget(self._lastRect)

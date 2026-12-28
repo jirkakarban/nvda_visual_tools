@@ -209,7 +209,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 						"modeRadio",
 						"intervalSpin",
 						"overviewSpin",
-						"conflictChoice",
 						"announceCheck",
 						"restoreButton",
 						"readingSection",
@@ -228,7 +227,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"zoomValue": visualPanel.zoomSpin.GetValue() if hasattr(visualPanel, "zoomSpin") else None,
 				"filterChoices": visualPanel.filterChoice.GetStrings() if hasattr(visualPanel, "filterChoice") else [],
 				"modeChoices": visualPanel.modeRadio.GetStrings() if hasattr(visualPanel, "modeRadio") else [],
-				"conflictChoices": visualPanel.conflictChoice.GetStrings() if hasattr(visualPanel, "conflictChoice") else [],
 			}
 
 			highlighterPanel, highlighterMadeInInit = _buildPanel(

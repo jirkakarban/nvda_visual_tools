@@ -5,6 +5,26 @@
 > and release review remain pending. This report records the automated M10 scope; historical
 > M7–M9 evidence remains in `M7_READING_REPORT.md`, `M8_TICKER_REPORT.md`, and
 > `M9_READER_REPORT.md`.
+>
+> **Post-review hardening (2026-12-28):** a four-part code review (reading, magnifier, core/UI,
+> test coverage) drove a follow-up hardening pass — event-driven magnifier tracking (200 ms
+> safety poll + slow-query backoff), adaptive highlighter polling (100→400 ms idle decay),
+> debounced keystroke settings saves, off-primary-display announcement, magnifier reset-failure
+> escalation, mid-session highlighter render-fault recovery, input-transform degradation, a
+> WM_PAINT-storm guard, and a full swallowed-exception logging sweep (no content in any log
+> message). Product decisions applied: Document Reader keeps reading its saved copy when the
+> source changes but announces it once; the dead transform conflict probe was removed (it
+> requires `MagInitialize`, which would disturb the shared magnification session) and conflict
+> detection now always uses the Windows Magnifier window check, re-scanned about every five
+> seconds while running and skipping the Magnification API's own in-process host window;
+> uninstall preserves suppression snapshots of profiles whose restore failed. Final tree
+> evidence (2026-12-28, NVDA 2026.3.3): **423 unit/static/release tests pass**;
+> `tools\verify\run.ps1` **27/27 PASS** including the four new live scenarios (synth switch
+> mid-utterance, removal while reading, live Ticker/Reader settings; logs:
+> `%TEMP%\opencode\vt-verify-run-20261228-014427\`); all **32 reading/ticker/reader scenarios
+> pass** (logs: `%TEMP%\opencode\vt-final-verification-3\`); 279 translated messages
+> (`msgfmt --check` pass); bundle rebuilt `nvdaVisualTools-1.0.0.nvda-addon` (193,616 bytes,
+> 38 entries, SHA-256 `1fbc78cfc636c96b21a9513aa31465680dc4fd871d4de5a5bdddc490b120c802`).
 
 ## 1. Environment
 

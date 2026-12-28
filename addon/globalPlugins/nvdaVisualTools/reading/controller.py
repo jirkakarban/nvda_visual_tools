@@ -72,7 +72,7 @@ class _SessionCheckpoint:
 	readerMode: object
 
 
-def _releasePresenterSafely(presenter):
+def _releasePresenterSafely(presenter, logger=None):
 	if presenter is None:
 		return
 	for methodName in ("release", "hide"):
@@ -81,7 +81,12 @@ def _releasePresenterSafely(presenter):
 			try:
 				method()
 			except Exception:
-				pass
+				if logger is not None:
+					logger.debugWarning(
+						"Visual Tools: reading presenter %s failed",
+						methodName,
+						exc_info=True,
+					)
 			if methodName == "release":
 				break
 
@@ -125,7 +130,11 @@ class ReadingController:
 			try:
 				self._speechEngine.register()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: reading speech engine registration failed",
+						exc_info=True,
+					)
 		self._settings = self._loadSettings()
 		self._followMagnifier = bool(self._settings.followMagnifier)
 		self._session = ReadingSession(sessionId=0, mode=None)
@@ -151,6 +160,7 @@ class ReadingController:
 		self._resuming = False
 		self._shutdown = False
 		self._dialogOpen = False
+		self._readerStaleAnnounced = False
 		self._expectedSourceEventDeadline = 0.0
 		self._expectedSourceObject = None
 		self._expectedSourceHandles = set()
@@ -224,7 +234,10 @@ class ReadingController:
 			callback(self.diagnostics())
 		except Exception:
 			if self._logger is not None:
-				self._logger.debug("Visual Tools: reading state listener failed")
+				self._logger.debugWarning(
+					"Visual Tools: reading state listener failed",
+					exc_info=True,
+				)
 
 	def _announce(self, message):
 		callback = self._announceCallback
@@ -234,7 +247,10 @@ class ReadingController:
 			self.runOwnAnnouncement(lambda: callback(message))
 		except Exception:
 			if self._logger is not None:
-				self._logger.debug("Visual Tools: reading announcement failed")
+				self._logger.debugWarning(
+					"Visual Tools: reading announcement failed",
+					exc_info=True,
+				)
 
 	def runOwnAnnouncement(self, callback):
 		"""Run an add-on status announcement under the speech engine re-entrancy guard."""
@@ -244,7 +260,10 @@ class ReadingController:
 				return runner(callback)
 			except Exception:
 				if self._logger is not None:
-					self._logger.debug("Visual Tools: reading announcement guard failed")
+					self._logger.debugWarning(
+						"Visual Tools: reading announcement guard failed; announcing directly",
+						exc_info=True,
+					)
 		return callback()
 
 	def _runModalDialog(self, callback):
@@ -279,7 +298,10 @@ class ReadingController:
 					return
 				except Exception:
 					if self._logger is not None:
-						self._logger.debug("Visual Tools: reading error dialog failed")
+						self._logger.debugWarning(
+							"Visual Tools: reading error dialog failed; announcing instead",
+							exc_info=True,
+						)
 			self._announce(message)
 		finally:
 			self._dialogOpen = False
@@ -289,7 +311,11 @@ class ReadingController:
 					try:
 						restore(pauseState)
 					except Exception:
-						pass
+						if self._logger is not None:
+							self._logger.debugWarning(
+								"Visual Tools: could not restore the global speech pause state",
+								exc_info=True,
+							)
 
 	def _callPresenterFactory(self, factory, mode):
 		acceptsMode = True
@@ -394,7 +420,11 @@ class ReadingController:
 			try:
 				hide()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: _hidePresenter failed",
+						exc_info=True,
+					)
 
 	def _presenterHasFocus(self, presenter):
 		if presenter is None:
@@ -491,14 +521,18 @@ class ReadingController:
 			# Closing a focused Document Reader may restore source focus and emit one
 			# expected foreground/focus/caret event on that source object only.
 			self._expectSourceFocusRestore()
-		_releasePresenterSafely(presenter)
+		_releasePresenterSafely(presenter, logger=self._logger)
 
 	def _stopTimer(self, timer):
 		if timer is not None:
 			try:
 				timer.Stop()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: could not stop a reading timer",
+						exc_info=True,
+					)
 
 	def _stopPendingOperationTimer(self):
 		timer = self._pendingOperationTimer
@@ -719,7 +753,11 @@ class ReadingController:
 			if callable(getattr(self._speechEngine, "cancel_owned", None)):
 				self._speechEngine.cancel_owned()
 		except Exception:
-			pass
+			if self._logger is not None:
+				self._logger.debugWarning(
+					"Visual Tools: could not cancel owned speech",
+					exc_info=True,
+				)
 		self._utteranceActive = False
 
 	def _pauseTickerPresentation(self):
@@ -731,7 +769,11 @@ class ReadingController:
 			try:
 				pauseClock()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: _pauseTickerPresentation failed",
+						exc_info=True,
+					)
 
 	def _restoreOldSettingsFollow(self):
 		presenter = self._presenter
@@ -742,7 +784,11 @@ class ReadingController:
 			try:
 				method(self._followMagnifier)
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: _restoreOldSettingsFollow failed",
+						exc_info=True,
+					)
 
 	# --- Document Reader (B) helpers -------------------------------------------------------
 
@@ -789,7 +835,11 @@ class ReadingController:
 			try:
 				return document.offsetForChunkWord(self._chunk, self._wordIndex)
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: _readerCurrentOffset failed",
+						exc_info=True,
+					)
 		return 0
 
 	def _readerShowCurrentPosition(self):
@@ -932,7 +982,11 @@ class ReadingController:
 			try:
 				method(ReaderMode.MANUAL, offset=offset)
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: _enterReaderManual failed",
+						exc_info=True,
+					)
 		if announce and not alreadyManual:
 			self._announce(_("Manual reading."))
 		self._notifyState()
@@ -1044,7 +1098,19 @@ class ReadingController:
 	def _onReaderClose(self, presenter):
 		if presenter is not self._presenter or self._session.mode != ReadingMode.READER:
 			return False
-		return self.stop("user")
+		try:
+			return self.stop("user")
+		except Exception:
+			if self._logger is not None:
+				self._logger.error(
+					"Visual Tools: reader close stop failed; forcing session clear",
+					exc_info=True,
+				)
+			# The window is released regardless (request_close falls back to release()),
+			# so the session must not keep playing against a dead presenter.
+			self._cancelSpeechOwned()
+			self._clearSession("close_error", countError=True)
+			return False
 
 	def _resumeReader(self, state):
 		if self._source is None or self._snapshot is None or self._chunk is None:
@@ -1229,6 +1295,7 @@ class ReadingController:
 		self._expectedSourceObject = None
 		self._expectedSourceHandles = set()
 		self._expectedSourceEventDeadline = 0.0
+		self._readerStaleAnnounced = False
 		self._stopSpeechTimer()
 		self._stopCurtainTimer()
 		self._releasePresenter()
@@ -1462,7 +1529,7 @@ class ReadingController:
 				"unsupported",
 			):
 				self._refuseSpeechUnavailable(result.reason)
-			self._resetStopped("speech_unavailable" if not result.ok else "start_error")
+			self._resetStopped("speech_unavailable")
 			return False
 		self._session.state = ReadingState.PLAYING
 		self._session.pausedReason = ""
@@ -1485,15 +1552,28 @@ class ReadingController:
 			try:
 				self._ownCaretGuard.expect()
 				wordIndex = self._returnWordIndexForStop()
-				self._source.return_to_position(self._chunk, word_index=wordIndex)
+				returned = self._source.return_to_position(self._chunk, word_index=wordIndex)
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: returning to the reading position failed",
+						exc_info=True,
+					)
+				returned = False
+			if returned is False:
+				# Translators: The reading position could not be restored in the source
+				# document after reading stopped.
+				self._announce(_("The reading position is no longer available."))
 		if self._sessionOwnsSpeechMode():
 			try:
 				if callable(getattr(self._speechEngine, "cancel_owned", None)):
 					self._speechEngine.cancel_owned()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: could not cancel owned speech",
+						exc_info=True,
+					)
 		self._clearSession("", countError=False)
 		if reason == "end":
 			self._announce(_("Reading finished."))
@@ -1905,7 +1985,11 @@ class ReadingController:
 					try:
 						reapplyFollow(self._followMagnifier)
 					except Exception:
-						pass
+						if self._logger is not None:
+							self._logger.debugWarning(
+								"Visual Tools: applyCommit failed",
+								exc_info=True,
+							)
 				if mode == ReadingMode.READER and newReaderMode == ReaderMode.AUTOMATIC:
 					self._session.state = ReadingState.STARTING
 					self._session.pausedReason = ""
@@ -2037,7 +2121,11 @@ class ReadingController:
 				try:
 					self._speechEngine.cancel_owned()
 				except Exception:
-					pass
+					if self._logger is not None:
+						self._logger.debugWarning(
+							"Visual Tools: could not cancel owned speech after a refused pause",
+							exc_info=True,
+						)
 				self._utteranceActive = False
 			self._notifyState()
 			return True
@@ -2062,7 +2150,11 @@ class ReadingController:
 				if callable(getattr(self._speechEngine, "cancel_owned", None)):
 					self._speechEngine.cancel_owned()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: could not cancel owned speech",
+						exc_info=True,
+					)
 			self._utteranceActive = False
 		if hide:
 			self._hidePresenter()
@@ -2168,7 +2260,11 @@ class ReadingController:
 					try:
 						showStrip()
 					except Exception:
-						pass
+						if self._logger is not None:
+							self._logger.debugWarning(
+								"Visual Tools: resume failed",
+								exc_info=True,
+							)
 				resumeClock = getattr(self._presenter, "resume_clock", None)
 				ok = False
 				if callable(resumeClock):
@@ -2266,7 +2362,11 @@ class ReadingController:
 				if callable(getattr(self._speechEngine, "cancel_owned", None)):
 					self._speechEngine.cancel_owned()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: could not cancel owned speech",
+						exc_info=True,
+					)
 		self._utteranceActive = False
 		self._stopSpeechTimer()
 		self._stopCurtainTimer()
@@ -2296,7 +2396,11 @@ class ReadingController:
 				if callable(getattr(self._speechEngine, "cancel_owned", None)):
 					self._speechEngine.cancel_owned()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: could not cancel owned speech",
+						exc_info=True,
+					)
 		self._utteranceActive = False
 		self._stopSpeechTimer()
 		self._releasePresenter()
@@ -2318,7 +2422,11 @@ class ReadingController:
 				if callable(getattr(self._speechEngine, "cancel_owned", None)):
 					self._speechEngine.cancel_owned()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: could not cancel owned speech",
+						exc_info=True,
+					)
 		self._utteranceActive = False
 		self._stopSpeechTimer()
 		self._releasePresenter()
@@ -2369,12 +2477,20 @@ class ReadingController:
 			try:
 				self._logger.debug("Visual Tools: reading source event %s", reason)
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: _sourceChanged failed",
+						exc_info=True,
+					)
 		if self._source is not None:
 			try:
 				self._source.invalidate(reason)
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: reading source invalidation failed; treating as changed",
+						exc_info=True,
+					)
 		self._returnAllowed = False
 		if self._session.state == ReadingState.SWITCHING:
 			self._cancelPendingOperation()
@@ -2391,7 +2507,13 @@ class ReadingController:
 		if self._session.mode == ReadingMode.READER:
 			# The reader window owns a materialized snapshot; keep it open so snapshot
 			# reading remains usable while switch/return/Continue fail closed on the
-			# invalidated source generation.
+			# invalidated source generation. Announce once per session while speech is
+			# running so the user knows the live document changed underneath.
+			if self._session.state == ReadingState.PLAYING and not self._readerStaleAnnounced:
+				self._readerStaleAnnounced = True
+				# Translators: The source document changed while Document Reader reads
+				# its saved copy.
+				self._announce(_("The source changed; reading continues from the saved copy."))
 			return True
 		if self._session.state in (ReadingState.PLAYING, ReadingState.STARTING):
 			return self._pauseSession(
@@ -2680,7 +2802,11 @@ class ReadingController:
 			if callable(getattr(self._speechEngine, "cancel_owned", None)):
 				self._speechEngine.cancel_owned()
 		except Exception:
-			pass
+			if self._logger is not None:
+				self._logger.debugWarning(
+					"Visual Tools: could not cancel owned speech",
+					exc_info=True,
+				)
 		self._utteranceActive = False
 		try:
 			nextChunk = self._source.seek_chunk(self._chunk, direction, unitName)
@@ -2766,7 +2892,11 @@ class ReadingController:
 				try:
 					setOffset(offset, focus=False)
 				except Exception:
-					pass
+					if self._logger is not None:
+						self._logger.debugWarning(
+							"Visual Tools: _navigateReader failed",
+							exc_info=True,
+						)
 			self._chunk = targetChunk
 			self._wordIndex = localWordIndex
 			self._chunkIndex = chunkIndex
@@ -2876,8 +3006,6 @@ class ReadingController:
 		if self.isActive and self._session.mode == ReadingMode.TICKER:
 			old = int(self._settings.ticker.wordsPerMinute)
 			step = int(delta)
-			if step == 10:
-				step = 10
 			new = max(20, min(1000, old + step))
 			if new == old:
 				return False
@@ -2889,7 +3017,11 @@ class ReadingController:
 				try:
 					apply(settings=self._settings)
 				except Exception:
-					pass
+					if self._logger is not None:
+						self._logger.debugWarning(
+							"Visual Tools: change_rate failed",
+							exc_info=True,
+						)
 			self._announce(_("Ticker speed {speed} words per minute").format(speed=new))
 			return True
 		old = int(self._settings.speechRatePercent)
@@ -2923,7 +3055,11 @@ class ReadingController:
 			try:
 				apply(settings=self._settings)
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: update_settings failed",
+						exc_info=True,
+					)
 		if self.isActive and self._session.mode == ReadingMode.READER:
 			if self._session.readerMode == ReaderMode.AUTOMATIC and not self._settings.reader.speechEnabled:
 				self._enterReaderManual("speech_disabled", SpeechAvailability(False, "disabled"))
@@ -2947,7 +3083,11 @@ class ReadingController:
 				try:
 					method()
 				except Exception:
-					pass
+					if self._logger is not None:
+						self._logger.debugWarning(
+							"Visual Tools: follow_reading_position failed",
+							exc_info=True,
+						)
 		self._announce(_("Following reading position."))
 		self._notifyState()
 		return True
@@ -2962,7 +3102,11 @@ class ReadingController:
 				try:
 					method(self._followMagnifier)
 				except Exception:
-					pass
+					if self._logger is not None:
+						self._logger.debugWarning(
+							"Visual Tools: set_follow_magnifier failed",
+							exc_info=True,
+						)
 		self._notifyState()
 		return True
 
@@ -2983,6 +3127,11 @@ class ReadingController:
 			wordIndex = self._returnWordIndexForStop()
 			ok = self._source.return_to_position(self._chunk, word_index=wordIndex)
 		except Exception:
+			if self._logger is not None:
+				self._logger.debugWarning(
+					"Visual Tools: returning to the reading position failed",
+					exc_info=True,
+				)
 			ok = False
 		if ok:
 			self._announce(_("Returned to the reading position."))
@@ -3272,7 +3421,11 @@ class ReadingController:
 					try:
 						reapplyFollow(self._followMagnifier)
 					except Exception:
-						pass
+						if self._logger is not None:
+							self._logger.debugWarning(
+								"Visual Tools: applyContinue failed",
+								exc_info=True,
+							)
 				self._startTimers()
 				self._notifyState()
 				return True
@@ -3425,12 +3578,20 @@ class ReadingController:
 				if callable(getattr(self._speechEngine, "cancel_owned", None)):
 					self._speechEngine.cancel_owned()
 			except Exception:
-				pass
+				if self._logger is not None:
+					self._logger.debugWarning(
+						"Visual Tools: could not cancel owned speech",
+						exc_info=True,
+					)
 		try:
 			if callable(getattr(self._speechEngine, "unregister", None)):
 				self._speechEngine.unregister()
 		except Exception:
-			pass
+			if self._logger is not None:
+				self._logger.debugWarning(
+					"Visual Tools: shutdown failed",
+					exc_info=True,
+				)
 		self._clearSession("", countError=False)
 		self._notifyState()
 

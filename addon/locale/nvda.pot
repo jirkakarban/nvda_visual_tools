@@ -471,18 +471,6 @@ msgctxt "outline style"
 msgid "Dash-dot-dot"
 msgstr ""
 
-msgctxt "magnifier conflict check"
-msgid "Window check"
-msgstr ""
-
-msgctxt "magnifier conflict check"
-msgid "Transform check"
-msgstr ""
-
-msgctxt "magnifier conflict check"
-msgid "All checks"
-msgstr ""
-
 msgctxt "highlight target"
 msgid "Any"
 msgstr ""
@@ -576,9 +564,6 @@ msgstr ""
 msgid "Overview idle time (ms)"
 msgstr ""
 
-msgid "Conflict check"
-msgstr ""
-
 msgid "Announce tracking failures"
 msgstr ""
 
@@ -600,9 +585,6 @@ msgid "The magnifier settings could not be applied."
 msgstr ""
 
 msgid "Windows Magnifier detected"
-msgstr ""
-
-msgid "Another magnifier transform detected"
 msgstr ""
 
 msgid "Could not determine"
@@ -850,6 +832,40 @@ msgstr ""
 
 #. Translators: The magnifier stopped after repeated errors.
 msgid "The magnifier stopped because of repeated errors."
+msgstr ""
+
+#. Translators: The magnifier stopped because its update timer could not be scheduled.
+msgid "The magnifier stopped because its update timer failed."
+msgstr ""
+
+#. Translators: The magnifier stopped because Windows Magnifier was started
+#. while it was running.
+msgid "The magnifier stopped because Windows Magnifier was started."
+msgstr ""
+
+#. Translators: The source document changed while Document Reader reads
+#. its saved copy.
+msgid "The source changed; reading continues from the saved copy."
+msgstr ""
+
+#. Translators: The magnifier stopped, but the normal view could not be fully restored.
+msgid ""
+"The magnifier stopped, but the normal view could not be fully restored. "
+"If the screen stays magnified, restart NVDA."
+msgstr ""
+
+#. Translators: The tracked position is on another display; the magnifier
+#. cannot follow it.
+msgid ""
+"The tracked position is on another display; "
+"the magnifier shows the primary display only."
+msgstr ""
+
+#. Translators: The add-on highlighter stopped because of a rendering error;
+#. the built-in was restored.
+msgid ""
+"Visual Tools highlighting stopped because of a rendering error; "
+"built-in Visual Highlight restored."
 msgstr ""
 
 #. Translators: Announced once when all enabled tracking sources are unavailable.

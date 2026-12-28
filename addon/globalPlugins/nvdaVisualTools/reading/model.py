@@ -349,9 +349,6 @@ class ReaderDocument:
 			if local < wordStart:
 				chosenWord = wordIndex
 				break
-			if wordIndex == 0 and local < wordStart:
-				chosenWord = 0
-				break
 		return chosen, max(0, chosenWord)
 
 	def blockIndexAt(self, offset):

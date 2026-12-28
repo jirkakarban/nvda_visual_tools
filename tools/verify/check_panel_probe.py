@@ -172,7 +172,6 @@ def main():
 		("Tracking mode", None),
 		("Update interval (ms)", None),
 		("Overview idle time (ms)", None),
-		("Conflict check", None),
 		("Announce tracking failures", None),
 		("Only the full-screen magnifier view is available in Visual Tools.", None),
 		("Outline highlighting is configured under Settings → Vision → Visual Tools Highlight.", None),
@@ -194,7 +193,7 @@ def main():
 		failures.append(f"unexpected zoom range: {visual.get('zoomRange')!r}")
 	if visual.get("zoomValue") != 200:
 		failures.append(f"unexpected default zoom value: {visual.get('zoomValue')!r}")
-	for key, count in (("filterChoices", 3), ("modeChoices", 2), ("conflictChoices", 3)):
+	for key, count in (("filterChoices", 3), ("modeChoices", 2)):
 		choices = visual.get(key) or []
 		if len(choices) != count or any(not str(c).strip() for c in choices):
 			failures.append(f"unexpected {key}: {choices!r}")

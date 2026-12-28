@@ -12,6 +12,8 @@ import addonHandler
 
 addonHandler.initTranslation()
 
+from logHandler import log  # noqa: E402
+
 from .gdiFontMetrics import GdiFontMetrics, _TextMetricW  # noqa: E402
 from .model import ReadingRect, SourceSnapshot, TickerSnapshot  # noqa: E402
 
@@ -464,7 +466,10 @@ def _workAreaFallback():
 			if width > 0 and height > 0:
 				return int(rect.left), int(rect.top), width, height, 96
 	except Exception:
-		pass
+		log.debugWarning(
+			"Visual Tools: invalidateFont failed",
+			exc_info=True,
+		)
 	return 0, 0, 1024, 768, 96
 
 
@@ -476,7 +481,10 @@ def _fullscreenFallback():
 		if width > 0 and height > 0:
 			return 0, 0, width, height, 96
 	except Exception:
-		pass
+		log.debugWarning(
+			"Visual Tools: invalidateFont failed",
+			exc_info=True,
+		)
 	return 0, 0, 1024, 768, 96
 
 
@@ -584,7 +592,10 @@ def _defaultMonitorInfo(monitorPreference, sourceObject=None, fullscreen=False):
 		if info is not None:
 			return info
 	except Exception:
-		pass
+		log.debugWarning(
+			"Visual Tools: invalidateFont failed",
+			exc_info=True,
+		)
 	if fullscreen:
 		return _fullscreenFallback()
 	if monitorPreference == "source":
@@ -732,7 +743,10 @@ class TickerPresenter:
 			try:
 				announce(message)
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _announce failed",
+					exc_info=True,
+				)
 
 	def _showSecondaryLimitOnce(self):
 		if self._secondaryLimitAnnounced:
@@ -823,7 +837,10 @@ class TickerPresenter:
 				if callable(close):
 					close()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _closeMetrics failed",
+					exc_info=True,
+				)
 
 	def _configureMetrics(self, settings, dpi):
 		ticker = validateTickerSettings(settings)
@@ -934,7 +951,10 @@ class TickerPresenter:
 			try:
 				lease.release()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _releaseLease failed",
+					exc_info=True,
+				)
 
 	def _checkLeaseHealth(self):
 		lease = self._lease
@@ -951,7 +971,10 @@ class TickerPresenter:
 			try:
 				timer.Stop()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _stopTimer failed",
+					exc_info=True,
+				)
 
 	def _scheduleTick(self):
 		self._stopTimer()
@@ -1024,7 +1047,10 @@ class TickerPresenter:
 			try:
 				callback(self, wordIndex, chunkIndex, localWordIndex)
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _publishAnchor failed",
+					exc_info=True,
+				)
 
 	def _applyMagnifierTarget(self):
 		magnifier = self._magnifier
@@ -1034,7 +1060,10 @@ class TickerPresenter:
 			try:
 				magnifier.clearReadingTarget()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _applyMagnifierTarget failed",
+					exc_info=True,
+				)
 			return
 		if not self._visible:
 			return
@@ -1055,7 +1084,10 @@ class TickerPresenter:
 			try:
 				begin()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _beginMagnifierSession failed",
+					exc_info=True,
+				)
 
 	def _createTickerClock(self, linearWord):
 		if self._settings is None or self._document is None:
@@ -1206,7 +1238,7 @@ class TickerPresenter:
 					try:
 						callback(self)
 					except Exception:
-						pass
+						log.debugWarning("Visual Tools: ticker end notification failed", exc_info=True)
 				return
 			wordChanged = wordIndex != self._currentWord
 			self._currentWord = wordIndex
@@ -1214,6 +1246,9 @@ class TickerPresenter:
 			if wordChanged:
 				self._publishAnchor(wordIndex)
 				if not self._active or self._lease is None:
+					# Re-arm below: a transiently missing lease must not silently stop the
+					# visual clock while the controller still believes the ticker is playing.
+					self._scheduleTick()
 					return
 			self._updateRenderer(wordIndex, progress)
 		except TickerError as error:
@@ -1231,12 +1266,13 @@ class TickerPresenter:
 		self._playing = False
 		self._stopTimer()
 		self._failed = True
+		log.debugWarning("Visual Tools: ticker presenter failed (%s)", reason)
 		callback = getattr(self._controller, "_onTickerFailed", None)
 		if callable(callback):
 			try:
 				callback(self, reason or "visual_unavailable")
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: ticker failure notification failed", exc_info=True)
 		else:
 			# Translators: Ticker cannot render readable text for this position.
 			self._announce(_("Ticker is unavailable for this text."))
@@ -1296,7 +1332,6 @@ class TickerPresenter:
 		self._stopTimer()
 		self._currentWord = linearWord
 		self._currentProgress = 0.0
-		self._currentLinear = linearWord
 		self._publishedLinear = None
 		self._updateRenderer(linearWord, 0.0)
 		self._publishAnchor(linearWord, force=True)
@@ -1423,7 +1458,10 @@ class TickerPresenter:
 				try:
 					self._magnifier.clearReadingTarget()
 				except Exception:
-					pass
+					log.debugWarning(
+						"Visual Tools: set_follow_magnifier failed",
+						exc_info=True,
+					)
 		else:
 			self._applyMagnifierTarget()
 		return True
@@ -1436,7 +1474,10 @@ class TickerPresenter:
 				try:
 					method()
 				except Exception:
-					pass
+					log.debugWarning(
+						"Visual Tools: follow_reading_position failed",
+						exc_info=True,
+					)
 		self._followMagnifier = True
 		self._applyMagnifierTarget()
 		return True
@@ -1467,12 +1508,18 @@ class TickerPresenter:
 			try:
 				self._lease.hide()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: hide failed",
+					exc_info=True,
+				)
 		if self._magnifier is not None:
 			try:
 				self._magnifier.clearReadingTarget()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: hide failed",
+					exc_info=True,
+				)
 
 	def release(self):
 		self._stopTimer()
@@ -1483,7 +1530,10 @@ class TickerPresenter:
 			try:
 				self._magnifier.clearReadingTarget()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: release failed",
+					exc_info=True,
+				)
 		self._releaseLease()
 		self._closeMetrics()
 		self._dpi = 96

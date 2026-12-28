@@ -95,7 +95,7 @@ enabled = $(& $bool $builtinMag)
 		updateIntervalMs = $interval
 		overviewIdleMs = 5000
 		announceTrackingFailure = True
-		conflictCheck = all
+		conflictCheck = window
 		lastError = ""
 	[[coordinator]]
 		builtInMagnifierSnapshot = False

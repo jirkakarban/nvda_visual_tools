@@ -225,6 +225,26 @@ def main():
 			),
 			failures,
 		)
+	elif args.scenario == "settings-live":
+		_boolChecks(
+			data,
+			(
+				"controllerReaderSettingsLive",
+				"presenterReaderSettingsLive",
+				"fontAppliedLive",
+				"fullscreenAppliedLive",
+				"settingsLiveNoErrors",
+				"settingsLiveNoGdiPlusFault",
+				"stoppedClean",
+			),
+			failures,
+		)
+		if metrics.get("fontSizePtAfter") != 20:
+			failures.append(f"reader font size was not applied live: {metrics.get('fontSizePtAfter')!r}")
+		if metrics.get("fullscreenWidth", 0) <= metrics.get("normalWidth", 0):
+			failures.append(
+				f"full-screen variant did not enlarge the window: {metrics.get('normalWidth')!r} -> {metrics.get('fullscreenWidth')!r}",
+			)
 	elif args.scenario == "source-close":
 		_boolChecks(
 			data,

@@ -123,7 +123,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				log.info("Visual Tools: reading command %s result=%s", methodName, result)
 			return result
 		except Exception:
-			log.error("Visual Tools: reading command failed")
+			log.error("Visual Tools: reading command failed", exc_info=True)
 			ui.message(_("This reading command is not available."))
 			return None
 
@@ -136,23 +136,34 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			if callable(method):
 				method(*args)
 		except Exception:
-			log.debug("Visual Tools: reading source event failed")
+			log.debugWarning("Visual Tools: reading source event failed", exc_info=True)
+
+	def _notifyTrackingSource(self, source):
+		"""Forward an NVDA object event to the magnifier for event-driven tracking."""
+		try:
+			if self.coordinator is not None:
+				self.coordinator.onTrackingEvent(source)
+		except Exception:
+			log.debugWarning("Visual Tools: magnifier tracking event failed", exc_info=True)
 
 	def event_foreground(self, obj, nextHandler):
 		try:
 			self._forwardReadingEvent("on_foreground_change", obj)
+			self._notifyTrackingSource("focus")
 		finally:
 			nextHandler()
 
 	def event_gainFocus(self, obj, nextHandler):
 		try:
 			self._forwardReadingEvent("on_focus_change", obj)
+			self._notifyTrackingSource("focus")
 		finally:
 			nextHandler()
 
 	def event_caret(self, obj, nextHandler):
 		try:
 			self._forwardReadingEvent("on_caret_event", obj)
+			self._notifyTrackingSource("focus")
 		finally:
 			nextHandler()
 

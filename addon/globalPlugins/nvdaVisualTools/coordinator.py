@@ -53,6 +53,8 @@ class Coordinator:
 		self._terminated = False
 		self.reading = None
 		self.renderService = None
+		self._trackingEventsRegistered = False
+		self._trackingEventHandlers = []
 		self._initReading()
 
 	def _initReading(self):
@@ -66,6 +68,7 @@ class Coordinator:
 			self.renderService.setListener(self)
 		except Exception:
 			self.renderService = None
+			log.error("Visual Tools: render service unavailable", exc_info=True)
 		try:
 			from .reading.controller import ReadingController
 			from .reading.settings import load_reading_settings
@@ -151,7 +154,10 @@ class Coordinator:
 				try:
 					return runner(lambda: ui.message(message))
 				except Exception:
-					pass
+					log.debugWarning(
+						"Visual Tools: reading announcement guard failed; announcing directly",
+						exc_info=True,
+					)
 		ui.message(message)
 
 	def _createReadingSource(self):
@@ -198,7 +204,7 @@ class Coordinator:
 			if self.reading is not None:
 				self.reading.on_display_change()
 		except Exception:
-			log.debug("Visual Tools: reading DPI change handling failed")
+			log.debugWarning("Visual Tools: reading DPI change handling failed", exc_info=True)
 
 	def _announceReading(self, message):
 		try:
@@ -220,10 +226,11 @@ class Coordinator:
 			)
 			displayDialogAsModal(dialog)
 		except Exception:
+			log.debugWarning("Visual Tools: could not show the reading dialog", exc_info=True)
 			try:
 				self._announceMessage(message)
 			except Exception:
-				pass
+				log.error("Visual Tools: could not announce the reading-unavailable message", exc_info=True)
 
 	@staticmethod
 	def _currentProfileKey():
@@ -373,6 +380,7 @@ class Coordinator:
 		if self._terminated:
 			return
 		log.info("Visual Tools: post-startup (enabled=%s)", self.settings.enabled)
+		self._registerTrackingEvents()
 		if self.settings.enabled and not self.magnifier.isActive:
 			self._startMagnifier()
 		# The vision framework initializes providers from a queued postGuiInit action.
@@ -394,6 +402,11 @@ class Coordinator:
 			log.debugWarning("Visual Tools: could not schedule highlighter check", exc_info=True)
 
 	def onPluginTerminate(self):
+		if getattr(self, "_removalShutDown", False):
+			# Uninstall already ran the full removal teardown and installTasks restored the
+			# built-ins and removed the config section; re-running the restore here would
+			# rewrite built-in values and recreate the deleted section in memory.
+			return
 		self._terminated = True
 		self._highlighterRestoreSerial += 1
 		if self._highlighterCheckTimer is not None:
@@ -430,6 +443,7 @@ class Coordinator:
 			self._unregisterSecureDesktop,
 			self._unregisterProfileSwitch,
 			self._unregisterDisplayChange,
+			self._unregisterTrackingEvents,
 		):
 			try:
 				unregister()
@@ -483,8 +497,76 @@ class Coordinator:
 	def toggleMagnifier(self):
 		self.setMagnifierEnabled(not self.settings.enabled)
 
+	# --- magnifier event-driven tracking ----------------------------------------------------
+
+	#: Vision extension-point event name → magnifier tracking source it may change.
+	_TRACKING_EVENT_SOURCES = {
+		"post_caretMove": "focus",
+		"post_focusChange": "focus",
+		"post_foregroundChange": "focus",
+		"post_reviewMove": "review",
+		"post_browseModeMove": "review",
+	}
+
+	def onTrackingEvent(self, source):
+		"""Mark a magnifier tracking source as changed so its cache is refreshed."""
+		if not self.magnifier.isActive:
+			return
+		try:
+			self.magnifier.markTrackingSourceChanged(source)
+		except Exception:
+			log.debugWarning("Visual Tools: magnifier tracking notification failed", exc_info=True)
+
+	def _registerTrackingEvents(self):
+		"""Subscribe to vision event extension points for event-driven magnifier tracking.
+
+		Object events (caret/focus) also arrive through the global plugin's event handlers;
+		the vision extension points additionally cover review-cursor and browse-mode moves,
+		which fire no object event. Registration is retried on the next magnifier start when
+		the vision framework is not ready yet.
+		"""
+		if self._trackingEventsRegistered or self._terminated:
+			return
+		try:
+			import vision
+
+			points = getattr(getattr(vision, "handler", None), "extensionPoints", None)
+		except Exception:
+			points = None
+		if points is None:
+			return
+		registered = []
+		for eventName, source in self._TRACKING_EVENT_SOURCES.items():
+			point = getattr(points, eventName, None)
+			if point is None:
+				continue
+
+			def handler(source=source, *_args, **_kwargs):
+				self.onTrackingEvent(source)
+
+			try:
+				point.register(handler)
+			except Exception:
+				log.debugWarning("Visual Tools: could not register %s tracking", eventName, exc_info=True)
+				continue
+			self._trackingEventHandlers.append((point, handler))
+			registered.append(eventName)
+		if registered:
+			self._trackingEventsRegistered = True
+			log.debug("Visual Tools: magnifier tracking events registered: %s", ",".join(registered))
+
+	def _unregisterTrackingEvents(self):
+		for point, handler in self._trackingEventHandlers:
+			try:
+				point.unregister(handler)
+			except Exception:
+				log.debugWarning("Visual Tools: could not unregister magnifier tracking", exc_info=True)
+		self._trackingEventHandlers = []
+		self._trackingEventsRegistered = False
+
 	def _startMagnifier(self):
 		try:
+			self._registerTrackingEvents()
 			self.magnifier.start()
 		except MagnifierStartError as error:
 			# Keep user intent (settings.enabled) unchanged so the user can retry after the
@@ -655,6 +737,26 @@ class Coordinator:
 			return vision.handler.getProviderInstance(info)
 		except Exception:
 			return None
+
+	def onHighlighterRenderFault(self):
+		"""Mid-session add-on highlighter render fault: restore the built-in highlighter.
+
+		Without this, a GDI+ fault after startup leaves every lease faulted, all overlay
+		windows hidden, and the built-in Visual Highlight still suppressed — the user would
+		have no outlining at all, silently, until NVDA restarts.
+		"""
+		if self._terminated:
+			return
+		log.warning("Visual Tools: add-on highlighter render fault; restoring the built-in")
+		self._restoreBuiltInHighlighter(start=True, persist=True)
+		# Translators: The add-on highlighter stopped because of a rendering error;
+		# the built-in was restored.
+		self._announceMessage(
+			_(
+				"Visual Tools highlighting stopped because of a rendering error; "
+				"built-in Visual Highlight restored."
+			),
+		)
 
 	def _checkHighlighterStart(self):
 		"""Post-start configured-vs-active check (DESIGN.md 6.7)."""
@@ -867,6 +969,7 @@ class Coordinator:
 			self._unregisterSecureDesktop,
 			self._unregisterProfileSwitch,
 			self._unregisterDisplayChange,
+			self._unregisterTrackingEvents,
 		):
 			try:
 				unregister()
@@ -881,7 +984,7 @@ class Coordinator:
 		try:
 			shared.setCoordinator(None)
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: could not clear the coordinator reference", exc_info=True)
 		return True
 
 	def restoreBuiltInFeatures(self):

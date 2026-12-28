@@ -660,6 +660,55 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._metric("totalSwitches", controller.diagnostics()["counts"]["switches"])
 		yield None
 
+	def _scenario_settings_live(self):
+		yield from self._waitFixture()
+		coordinator = self._coordinator()
+		controller = self._controller()
+		service = coordinator.renderService
+		self._require(controller is not None and service is not None, "coordinator services missing")
+		self._require(controller.toggle_ticker() is True, "start ticker for live settings")
+		yield _Wait("ticker playing", lambda: controller.diagnostics()["state"] == "playing", 8.0)
+		lease = self._tickerLease(controller)
+		self._require(lease is not None, "ticker lease exists")
+		yield _Wait("ticker painted", lambda: self._painted(coordinator, controller), 8.0)
+		yield from self._waitWords(controller, 1, 10.0)
+		anchorsBefore = self._anchorCount(controller)
+		# Change speed and font size while the session is running: the update must apply
+		# live through the presenter without restarting or faulting the visual clock.
+		from globalPlugins.nvdaVisualTools.reading import settings as readingSettings
+
+		updated = controller.settings.with_updates(
+			ticker=readingSettings.TickerSettings(wordsPerMinute=600, fontSizePt=44),
+		)
+		self._require(controller.update_settings(updated) is True, "apply live ticker settings")
+		yield _Wait(
+			"still playing after settings",
+			lambda: controller.diagnostics()["state"] == "playing",
+			5.0,
+		)
+		self._check("controllerSettingsLive", controller.settings.ticker.wordsPerMinute == 600)
+		presenter = controller._presenter
+		self._check(
+			"presenterSettingsLive",
+			presenter is not None and presenter._settings.ticker.wordsPerMinute == 600,
+		)
+		self._check(
+			"presenterFontLive",
+			presenter is not None and presenter._settings.ticker.fontSizePt == 44,
+		)
+		yield _Wait("repainted after settings", lambda: self._painted(coordinator, controller), 8.0)
+		yield from self._waitWords(controller, 1, 10.0)
+		self._check("anchorAdvancesAfterSettings", self._anchorCount(controller) > anchorsBefore)
+		self._check("settingsLiveNoErrors", controller.diagnostics()["counts"]["errors"] == 0)
+		self._check("settingsLiveNoGdiPlusFault", not service.gdiPlusFaulted and service.gdiPlusTerminateCalls == 0)
+		self._metric("wpmAfterSettings", controller.settings.ticker.wordsPerMinute)
+		self._require(controller.stop("user") is True, "stop ticker after live settings")
+		yield from self._waitCleanup(controller, coordinator)
+		self._check("stoppedClean", controller.diagnostics()["state"] == "stopped")
+		self._check("noLeasesAfterStop", not service.hasOutstandingLeases)
+		self._check("renderThreadHealthy", service.isRunning and service.threadErrorType is None)
+		yield None
+
 	def _scenario_continue(self):
 		yield from self._waitFixture()
 		coordinator = self._coordinator()

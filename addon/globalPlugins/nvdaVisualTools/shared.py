@@ -41,7 +41,9 @@ CONFIG_SPEC = {
 		"updateIntervalMs": "integer(min=10, max=1000, default=30)",
 		"overviewIdleMs": "integer(min=1000, max=60000, default=5000)",
 		"announceTrackingFailure": "boolean(default=true)",
-		"conflictCheck": 'option("process", "window", "transform", "all", default="all")',
+		# Legacy values ("process", "transform", "all") stay valid so existing configs load
+		# unchanged; the conflict check always normalizes to the window scan.
+		"conflictCheck": 'option("process", "window", "transform", "all", default="window")',
 		"lastError": 'string(default="")',
 	},
 	"coordinator": {

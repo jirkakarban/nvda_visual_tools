@@ -25,11 +25,17 @@ def _setNestedValue(target, path, value):
 
 
 def _restoreBuiltInsFromSection(section, target):
+	"""Restore built-in values from one profile's suppression snapshot.
+
+	Returns True when restoration completed (or nothing needed restoring). Returns
+	False when a restore attempt failed: the caller must then preserve this profile's
+	coordinator snapshot section so a reinstall can repair the built-in settings.
+	"""
 	if not section or not hasattr(section, "get"):
-		return
+		return True
 	coordinator = section.get("coordinator")
 	if not coordinator or not hasattr(coordinator, "get"):
-		return
+		return True
 	legacySuppress = _toBool(coordinator.get("suppressBuiltIn"), False)
 	suppressMagnifier = _toBool(
 		coordinator.get("suppressMagnifier"),
@@ -39,6 +45,7 @@ def _restoreBuiltInsFromSection(section, target):
 		coordinator.get("suppressHighlighter"),
 		legacySuppress,
 	)
+	ok = True
 	if suppressMagnifier:
 		snapshot = _snapshotBool(coordinator.get("builtInMagnifierSnapshot"))
 		if snapshot is None:
@@ -53,6 +60,7 @@ def _restoreBuiltInsFromSection(section, target):
 					"Visual Tools: failed to restore built-in magnifier on uninstall",
 					exc_info=True,
 				)
+				ok = False
 	if suppressHighlighter:
 		snapshot = _snapshotBool(coordinator.get("builtInHighlighterSnapshot"))
 		if snapshot is None:
@@ -67,6 +75,8 @@ def _restoreBuiltInsFromSection(section, target):
 					"Visual Tools: failed to restore built-in highlighter on uninstall",
 					exc_info=True,
 				)
+				ok = False
+	return ok
 
 
 def onUninstall():
@@ -84,6 +94,10 @@ def onUninstall():
 			log.debugWarning("Visual Tools: live shutdown unavailable on uninstall; restoring config only")
 		conf = config.conf
 		profiles = getattr(conf, "profiles", None)
+		# Profiles whose restore attempt failed keep their coordinator snapshot section so
+		# a reinstall can repair the built-in settings; deleting those snapshots would
+		# permanently lose the user's original built-in values with no repair path.
+		failedProfiles = []
 		if profiles is not None:
 			# Restore every loaded profile from its own suppression snapshot. Non-active
 			# profiles may still hold the post-save in-memory suppressed value, so only
@@ -91,15 +105,23 @@ def onUninstall():
 			# disabled built-in setting for those profiles.
 			for profile in profiles:
 				try:
-					_restoreBuiltInsFromSection(profile.get("nvdaVisualTools"), profile)
+					if not _restoreBuiltInsFromSection(profile.get("nvdaVisualTools"), profile):
+						failedProfiles.append(profile)
 				except Exception:
 					log.error(
 						"Visual Tools: uninstall restore failed for a configuration profile",
 						exc_info=True,
 					)
+					failedProfiles.append(profile)
 		else:
-			_restoreBuiltInsFromSection(conf.get("nvdaVisualTools"), conf)
-		_removeAddonConfig()
+			if not _restoreBuiltInsFromSection(conf.get("nvdaVisualTools"), conf):
+				failedProfiles.append(conf)
+		_removeAddonConfig(keepSnapshotsFor=failedProfiles)
+		if failedProfiles:
+			log.warning(
+				"Visual Tools: uninstall restore incomplete; suppression snapshots kept for %d profile(s)",
+				len(failedProfiles),
+			)
 		log.info("Visual Tools: restored built-in features on uninstall")
 	except Exception:
 		log.error("Visual Tools: uninstall restore failed", exc_info=True)
@@ -121,7 +143,7 @@ def _snapshotBool(value):
 	return None
 
 
-def _removeAddonConfig():
+def _removeAddonConfig(keepSnapshotsFor=()):
 	"""Remove the add-on's own config so a reinstall never inherits stale suppression state.
 
 	``config.conf`` is NVDA's ConfigManager, which exposes get/set/contains but has no public
@@ -131,8 +153,13 @@ def _removeAddonConfig():
 	private access is feature-detected and optional: if NVDA's internals change, the public
 	fallback clears the section via ``conf.pop`` or replaces it with an empty section, and
 	the rest is skipped rather than risking config corruption or a crash during uninstall.
+
+	Profiles listed in ``keepSnapshotsFor`` keep their ``nvdaVisualTools\\coordinator``
+	snapshot section (everything else is still removed): their restore attempt failed, and
+	the snapshots are the only record of the user's original built-in settings.
 	"""
 	conf = config.conf
+	keepSnapshotsFor = list(keepSnapshotsFor)
 	try:
 		profiles = getattr(conf, "profiles", None)
 		if profiles is not None:
@@ -140,7 +167,16 @@ def _removeAddonConfig():
 			for index, profile in enumerate(profiles):
 				if "nvdaVisualTools" not in profile:
 					continue
-				del profile["nvdaVisualTools"]
+				if profile in keepSnapshotsFor:
+					section = profile["nvdaVisualTools"]
+					for key in list(section.keys()):
+						if key != "coordinator":
+							del section[key]
+					log.debugWarning(
+						"Visual Tools: kept coordinator snapshots for a profile whose restore failed",
+					)
+				else:
+					del profile["nvdaVisualTools"]
 				if index:
 					name = getattr(profile, "name", None)
 					if name and dirtyProfiles is not None:
@@ -155,19 +191,31 @@ def _removeAddonConfig():
 			rootSection = getattr(conf, "rootSection", None)
 			cache = getattr(rootSection, "_cache", None)
 			if cache is not None:
-				cache.pop("nvdaVisualTools", None)
+				if keepSnapshotsFor:
+					# Preserve the cached coordinator sections for the failed profiles.
+					for profile in keepSnapshotsFor:
+						if "nvdaVisualTools" in profile:
+							cache["nvdaVisualTools"] = profile["nvdaVisualTools"]
+				else:
+					cache.pop("nvdaVisualTools", None)
 		else:
-			pop = getattr(conf, "pop", None)
-			if pop is not None:
-				pop("nvdaVisualTools", None)
+			if conf in keepSnapshotsFor and "nvdaVisualTools" in conf:
+				section = conf["nvdaVisualTools"]
+				for key in list(section.keys()):
+					if key != "coordinator":
+						del section[key]
 			else:
-				try:
-					conf["nvdaVisualTools"] = {}
-				except Exception:
-					log.error(
-						"Visual Tools: could not clear add-on config section on uninstall",
-						exc_info=True,
-					)
+				pop = getattr(conf, "pop", None)
+				if pop is not None:
+					pop("nvdaVisualTools", None)
+				else:
+					try:
+						conf["nvdaVisualTools"] = {}
+					except Exception:
+						log.error(
+							"Visual Tools: could not clear add-on config section on uninstall",
+							exc_info=True,
+						)
 	except Exception:
 		log.debugWarning("Visual Tools: could not remove add-on config section completely", exc_info=True)
 	try:

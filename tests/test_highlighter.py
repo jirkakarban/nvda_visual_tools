@@ -259,6 +259,8 @@ def _make_provider():
 	provider._lastClipRefresh = 0.0
 	provider._suspended = False
 	provider._curtainHidden = False
+	provider._idlePollStreak = 0
+	provider._renderFaultReported = False
 	return provider
 
 
@@ -542,7 +544,61 @@ class CaretSuppressionTests(unittest.TestCase):
 		)
 
 
-class StartupTests(unittest.TestCase):
+class AdaptivePollTests(unittest.TestCase):
+	def test_poll_interval_decays_when_idle_and_resets_on_event(self):
+		provider = _make_provider()
+		provider._idlePollStreak = 0
+		self.assertEqual(provider._pollIntervalMs(), module.REFRESH_INTERVAL_MS)
+		provider._idlePollStreak = module.IDLE_POLL_DECAY_SHORT
+		self.assertEqual(provider._pollIntervalMs(), module.REFRESH_INTERVAL_MS * 2)
+		provider._idlePollStreak = module.IDLE_POLL_DECAY_LONG
+		self.assertEqual(provider._pollIntervalMs(), module.IDLE_REFRESH_INTERVAL_MS)
+		# Any NVDA event resets the poll to full speed.
+		provider.handleFocusChange(None)
+		self.assertEqual(provider._idlePollStreak, 0)
+		self.assertEqual(provider._pollIntervalMs(), module.REFRESH_INTERVAL_MS)
+
+	def test_poll_without_movement_grows_the_idle_streak(self):
+		provider = _make_provider()
+		provider._windowShown = True
+		self.assertEqual(provider._idlePollStreak, 0)
+		provider._poll()
+		self.assertEqual(provider._idlePollStreak, 1)
+
+	def test_poll_faulted_lease_triggers_coordinator_recovery_once(self):
+		provider = _make_provider()
+		recovered = []
+
+		class FakeCoordinator:
+			def onHighlighterRenderFault(self):
+				recovered.append(True)
+
+		module.shared.getCoordinator = lambda: FakeCoordinator()
+		try:
+			provider._lease = SimpleNamespace(errorType="gdiplus_fault")
+			provider._poll()
+			self.assertEqual(recovered, [True])
+			self.assertTrue(provider._failed)
+			self.assertTrue(provider._renderFaultReported)
+			# The escalation is one-shot; further polls stay cheap.
+			provider._poll()
+			self.assertEqual(recovered, [True])
+		finally:
+			del module.shared.getCoordinator
+
+	def test_show_window_only_sets_flag_when_window_accepts(self):
+		class RejectingWindow:
+			def show(self):
+				return False
+
+		provider = _make_provider()
+		provider._window = RejectingWindow()
+		provider._windowShown = False
+		provider._showWindow()
+		self.assertFalse(provider._windowShown)
+
+
+class StartupSourceTests(unittest.TestCase):
 	def test_startup_does_not_block_on_event_wait(self):
 		source = (
 			ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"

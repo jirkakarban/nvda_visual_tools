@@ -464,11 +464,34 @@ class ReaderPresenterTests(unittest.TestCase):
 			snapshot=self.snapshot,
 		)
 
+	def test_stage_and_commit_two_phase_open(self):
+		self._prepare()
+		# Staging configures the hidden window for the requested mode without showing it.
+		self.assertTrue(self.presenter.stage(model.ReaderMode.AUTOMATIC, offset=0))
+		window = self.presenter.window
+		self.assertEqual(self.presenter.mode, model.ReaderMode.AUTOMATIC)
+		self.assertFalse(window.IsShown())
+		self.assertTrue(window.buttons["playPause"].IsEnabled())
+		# Committing focuses and shows the staged window.
+		self.assertTrue(self.presenter.commit(focus=True))
+		self.assertTrue(window.IsShown())
+		self.assertTrue(self.presenter.isFocused())
+		self.assertEqual(self.presenter.mode, model.ReaderMode.AUTOMATIC)
+		# The staged automatic session highlights the acknowledged position.
+		self.assertTrue(self.presenter.show_position(self.snapshot.chunks[0], 0))
+		# A staged manual window places the caret at the requested offset instead.
+		self.assertTrue(self.presenter.stage(model.ReaderMode.MANUAL, offset=7))
+		self.assertEqual(self.presenter.mode, model.ReaderMode.MANUAL)
+		self.assertEqual(window.insertionPoint(), 7)
+		self.assertFalse(window.buttons["playPause"].IsEnabled())
+
 	def test_prepare_creates_hidden_accessible_reader_with_labelled_controls(self):
 		self._prepare()
 		window = self.presenter.window
 		self.assertIsNotNone(window)
-		self.assertIsNone(self.presenter.mode if False else None)
+		# Preparing only stages the hidden window; the mode stays at its MANUAL default
+		# until stage/commit applies the requested mode.
+		self.assertEqual(self.presenter.mode, model.ReaderMode.MANUAL)
 		self.assertEqual(window._title, "Visual Tools Document Reader")
 		self.assertFalse(window.IsShown())
 		self.assertEqual(window.textCtrl.GetValue(), "First paragraph.\nSecond paragraph.")
@@ -554,11 +577,12 @@ class ReaderPresenterTests(unittest.TestCase):
 		self.assertGreater(offset, 0)
 		self.presenter.set_manual_offset(offset)
 		# Simulate explicit reader caret navigation and publication.
-		window.textCtrl._value  # keep window alive
 		window.textCtrl.SetInsertionPoint(offset)
 		self.presenter.notify_manual_caret()
 		self.assertEqual(self.controller.manualPositions[-1], (0, 2, offset))
-		self.assertIsNone(self.presenter.navigation_target(-1) if offset == 0 else None)
+		# There is no previous block at the document start; navigation clamps to the
+		# start of the first block instead of returning None.
+		self.assertEqual(self.presenter.navigation_target(-1), (0, 0, 0))
 		# Automatic navigation targets use the acknowledged chunk/word.
 		self.presenter.set_reader_mode(model.ReaderMode.AUTOMATIC)
 		autoTarget = self.presenter.navigation_target(1, chunk=self.snapshot.chunks[0], wordIndex=0)

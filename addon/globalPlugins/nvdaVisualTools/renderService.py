@@ -31,6 +31,9 @@ def _compatGdiPlus():
 		return None
 
 
+_fallbackGdiPlusAttempted = False
+
+
 def ensureGdiPlusForPaint():
 	"""Ensure a usable GDI+ token before a paint operation on the render thread.
 
@@ -46,13 +49,20 @@ def ensureGdiPlusForPaint():
 		if service is not None:
 			return service._ensureGdiPlusForPaint()
 	except Exception:
-		return False
+		log.debugWarning("Visual Tools: render service GDI+ check failed", exc_info=True)
 	if compat.gdiPlusTokenActive():
 		return True
+	# Fallback for the rare case of no shared service (module state reset): attempt at most
+	# one unguarded re-initialization so a persistently dead token cannot cause a paint loop.
+	global _fallbackGdiPlusAttempted
+	if _fallbackGdiPlusAttempted:
+		return False
+	_fallbackGdiPlusAttempted = True
 	try:
 		compat.gdiPlusInitialize()
 		return bool(compat.gdiPlusTokenActive())
 	except Exception:
+		log.debugWarning("Visual Tools: fallback GDI+ initialization failed", exc_info=True)
 		return False
 
 
@@ -161,7 +171,7 @@ class RenderLease:
 				try:
 					callback(errorType)
 				except Exception:
-					log.debug("Visual Tools: render readiness callback failed")
+					log.debugWarning("Visual Tools: render readiness callback failed", exc_info=True)
 
 			self.service._dispatchMain(deliver)
 
@@ -234,11 +244,11 @@ class RenderLease:
 			try:
 				self.service._unregisterWindow(self, window)
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not unregister a render window", exc_info=True)
 			try:
 				window.destroy()
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not destroy a render window", exc_info=True)
 		self._releasedEvent.set()
 		self.service._onLeaseReleased(self)
 
@@ -338,7 +348,7 @@ class RenderService:
 				try:
 					callback(lease)
 				except Exception:
-					log.debug("Visual Tools: render lease acquire listener failed")
+					log.debugWarning("Visual Tools: render lease acquire listener failed", exc_info=True)
 		self._ensureThreadStarted()
 		return lease
 
@@ -381,7 +391,7 @@ class RenderService:
 			except Exception:
 				self._thread = None
 				self._threadErrorType = "thread_start_failed"
-				log.debug("Visual Tools: render service thread could not start")
+				log.error("Visual Tools: render service thread could not start", exc_info=True)
 				return False
 			return True
 
@@ -435,8 +445,17 @@ class RenderService:
 	def _postWake(self, threadId):
 		try:
 			ctypes.windll.user32.PostThreadMessageW(threadId, _TASK_MESSAGE, 0, 0)
+			return
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: render wake post failed", exc_info=True)
+		try:
+			# One immediate retry: a dropped wake would strand every queued task (including
+			# lease releases) until the next submit, because only a received task message
+			# drains the queue. A thread that actually died releases its leases itself in
+			# its finally block.
+			ctypes.windll.user32.PostThreadMessageW(threadId, _TASK_MESSAGE, 0, 0)
+		except Exception:
+			log.error("Visual Tools: render wake retry failed; queued tasks deferred", exc_info=True)
 
 	def _threadMain(self):
 		self._threadId = threading.get_ident()
@@ -447,7 +466,7 @@ class RenderService:
 				try:
 					winUser.peekMessage(ctypes.byref(message), 0, 0, 0, 0)
 				except Exception:
-					pass
+					log.debug("Visual Tools: render thread queue probe failed", exc_info=True)
 			self._initializeGdiPlusAtStart(compat)
 			with self._lock:
 				self._threadReady = True
@@ -503,7 +522,7 @@ class RenderService:
 			try:
 				window.hide()
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not hide a faulted render window", exc_info=True)
 
 	def _ensureGdiPlusForPaint(self):
 		compat = _compatGdiPlus()
@@ -541,7 +560,7 @@ class RenderService:
 			try:
 				task()
 			except Exception:
-				log.debug("Visual Tools: render service task failed")
+				log.debugWarning("Visual Tools: render service task failed", exc_info=True)
 
 	def _ensureGdiPlusForWindowCreate(self):
 		compat = _compatGdiPlus()
@@ -568,7 +587,7 @@ class RenderService:
 				self._gdiPlusRecovered = True
 				return True
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: GDI+ window-create check failed", exc_info=True)
 		return self._ensureGdiPlusForPaint()
 
 	def _createWindow(self, lease):
@@ -591,7 +610,7 @@ class RenderService:
 			try:
 				setService(self, lease)
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not attach the render service to a window", exc_info=True)
 
 	def _notifyWindowDpiChanged(self, lease):
 		"""Render-thread window notification marshalled back to NVDA's main thread."""
@@ -610,7 +629,7 @@ class RenderService:
 			if callable(callback):
 				callback(lease)
 		except Exception:
-			log.debug("Visual Tools: render window DPI listener failed")
+			log.debugWarning("Visual Tools: render window DPI listener failed", exc_info=True)
 
 	def _unregisterWindow(self, lease, window):
 		self._windows.pop(lease, None)
@@ -638,7 +657,7 @@ class RenderService:
 			if callable(callback):
 				callback(lease)
 		except Exception:
-			log.debug("Visual Tools: render lease release listener failed")
+			log.debugWarning("Visual Tools: render lease release listener failed", exc_info=True)
 
 	def _dispatchMain(self, callback):
 		with self._lock:
@@ -677,7 +696,7 @@ class RenderService:
 			try:
 				window.destroy()
 			except Exception:
-				pass
+				log.debugWarning("Visual Tools: could not destroy a render window on shutdown", exc_info=True)
 		for lease in leases:
 			lease._window = None
 			if threadError is not None and not lease.releaseRequested and lease._errorType is None:
@@ -719,7 +738,7 @@ class RenderService:
 		try:
 			ctypes.windll.user32.PostQuitMessage(0)
 		except Exception:
-			pass
+			log.debugWarning("Visual Tools: could not post the render-thread quit message", exc_info=True)
 
 	def waitForShutdown(self, timeout=2.0):
 		return self._done.wait(timeout=timeout)

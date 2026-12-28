@@ -247,7 +247,11 @@ Přepínací příkazy sledování mění tato zaškrtávací políčka okamžit
 <td>Interval aktualizace (ms)</td>
 <td>30</td>
 <td>10–1000</td>
-<td>Jak často lupa obnovuje sledování a zvětšené zobrazení. Nižší hodnoty reagují rychleji a
+<td>Jak často lupa obnovuje sledování a zvětšené zobrazení. Sledování kurzoru myši vždy běží v tomto
+rytmu. Pozice zaměření, kurzoru, kontrolního kurzoru a objektu navigace se obnoví okamžitě, jakmile
+NVDA oznámí změnu, a jinak se kontrolují nejvýše pětkrát za sekundu (každých 200 ms), aby následovaly
+pohyb, který nevyvolá žádnou událost NVDA, například posouvání kolečkem myši; jednotlivá neobvykle
+pomalá operace dotazu na pozici na sekundu tuto kontrolu pozastaví. Nižší hodnoty reagují rychleji a
 používají více procesoru; vyšší hodnoty jsou úspornější.</td>
 </tr>
 <tr>
@@ -258,15 +262,6 @@ používají více procesoru; vyšší hodnoty jsou úspornější.</td>
 aktivní, příkazy filtru a sledování znovu spustí toto odpočítávání. Příkazy přiblížení, posunu,
 posunu k okraji, uložení nastavení nebo vypnutí lupy přehled ukončí. Po vypršení se obnoví
 předchozí přiblížení a oznámí se „Zpět na normální zobrazení“.</td>
-</tr>
-<tr>
-<td>Kontrola konfliktu</td>
-<td>Všechny kontroly</td>
-<td>Kontrola okna, Kontrola transformace, Všechny kontroly</td>
-<td>Jak doplněk před spuštěním zkontroluje konflikt s jinou lupou. <em>Kontrola okna</em> hledá
-okno lupy Windows; <em>Kontrola transformace</em> čte aktuální transformaci zvětšení na celou
-obrazovku; <em>Všechny kontroly</em> provádí obojí. Pokud zjistí konflikt, lupa odmítne spuštění a
-oznámí, že už může být spuštěná jiná zvětšovací aplikace.</td>
 </tr>
 <tr>
 <td>Ohlašovat chyby sledování</td>
@@ -281,11 +276,16 @@ zprávu oznámí.</td>
 </tbody>
 </table>
 
+<p>Doplněk vždy před spuštěním zkontroluje okno lupy Windows a přibližně každých pět sekund kontrolu
+opakuje i během běhu; bývalé nastavení <em>Kontrola konfliktu</em> s volbou <em>Kontrola
+transformace</em> bylo odebráno, protože čtení transformace zvětšení není možné bez narušení
+sdílené relace zvětšení. Uložené staré hodnoty se bezpečně ignorují.</p>
+
 <p><strong>Diagnostika</strong> je stavový řádek pouze pro čtení dole na panelu. Zobrazuje
 <code>Aktivní: ano/ne</code> (zda lupa doplňku právě běží), <code>Poslední chyba: žádná/zpráva</code>
 (poslední chyba spuštění nebo sledování, případně „žádná“) a <code>Kontrola konfliktu: …</code>
-(poslední výsledek kontroly konfliktu: Žádný, Zjištěna lupa Windows, Zjištěna transformace jiné
-lupy nebo Nelze zjistit). Aktualizuje se při otevření panelu, při přepnutí lupy a při uložení
+(poslední výsledek kontroly konfliktu: Žádný, Zjištěna lupa Windows nebo Nelze zjistit).
+Aktualizuje se při otevření panelu, při přepnutí lupy a při uložení
 nastavení.</p>
 
 <p><strong>Obnovit vestavěnou lupu a zvýraznění na obrazovce</strong> zastaví a vypne obě funkce
@@ -503,7 +503,10 @@ pokud příprava selže. Čtení používá pozici ve zdroji zachycenou při spu
 v režimu prohlížení nebo textového kurzoru, kliknutí či přesunutí fokusu jinam, změna okna
 v popředí nebo otevření nastavení či znovunačtení dokumentu tuto pozici zdroje zneplatní. Číst
 odtud a Běžící řádek se poté pozastaví a skryjí a NVDA oznámí
-„Čtení bylo pozastaveno, protože se změnil zdroj.“ Přepnutí režimu z zneplatněné relace oznámí
+„Čtení bylo pozastaveno, protože se změnil zdroj.“ Čtečka dokumentů místo toho pokračuje ve čtení
+uložené kopie a během čtení nahlas jednou oznámí „Zdroj se změnil; čtení pokračuje z uložené
+kopie.“; přepnutí, návrat a Pokračovat z takové relace selžou uzavřeným způsobem se zprávou o
+nedostupné pozici. Přepnutí režimu z zneplatněné relace oznámí
 „Pozice čtení již není dostupná. Zastavte čtení a spusťte ho znovu.“ Zastavte čtení, přesuňte se
 na novou pozici a spusťte režim znovu.</p>
 <p><strong>Číst odtud</strong> čte nahlas text v původní aplikaci a zvýrazňuje v místě
@@ -830,9 +833,12 @@ podmínku: jiný cíl, role, aplikace nebo třída okna zabrání shodě. Cíl M
 2026.3 nebo novější. <em>Skrýt další obrys kurzoru v editačních polích</em> záměrně skrývá obrysy
 kurzoru uvnitř zaměřených editačních polí. Pokud se zvýrazňování doplňku nepodaří spustit, NVDA
 obnoví vestavěné Zvýraznění na obrazovce a oznámí to.</li>
-<li><strong>Obrysy zaostávají za posouváním.</strong> Obrysy se znovu kontrolují přibližně desetkrát
-za sekundu (každých 100 ms), takže posouvání a jiný pohyb sledují s prodlevou kolem 0,1 s; velmi
-rychlý nebo animovaný pohyb může krátce zaostávat.</li>
+<li><strong>Obrysy zaostávají za posouváním.</strong> Pokud se obsah pohybuje, obrysy se znovu
+kontrolují přibližně desetkrát za sekundu (každých 100 ms), takže posouvání a jiný pohyb sledují s
+prodlevou kolem 0,1 s; velmi rychlý nebo animovaný pohyb může krátce zaostávat. Pokud se nic
+nehýbe, interval kontroly se automaticky prodlouží až na 400 ms a šetří zdroje; jakýkoli pohyb nebo
+událost NVDA ho okamžitě vrátí na 100 ms, takže první krok kolečka po dlouhé pauze může trvat až
+asi 0,4 s, než ho obrysy následují.</li>
 <li><strong>Funkce není po instalaci nebo změně jazyka dostupná.</strong> Po instalaci nebo povolení
 doplňku restartujte NVDA, jak výzva uvádí; změna jazyka rozhraní NVDA také vyžaduje restart. Pokud
 je doplněk v Katalogu doplňků zakázaný, povolte ho a restartujte NVDA.</li>
@@ -850,8 +856,10 @@ v Nabídka NVDA → Předvolby → Klávesové příkazy → Vizuální nástroj
 <li>Pouze zobrazení na celou obrazovku; pevné, ukotvené a zobrazení s čočkou nejsou implementované.
 Příkaz Přepnout zobrazení lupy tuto skutečnost oznámí a doporučí vypnout lupu Vizuálních nástrojů
 pro použití jiných vestavěných zobrazení.</li>
-<li>Lupa v této verzi sleduje primární obrazovku. Na sekundárních obrazovkách s jiným měřítkem
-zobrazení mohou být obrysy umístěné nesprávně; doporučuje se stejné měřítko na všech obrazovkách.</li>
+<li>Lupa v této verzi sleduje primární obrazovku. Když sledovaná pozice přejde na jinou obrazovku,
+lupa jednou oznámí, že zobrazuje pouze primární obrazovku. Na sekundárních obrazovkách s jiným
+měřítkem zobrazení mohou být obrysy umístěné nesprávně; doporučuje se stejné měřítko na všech
+obrazovkách.</li>
 <li>Přenosné kopie NVDA bez UIAccess nedokážou přemapovat vstup myši pro lupu; kliknutí mohou být
 nepřesná. Doporučuje se instalovaná kopie NVDA.</li>
 <li>Vyhlazování hran ani písma není k dispozici; zvýrazňování kreslí pouze ostré obrysy bez výplně
@@ -864,15 +872,18 @@ nepodporované plochy aplikací) nemusí obrysy zobrazit.</li>
 <li>Cíl Matematika a obrysy matematické navigace vyžadují NVDA 2026.3 nebo novější; v NVDA 2026.1
 a 2026.2 cíl Matematika nemá účinek. Obrysy matematiky sledují kurzor v režimu prohlížení a při
 pohybu uvnitř matematického výrazu se aktualizují okamžitě.</li>
-<li>Zjišťování lupy Windows je nejlepší snaha (kontrola okna a/nebo čtení transformace zvětšení
-podle nastavení Kontrola konfliktu); pokud se zjistí konfliktní lupa, doplněk odmítne spuštění, aby
-nevznikl konflikt.</li>
-<li>Ostatní doplňky lupy nejsou zvlášť koordinované. Podle nastavení Kontrola konfliktu se kontroluje
-pouze okno lupy Windows a/nebo aktivní transformace zvětšení. Pokud dva doplňky lupy kolidují nebo
-sdílejí gesta, jeden zakažte nebo přeřiďte gesta v Klávesových příkazech.</li>
+<li>Zjišťování lupy Windows je nejlepší snaha a používá kontrolu okna lupy Windows, a to jak před
+spuštěním, tak přibližně každých pět sekund během běhu lupy doplňku. Pokud se zjistí konflikt,
+doplněk odmítne spuštění – nebo běžící lupu bezpečně zastaví s oznámením – aby se dvě lupy
+nepřely o sdílenou transformaci. Samotné čtení transformace zvětšení není možné bez narušení
+sdílené relace zvětšení, proto byla bývalá kontrola transformace odebrána.</li>
+<li>Ostatní doplňky lupy nejsou zvlášť koordinované; kontroluje se pouze okno lupy Windows. Pokud
+dva doplňky lupy kolidují nebo sdílejí gesta, jeden zakažte nebo přeřiďte gesta v Klávesových
+příkazech.</li>
 <li>Výchozí gesta posunu obsahují klávesu Alt; stejně jako u jiných zkratek s Alt mohou zavřít
 otevřenou nabídku aplikace. V případě potřeby zvolte jiná gesta v Klávesových příkazech.</li>
-<li>Obrysy se znovu kontrolují přibližně desetkrát za sekundu; extrémně rychlý nebo animovaný
+<li>Obrysy se znovu kontrolují přibližně desetkrát za sekundu, pokud se obsah pohybuje; když se nic
+nemění, interval kontroly se automaticky prodlouží až na 400 ms. Extrémně rychlý nebo animovaný
 pohyb může krátce zaostávat.</li>
 <li>Clona obrazovky: lupu nelze spustit, dokud je Clona obrazovky aktivní. Pokud se Clona obrazovky
 zapne během běhu lupy, lupa se zastaví bez resetování sdíleného stavu zvětšení a po vypnutí Clony

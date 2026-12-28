@@ -1078,6 +1078,103 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		yield from self._waitReadingCleanup(controller, coordinator)
 		yield None
 
+	def _scenario_synth_switch(self):
+		yield from self._waitFixture()
+		coordinator = self._coordinator()
+		controller = self._controller()
+		self._require(controller is not None, "reading controller missing")
+		import synthDriverHandler
+
+		self._metric(
+			"synthBeforeMatches",
+			1 if str(getattr(synthDriverHandler.getSynth(), "name", "")).lower() == "onecore" else 0,
+		)
+		self._require(controller.toggle_in_place() is True, "start reading before synth switch")
+		yield _Wait("playing before switch", lambda: controller.diagnostics()["state"] == "playing", 8.0)
+		yield _Wait(
+			"boundary before switch",
+			lambda: controller.diagnostics()["counts"]["boundaries"] >= 1,
+			15.0,
+		)
+		boundariesBefore = controller.diagnostics()["counts"]["boundaries"]
+		# Switching the synthesizer mid-utterance must pause owned speech fail-safely
+		# instead of leaving stale callbacks from the old driver driving the session.
+		self._require(bool(synthDriverHandler.setSynth("espeak")), "switch synthesizer to espeak")
+		yield _Wait(
+			"paused after synth switch",
+			lambda: controller.diagnostics()["state"] == "paused",
+			10.0,
+		)
+		diag = controller.diagnostics()
+		self._check("pausedReasonSynthChanged", diag["pausedReason"] == "synth_changed")
+		self._check("noErrorAfterSynthSwitch", diag["counts"]["errors"] == 0 and diag["errorId"] == "")
+		self._metric(
+			"synthAfterMatches",
+			1 if str(getattr(synthDriverHandler.getSynth(), "name", "")).lower() == "espeak" else 0,
+		)
+		self._metric("boundariesBeforeSwitch", boundariesBefore)
+		# Explicit resume continues reading on the new synthesizer.
+		self._require(controller.resume() is True, "resume after synth switch")
+		yield _Wait("playing after resume", lambda: controller.diagnostics()["state"] == "playing", 8.0)
+		yield _Wait(
+			"boundary after resume on new synth",
+			lambda: controller.diagnostics()["counts"]["boundaries"] > boundariesBefore,
+			20.0,
+		)
+		self._check("resumedNoErrors", controller.diagnostics()["counts"]["errors"] == 0)
+		self._require(controller.stop("user") is True, "stop after synth switch")
+		yield from self._waitReadingCleanup(controller, coordinator)
+		self._check("stoppedClean", controller.diagnostics()["state"] == "stopped")
+		yield None
+
+	def _scenario_removal(self):
+		yield from self._waitFixture()
+		coordinator = self._coordinator()
+		controller = self._controller()
+		service = coordinator.renderService
+		self._require(controller is not None and service is not None, "coordinator services missing")
+		self._require(controller.toggle_in_place() is True, "start reading before removal")
+		yield _Wait("playing before removal", lambda: controller.diagnostics()["state"] == "playing", 8.0)
+		yield _Wait(
+			"boundary before removal",
+			lambda: controller.diagnostics()["counts"]["boundaries"] >= 1,
+			15.0,
+		)
+		lease = self._readingLease(controller)
+		self._require(lease is not None, "reading lease exists")
+		# Simulate an Add-on Manager removal while a reading session owns speech, a
+		# render lease, and suppression of the built-in highlighter.
+		self._require(coordinator.shutdownForRemoval() is True, "removal shutdown")
+		self._check("readingStoppedByRemoval", controller.diagnostics()["state"] == "stopped")
+		self._check("speechOwnershipReleased", not controller._utteranceActive)
+		self._check("presenterReleasedByRemoval", controller._presenter is None)
+		yield _Wait("lease released by removal", lambda: lease.isReleased, 5.0)
+		self._check("noLeasesAfterRemoval", not service.hasOutstandingLeases)
+		yield _Wait("render windows destroyed", lambda: not service._windows, 4.0)
+		self._check("noRenderWindowsAfterRemoval", not service._windows)
+		self._check("noGdiPlusTerminationOnRemoval", service.gdiPlusTerminateCalls == 0)
+		# The suppression snapshot stays persisted so a real uninstall (installTasks, run by
+		# the Add-on Manager machinery and covered by the uninstall-check harness and unit
+		# tests) can restore the built-ins; in-memory suppression is cleared for removal.
+		self._check("removalClearedSuppression", coordinator._suppressHighlighter is False)
+		self._check("removalShutDownFlag", bool(getattr(coordinator, "_removalShutDown", False)))
+		try:
+			from globalPlugins.nvdaVisualTools import shared as vtShared
+
+			snapshotValue = vtShared.readValue(
+				("nvdaVisualTools", "coordinator", "builtInHighlighterSnapshot"),
+				None,
+			)
+		except Exception as exc:
+			self._require(False, f"snapshot read failed: {_errorSummary(exc)}")
+		self._check("snapshotPersistedForUninstall", snapshotValue is True)
+		self._check(
+			"removalNoLogErrors",
+			controller.diagnostics()["counts"]["errors"] == 0,
+		)
+		yield _Delay(500)
+		yield None
+
 	def _scenario_speech_events(self):
 		yield from self._waitFixture()
 		coordinator = self._coordinator()

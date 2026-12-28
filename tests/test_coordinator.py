@@ -1185,5 +1185,126 @@ class RenderLeaseSuppressionTests(CoordinatorTestCase):
 		self.assertEqual(coordinator.magnifier.refreshedDisplay, 1)
 
 
+class TrackingEventTests(CoordinatorTestCase):
+	def _coordinator(self, **config):
+		conf = self._install_config(_base_config(**config))
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		return coordinator
+
+	def test_tracking_event_marks_source_when_magnifier_active(self):
+		coordinator = self._coordinator(addonMagnifier=True)
+		coordinator.magnifier.isActive = True
+		marked = []
+		coordinator.magnifier.markTrackingSourceChanged = lambda source: marked.append(source)
+		coordinator.onTrackingEvent("review")
+		self.assertEqual(marked, ["review"])
+
+	def test_tracking_event_ignored_when_magnifier_inactive(self):
+		coordinator = self._coordinator(addonMagnifier=True)
+		coordinator.magnifier.isActive = False
+		marked = []
+		coordinator.magnifier.markTrackingSourceChanged = lambda source: marked.append(source)
+		coordinator.onTrackingEvent("focus")
+		self.assertEqual(marked, [])
+
+	def test_register_tracking_events_subscribes_to_vision_extension_points(self):
+		points = SimpleNamespace(
+			post_caretMove=FakeEvent(),
+			post_focusChange=FakeEvent(),
+			post_foregroundChange=FakeEvent(),
+			post_reviewMove=FakeEvent(),
+			post_browseModeMove=FakeEvent(),
+			post_mathNavigation=FakeEvent(),
+		)
+		visionModule.handler.extensionPoints = points
+		try:
+			coordinator = self._coordinator(addonMagnifier=True)
+			coordinator._registerTrackingEvents()
+			self.assertTrue(coordinator._trackingEventsRegistered)
+			for name in (
+				"post_caretMove",
+				"post_focusChange",
+				"post_foregroundChange",
+				"post_reviewMove",
+				"post_browseModeMove",
+			):
+				self.assertEqual(len(getattr(points, name).handlers), 1, name)
+			# Math navigation is a highlighter-only event; the magnifier does not follow it.
+			self.assertEqual(len(points.post_mathNavigation.handlers), 0)
+			# A review-move notification reaches the magnifier tracker with the event's
+			# own arguments tolerated.
+			coordinator.magnifier.isActive = True
+			marked = []
+			coordinator.magnifier.markTrackingSourceChanged = lambda source: marked.append(source)
+			points.post_reviewMove.notify(context=3)
+			self.assertEqual(marked, ["review"])
+			# A repeat registration is a no-op and unregister removes every handler.
+			coordinator._registerTrackingEvents()
+			self.assertEqual(len(points.post_reviewMove.handlers), 1)
+			coordinator._unregisterTrackingEvents()
+			self.assertFalse(coordinator._trackingEventsRegistered)
+			self.assertEqual(len(points.post_reviewMove.handlers), 0)
+		finally:
+			del visionModule.handler.extensionPoints
+
+	def test_register_tracking_events_without_vision_points_is_skipped(self):
+		coordinator = self._coordinator(addonMagnifier=True)
+		coordinator._registerTrackingEvents()
+		self.assertFalse(coordinator._trackingEventsRegistered)
+		self.assertEqual(coordinator._trackingEventHandlers, [])
+
+
+class HighlighterFaultTests(CoordinatorTestCase):
+	def test_render_fault_restores_builtin_and_announces(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=True, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(
+			activeIds=["nvdaVisualToolsHighlighter"],
+			instances=["nvdaVisualToolsHighlighter"],
+		)
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		visionModule.handler.calls.clear()
+
+		coordinator.onHighlighterRenderFault()
+
+		self.assertIn(("terminate", "nvdaVisualToolsHighlighter", False), visionModule.handler.calls)
+		self.assertNotIn("nvdaVisualToolsHighlighter", visionModule.handler.activeIds)
+		self.assertIn("NVDAHighlighter", visionModule.handler.activeIds)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], True)
+		self.assertFalse(coordinator._suppressHighlighter)
+		self.assertIn(
+			"Visual Tools highlighting stopped because of a rendering error; "
+			"built-in Visual Highlight restored.",
+			uiModule.messages,
+		)
+
+
+	def test_plugin_terminate_after_removal_shutdown_is_a_no_op(self):
+		conf = self._install_config(
+			_base_config(addonMagnifier=True, addonHighlighter=True, builtinMagnifier=True),
+		)
+		visionModule.handler.reset(
+			activeIds=["nvdaVisualToolsHighlighter"],
+			instances=["nvdaVisualToolsHighlighter"],
+		)
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		self.assertTrue(coordinator.shutdownForRemoval())
+		shutdownCalls = coordinator.magnifier.shutdownCalls
+		visionModule.handler.calls.clear()
+		toggleCalls = list(globalCommands.toggleCalls)
+
+		# A later plugin termination must not re-run the restore: installTasks already
+		# restored built-ins and removed the config section.
+		coordinator.onPluginTerminate()
+
+		self.assertEqual(coordinator.magnifier.shutdownCalls, shutdownCalls)
+		self.assertEqual(visionModule.handler.calls, [])
+		self.assertEqual(globalCommands.toggleCalls, toggleCalls)
+
+
 if __name__ == "__main__":
 	unittest.main()

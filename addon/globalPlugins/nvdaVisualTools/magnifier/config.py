@@ -25,7 +25,7 @@ DEFAULTS = {
 	"updateIntervalMs": 30,
 	"overviewIdleMs": 5000,
 	"announceTrackingFailure": True,
-	"conflictCheck": "all",
+	"conflictCheck": "window",
 	"lastError": "",
 }
 
@@ -161,11 +161,15 @@ class MagnifierSettings:
 
 	@property
 	def conflictCheck(self):
-		value = str(self._get("conflictCheck") or "").lower()
-		if value == "process":
-			# Legacy value: the process probe needed a forbidden cross-process open call.
-			value = "window"
-		return value if value in ("window", "transform", "all") else DEFAULTS["conflictCheck"]
+		"""Conflict detection mode; every stored value normalizes to the window check.
+
+		The legacy "transform" probe never worked: reading the full-screen transform
+		requires calling MagInitialize on the probing thread, which would disturb the
+		process-global magnification session shared with Screen Curtain and the add-on
+		magnifier itself. The spec keeps accepting the legacy values so existing
+		configurations load unchanged.
+		"""
+		return "window"
 
 	@property
 	def lastError(self):

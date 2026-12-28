@@ -17,6 +17,7 @@ def _load_install_tasks(config):
 	logHandler.log = types.SimpleNamespace(
 		info=lambda *args, **kwargs: None,
 		error=lambda *args, **kwargs: None,
+		warning=lambda *args, **kwargs: None,
 		debugWarning=lambda *args, **kwargs: None,
 	)
 	saved = {}
@@ -311,6 +312,41 @@ class UninstallTests(unittest.TestCase):
 		tasks.onUninstall()
 		self.assertIs(manager["magnifier"]["enabled"], True)
 		self.assertNotIn("nvdaVisualTools", manager.profiles[0])
+
+	def test_failed_profile_restore_keeps_coordinator_snapshots(self):
+		class FailingMagnifierSection(dict):
+			def __setitem__(self, key, value):
+				raise RuntimeError("config write refused")
+
+		config = types.ModuleType("config")
+		manager = _ConfigManagerLike(
+			{
+				"magnifier": FailingMagnifierSection(enabled=False),
+				"vision": {"NVDAHighlighter": {"enabled": True}},
+				"nvdaVisualTools": {
+					"coordinator": {
+						"suppressMagnifier": True,
+						"suppressHighlighter": False,
+						"builtInMagnifierSnapshot": True,
+						"builtInHighlighterSnapshot": False,
+					},
+					"magnifier": {"zoomLevel": 200},
+				},
+			},
+		)
+		config.conf = manager
+		tasks = _load_install_tasks(config)
+		tasks.onUninstall()
+		profile = manager.profiles[0]
+		# The restore failed, so the suppression snapshots survive for a reinstall repair
+		# instead of being deleted with the rest of the add-on section.
+		self.assertIn("nvdaVisualTools", profile)
+		self.assertIn("coordinator", profile["nvdaVisualTools"])
+		self.assertIs(profile["nvdaVisualTools"]["coordinator"]["builtInMagnifierSnapshot"], True)
+		self.assertIs(profile["nvdaVisualTools"]["coordinator"]["suppressMagnifier"], True)
+		# Everything outside the coordinator snapshot section is still removed.
+		self.assertNotIn("magnifier", profile["nvdaVisualTools"])
+		self.assertNotIn("nvdaVisualTools", manager.spec)
 
 
 if __name__ == "__main__":

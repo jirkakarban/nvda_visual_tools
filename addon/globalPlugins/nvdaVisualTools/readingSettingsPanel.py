@@ -425,7 +425,10 @@ class ReadingSettingsSection:
 
 					ui.message(message)
 				except Exception:
-					pass
+					log.debugWarning(
+						"Visual Tools: could not announce the invalid reading color",
+						exc_info=True,
+					)
 			return False
 		return True
 

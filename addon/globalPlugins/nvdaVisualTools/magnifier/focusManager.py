@@ -15,6 +15,15 @@ winUser = nvdaCompat.winUser
 
 Point = namedtuple("Point", ("x", "y"))
 
+#: Re-query cadence in seconds for focus/review/navigator when no NVDA event marked them changed.
+#: Pure mouse-wheel scrolling often fires no NVDA event, so a slow safety poll is kept; caret,
+#: focus, and review changes that do fire events are refreshed immediately via markSourceChanged.
+TEXT_SOURCE_REFRESH_INTERVAL = 0.2
+#: A single query slower than this marks its source expensive; the safety poll then skips it.
+EXPENSIVE_QUERY_BUDGET = 0.05
+#: How long an expensive source is skipped by the safety poll (event refreshes still apply).
+EXPENSIVE_QUERY_BACKOFF = 1.0
+
 
 class FocusManager:
 	"""Tracks the point the magnifier centers on, using only public NVDA/OS APIs.
@@ -22,6 +31,12 @@ class FocusManager:
 	Priority (behavioral reference): mouse drag/move → focus/caret → review → navigator. A source is
 	only considered when its follow toggle is enabled. If nothing eligible changed, the last point is
 	kept (frozen).
+
+	Focus/review/navigator positions come from cross-process textInfo queries that can cost tens of
+	milliseconds in large documents, so their results are cached between refreshes: an NVDA event
+	(markSourceChanged) refreshes a source immediately, and a slow safety poll
+	(TEXT_SOURCE_REFRESH_INTERVAL) catches event-less movement such as mouse-wheel scrolling. The
+	mouse is always queried because reading the cursor position is a trivial call.
 	"""
 
 	def __init__(self, settings):
@@ -40,6 +55,10 @@ class FocusManager:
 		self._available = {}
 		self._health = TrackingHealth()
 		self._pendingUnavailableAnnouncement = False
+		self._dirtySources = set()
+		self._lastTextQuery = {}
+		self._textBackoffUntil = {}
+		self._textPointCache = {}
 
 	def reset(self):
 		self._lastMouse = None
@@ -55,6 +74,51 @@ class FocusManager:
 		self._available = {}
 		self._health.reset()
 		self._pendingUnavailableAnnouncement = False
+		self._dirtySources = set()
+		self._lastTextQuery = {}
+		self._textBackoffUntil = {}
+		self._textPointCache = {}
+
+	def markSourceChanged(self, source):
+		"""Note that an NVDA event indicates this tracking source may have moved.
+
+		The next getCurrentPoint call re-queries it even while the safety-poll interval or an
+		expensive-query backoff would otherwise keep the cached point.
+		"""
+		if source in ("focus", "review", "navigator"):
+			self._dirtySources.add(source)
+
+	def _refreshTextSource(self, source, query):
+		"""Return the tracked point for a text source, refreshing it only when due.
+
+		Returns the cached point while the safety-poll interval is running and no event marked
+		the source changed. A query slower than EXPENSIVE_QUERY_BUDGET temporarily suspends the
+		safety poll for that source so one slow application cannot load NVDA's main thread.
+		"""
+		now = time.monotonic()
+		if source not in self._dirtySources:
+			if now < self._textBackoffUntil.get(source, 0.0):
+				return self._textPointCache.get(source)
+			if now - self._lastTextQuery.get(source, 0.0) < TEXT_SOURCE_REFRESH_INTERVAL:
+				return self._textPointCache.get(source)
+		started = now
+		try:
+			point = query()
+		finally:
+			finished = time.monotonic()
+			self._lastTextQuery[source] = finished
+			self._dirtySources.discard(source)
+			elapsed = finished - started
+			if elapsed > EXPENSIVE_QUERY_BUDGET:
+				self._textBackoffUntil[source] = finished + EXPENSIVE_QUERY_BACKOFF
+				log.debug(
+					"Visual Tools tracking: slow %s query (%d ms); safety poll backed off",
+					source,
+					int(elapsed * 1000),
+				)
+		if point is not None:
+			self._textPointCache[source] = point
+		return point
 
 	def takeUnavailableAnnouncement(self):
 		"""Return True once per failure period when tracking should be announced unavailable."""
@@ -178,9 +242,11 @@ class FocusManager:
 		# Query only enabled sources: disabled tracking must not pay for expensive caret,
 		# review, focus, navigator, or mouse lookups on every timer tick.
 		mouse = self._mousePoint() if followMouse else None
-		focus = self._focusPoint() if followFocus else None
-		review = self._reviewPoint() if followReview else None
-		navigator = self._navigatorPoint() if followNavigator else None
+		focus = self._refreshTextSource("focus", self._focusPoint) if followFocus else None
+		review = self._refreshTextSource("review", self._reviewPoint) if followReview else None
+		navigator = (
+			self._refreshTextSource("navigator", self._navigatorPoint) if followNavigator else None
+		)
 		if not followMouse:
 			self._lastMouse = None
 		if not followFocus:

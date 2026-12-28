@@ -580,6 +580,49 @@ class SourceTests(unittest.TestCase):
 			source.next_chunk()
 		self.assertEqual(raised.exception.reason, "chunk_too_large")
 
+	def test_backward_seek_chunk_fails_closed_on_hostile_move(self):
+		text = "Hello world. Second sentence."
+		source = sourceMod.ReadingSource(FakeTextInfo(text, 0, 0), textInfos=TEXTINFOS)
+		first = source.next_chunk()
+		second = source.next_chunk()
+		self.assertIsNotNone(first)
+		self.assertIsNotNone(second)
+
+		class RaisingCopyInfo(FakeTextInfo):
+			def copy(self):
+				return self
+
+			def move(self, unit, direction, endPoint=None):
+				raise RuntimeError("hostile move")
+
+		# A raising backward move fails closed without corrupting the source.
+		second.rangeInfo = RaisingCopyInfo(text, second.rangeInfo.start, second.rangeInfo.end)
+		self.assertIsNone(source.seek_chunk(second, -1))
+		# No previous unit at the very start of the document also fails closed.
+		second.rangeInfo = FakeTextInfo(text, 0, first.rangeInfo.end)
+		self.assertIsNone(source.seek_chunk(second, -1))
+
+	def test_next_chunk_terminates_on_pathological_never_readable_source(self):
+		# A hostile TextInfo that always yields an advancing but unreadable range must
+		# terminate through the bounded iteration guard instead of hanging NVDA.
+		class HostileInfo(FakeTextInfo):
+			def __init__(self, start=0, end=0):
+				super().__init__(text="", start=start, end=end)
+
+			def copy(self):
+				return HostileInfo(self.start, self.end)
+
+			@property
+			def text(self):
+				return " "
+
+			def expand(self, unit):
+				self.end = self.start + 1
+
+		source = sourceMod.ReadingSource(HostileInfo(0, 0), textInfos=TEXTINFOS)
+		self.assertIsNone(source.next_chunk())
+		self.assertTrue(source._finished)
+
 	def test_own_caret_guard(self):
 		now = [10.0]
 		guard = sourceMod.OwnCaretGuard(timeout=0.25, clock=lambda: now[0])
@@ -900,9 +943,8 @@ class SpeechTests(unittest.TestCase):
 		)
 		synth = SimpleNamespace(
 			name=synthName,
-			supportedNotifications=(
-				{mods._loadSpeechModules()[3].synthDoneSpeaking} if False else None
-			),
+			# None means the synthesizer reports no supported notifications.
+			supportedNotifications=None,
 		)
 		calls = {"speak": [], "cancel": 0, "pause": [], "modes": [], "raise": exception}
 
@@ -1522,6 +1564,7 @@ class FakeTickerPresenter:
 		self.openError = None
 		self.resumeResult = True
 		self.seekResult = True
+		self.seekError = None
 		self.openCalls = []
 		self.seekCalls = []
 		self.prepareSnapshots = []
@@ -1565,6 +1608,8 @@ class FakeTickerPresenter:
 	def seek(self, linearWord, *, playing=None, now=None):
 		self.calls.append(("seek", linearWord, playing))
 		self.seekCalls.append((linearWord, playing))
+		if self.seekError is not None:
+			raise self.seekError
 		return self.seekResult
 
 	def apply_settings(self, **kwargs):
@@ -2090,6 +2135,28 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
 		self.assertIn("The reading position is no longer available. Start reading again.", self.announcements)
 
+	def test_config_reset_during_active_reading_pauses_and_forbids_return(self):
+		self.assertTrue(self.controller.start())
+		self.assertTrue(self.controller.on_config_reset())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "config_reset")
+		self.assertFalse(self.controller._returnAllowed)
+		self.assertFalse(self.controller.return_to_source())
+		self.assertIn("The reading position is no longer available.", self.announcements)
+		self.assertTrue(self.controller.stop("user"))
+
+	def test_speech_unavailable_dialog_failure_falls_back_to_announcement(self):
+		self.speech._availability = model.SpeechAvailability(False, "mode_off")
+
+		def failingDialog(message):
+			raise RuntimeError("dialog failed")
+
+		controller = self._makeController()
+		controller._showUnavailableDialog = failingDialog
+		self.assertFalse(controller.start())
+		self.assertEqual(controller.state, model.ReadingState.STOPPED)
+		self.assertIn("Speech is not available for reading right now.", self.announcements)
+
 	def test_source_events_and_own_caret_guard(self):
 		self.assertTrue(self.controller.start())
 		self.controller._ownCaretGuard.expect()
@@ -2180,7 +2247,7 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 		self.assertTrue(self.controller.on_foreground_change())
 		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
 		self.assertFalse(self.controller.return_to_source())
-		self.assertIn("Returned to the reading position.", self.announcements) if False else None
+		self.assertIn("The reading position is no longer available.", self.announcements)
 		self.assertTrue(self.controller.stop("user"))
 
 		self.source = FakeSource(_chunks())
@@ -2192,7 +2259,7 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 	def test_navigation_rate_follow_and_return_to_source(self):
 		self.assertTrue(self.controller.start())
 		self.assertEqual(self.controller.next_sentence(), True)
-		self.assertEqual(self.speech.calls[-1][0], "speak") if self.speech.calls[-1][0] != "cancel_owned" else None
+		self.assertTrue(any(call[0] == "speak" for call in self.speech.calls))
 		self.assertEqual(self.controller.diagnostics()["chunkIndex"], 1)
 		self.assertEqual(self.controller.previous_sentence(), True)
 		self.assertEqual(self.controller.diagnostics()["chunkIndex"], 0)
@@ -2228,6 +2295,16 @@ class ControllerLifecycleAndEventsTests(ControllerTestCase):
 		self.controller.suspend("secure_desktop")
 		self.controller.stop("user")
 		self.assertEqual(self.source.returnedPositions, [])
+
+	def test_stop_return_to_source_failure_is_announced_not_swallowed(self):
+		self.settings = settingsMod.ReadingSettings(returnToSourceOnStop=True)
+		self.controller = self._makeController()
+		self.assertTrue(self.controller.start())
+		self.source.caretFailure = True
+		self.announcements.clear()
+		self.assertTrue(self.controller.stop("user"))
+		self.assertEqual(len(self.source.returnedPositions), 1)
+		self.assertIn("The reading position is no longer available.", self.announcements)
 
 	def test_update_settings_applies_presentation_live_but_defers_source_options(self):
 		self.assertTrue(self.controller.start())
@@ -2298,6 +2375,41 @@ class TickerControllerTests(ControllerTestCase):
 			call_later=self.scheduler,
 			curtain_query=lambda: self.curtain,
 		)
+
+	def test_ticker_seek_failure_pauses_with_mapping_failed(self):
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.tickerPresenter.seekError = FakePresenterError("visual_unavailable")
+		self.assertFalse(self.controller.next_sentence())
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "mapping_failed")
+		self.assertEqual(self.controller.diagnostics()["errorId"], "mapping_failed")
+		self.assertIn("The reading position could not be mapped.", self.announcements)
+		# The seek was attempted exactly once and did not advance the logical position.
+		self.assertEqual(self.tickerPresenter.seekCalls, [(2, True)])
+		self.assertTrue(self.controller.stop("user"))
+
+	def test_ticker_change_rate_clamps_to_bounds_and_noops_at_the_cap(self):
+		self.settings = self.settings.with_updates(
+			ticker=settingsMod.TickerSettings(wordsPerMinute=995),
+		)
+		self.controller = self._makeTickerController()
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.change_rate(10))
+		self.assertEqual(self.controller.settings.ticker.wordsPerMinute, 1000)
+		self.assertIn("Ticker speed 1000 words per minute", self.announcements)
+		# Already at the cap: the command is a no-op and reports failure.
+		self.announcements.clear()
+		self.assertFalse(self.controller.change_rate(10))
+		self.assertNotIn("Ticker speed", " ".join(self.announcements))
+		# The lower bound clamps to 20 words per minute.
+		self.settings = self.settings.with_updates(
+			ticker=settingsMod.TickerSettings(wordsPerMinute=25),
+		)
+		self.controller = self._makeTickerController()
+		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
+		self.assertTrue(self.controller.change_rate(-100))
+		self.assertEqual(self.controller.settings.ticker.wordsPerMinute, 20)
+		self.assertFalse(self.controller.change_rate(-10))
 
 	def test_ticker_start_is_visual_only_without_speech_or_dialog(self):
 		self.assertTrue(self.controller.start(model.ReadingMode.TICKER))
@@ -2883,6 +2995,71 @@ class ReaderControllerTests(ControllerTestCase):
 				fired = True
 		return fired
 
+	def test_deferred_inline_start_after_source_invalidation_fails_closed(self):
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		speakBefore = len([call for call in self.speech.calls if call[0] == "speak"])
+		self.announcements.clear()
+		# Switching B -> A defers speech start until the reader focus-restore settles.
+		self.assertTrue(self.controller.switch_mode(model.ReadingMode.IN_PLACE))
+		self.assertEqual(self.controller.state, model.ReadingState.STARTING)
+		self.assertIsNotNone(self.controller._inlineStartTimer)
+		# The source changes before the deferred start fires: speech must not take over.
+		self.controller._source.invalidate("external")
+		self._fireDeferredSpeechStart()
+		self.assertEqual(self.controller.state, model.ReadingState.PAUSED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "source_changed")
+		self.assertIn("Reading paused because the source changed.", self.announcements)
+		self.assertEqual(len([call for call in self.speech.calls if call[0] == "speak"]), speakBefore)
+
+	def test_shutdown_with_pending_deferred_reader_start_stops_cleanly(self):
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self.assertIsNotNone(self.controller._readerStartTimer)
+		self.controller.shutdown()
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		# A late timer callback cannot start speech on the stopped session.
+		speakBefore = len([call for call in self.speech.calls if call[0] == "speak"])
+		self._fireDeferredSpeechStart()
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertEqual(len([call for call in self.speech.calls if call[0] == "speak"]), speakBefore)
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+
+	def test_reader_source_change_keeps_snapshot_and_announces_once(self):
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		self._fireDeferredSpeechStart()
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.announcements.clear()
+		# A source change during Reader playback keeps the snapshot session running...
+		self.assertTrue(self.controller.on_focus_change())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertIn("The source changed; reading continues from the saved copy.", self.announcements)
+		# ...and the announcement is one-shot per session.
+		self.announcements.clear()
+		self.assertTrue(self.controller.on_document_reload())
+		self.assertEqual(self.controller.state, model.ReadingState.PLAYING)
+		self.assertNotIn("The source changed; reading continues from the saved copy.", self.announcements)
+
+	def test_reader_close_stop_failure_clears_session_fail_closed(self):
+		self.controller = self._makeReaderController()
+		self.assertTrue(self.controller.start(model.ReadingMode.READER))
+		presenter = self.controller._presenter
+		self.assertIsNotNone(presenter)
+
+		def raisingStop(*args, **kwargs):
+			raise RuntimeError("stop failed")
+
+		self.controller.stop = raisingStop
+		# The reader window releases itself regardless of the controller outcome, so the
+		# session must not keep playing against a dead presenter.
+		self.assertFalse(self.controller._onReaderClose(presenter))
+		self.assertEqual(self.controller.state, model.ReadingState.STOPPED)
+		self.assertFalse(self.controller.isActive)
+		self.assertTrue(any(call[0] == "release" for call in self.readerPresenter.calls))
+
 	def test_reader_start_manual_on_speech_disabled_or_unavailable(self):
 		self.settings = self._readerSettings(speechEnabled=False)
 		self.controller = self._makeReaderController()
@@ -2894,7 +3071,6 @@ class ReaderControllerTests(ControllerTestCase):
 		self.assertEqual(diag["pausedReason"], "manual")
 		self.assertEqual(diag["speechReason"], "disabled")
 		self.assertEqual(self.readerPresenter.openCalls, [(model.ReaderMode.MANUAL, 0, True)])
-		self.assertIn(["250000"], [str(load) for load in self.source.snapshotLoads]) if False else None
 		self.assertEqual(self.speech.calls, [])
 		self.assertEqual(self.dialogs, [])
 		live = self.scheduler.live()

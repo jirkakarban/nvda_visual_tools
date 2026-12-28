@@ -483,18 +483,6 @@ msgctxt "outline style"
 msgid "Dash-dot-dot"
 msgstr "Čerchovaná se dvěma tečkami"
 
-msgctxt "magnifier conflict check"
-msgid "Window check"
-msgstr "Kontrola okna"
-
-msgctxt "magnifier conflict check"
-msgid "Transform check"
-msgstr "Kontrola transformace"
-
-msgctxt "magnifier conflict check"
-msgid "All checks"
-msgstr "Všechny kontroly"
-
 msgctxt "highlight target"
 msgid "Any"
 msgstr "Jakýkoli"
@@ -599,9 +587,6 @@ msgstr "Interval aktualizace (ms)"
 msgid "Overview idle time (ms)"
 msgstr "Doba nečinnosti přehledu (ms)"
 
-msgid "Conflict check"
-msgstr "Kontrola konfliktu"
-
 msgid "Announce tracking failures"
 msgstr "Ohlašovat chyby sledování"
 
@@ -629,10 +614,6 @@ msgstr "Nastavení lupy se nepodařilo použít."
 # Translators: Conflict check status when the Windows Magnifier window is detected.
 msgid "Windows Magnifier detected"
 msgstr "Zjištěna lupa Windows"
-
-# Translators: Conflict check status when a non-neutral magnifier transform is detected.
-msgid "Another magnifier transform detected"
-msgstr "Zjištěna transformace jiné lupy"
 
 # Translators: Conflict check status when it could not be determined.
 msgid "Could not determine"
@@ -900,6 +881,46 @@ msgstr "Lupu nelze spustit. Možná je již spuštěna jiná zvětšovací aplik
 #. Translators: The magnifier stopped after repeated errors.
 msgid "The magnifier stopped because of repeated errors."
 msgstr "Lupa byla zastavena kvůli opakovaným chybám."
+
+#. Translators: The magnifier stopped because its update timer could not be scheduled.
+msgid "The magnifier stopped because its update timer failed."
+msgstr "Lupa byla zastavena, protože se nepodařilo spustit její časovač aktualizace."
+
+#. Translators: The magnifier stopped because Windows Magnifier was started
+#. while it was running.
+msgid "The magnifier stopped because Windows Magnifier was started."
+msgstr "Lupa byla zastavena, protože se spustila lupa Windows."
+
+#. Translators: The source document changed while Document Reader reads
+#. its saved copy.
+msgid "The source changed; reading continues from the saved copy."
+msgstr "Zdroj se změnil; čtení pokračuje z uložené kopie."
+
+#. Translators: The magnifier stopped, but the normal view could not be fully restored.
+msgid ""
+"The magnifier stopped, but the normal view could not be fully restored. "
+"If the screen stays magnified, restart NVDA."
+msgstr ""
+"Lupa byla zastavena, ale normální zobrazení se nepodařilo zcela obnovit. "
+"Pokud obraz zůstane zvětšený, restartujte NVDA."
+
+#. Translators: The tracked position is on another display; the magnifier
+#. cannot follow it.
+msgid ""
+"The tracked position is on another display; "
+"the magnifier shows the primary display only."
+msgstr ""
+"Sledovaná pozice je na jiné obrazovce; "
+"lupa zobrazuje pouze hlavní obrazovku."
+
+#. Translators: The add-on highlighter stopped because of a rendering error;
+#. the built-in was restored.
+msgid ""
+"Visual Tools highlighting stopped because of a rendering error; "
+"built-in Visual Highlight restored."
+msgstr ""
+"Zvýrazňování Visual Tools se zastavilo kvůli chybě vykreslování; "
+"bylo obnoveno vestavěné zvýraznění."
 
 #. Translators: Announced once when all enabled tracking sources are unavailable.
 msgid "Magnifier tracking unavailable"

@@ -111,6 +111,24 @@ def main():
 		)
 		if metrics.get("continues", 0) < 1:
 			failures.append("no continue-command recorded")
+	elif args.scenario == "settings-live":
+		_boolChecks(
+			data,
+			(
+				"controllerSettingsLive",
+				"presenterSettingsLive",
+				"presenterFontLive",
+				"anchorAdvancesAfterSettings",
+				"settingsLiveNoErrors",
+				"settingsLiveNoGdiPlusFault",
+				"stoppedClean",
+				"noLeasesAfterStop",
+				"renderThreadHealthy",
+			),
+			failures,
+		)
+		if metrics.get("wpmAfterSettings") != 600:
+			failures.append(f"ticker speed was not applied live: {metrics.get('wpmAfterSettings')!r}")
 	elif args.scenario == "curtain":
 		_boolChecks(
 			data,

@@ -244,6 +244,38 @@ def main():
 			failures.append(f"expected active synth did not match scenario: {metrics.get('synthMatches')!r}")
 		if metrics.get("chunks", 0) < 2:
 			failures.append(f"reading did not advance chunks on synth: {metrics.get('chunks')!r}")
+	elif args.scenario == "synth-switch":
+		_boolChecks(
+			data,
+			(
+				"pausedReasonSynthChanged",
+				"noErrorAfterSynthSwitch",
+				"resumedNoErrors",
+				"stoppedClean",
+			),
+			failures,
+		)
+		if metrics.get("synthAfterMatches") != 1:
+			failures.append(f"synthesizer did not switch: {metrics.get('synthAfterMatches')!r}")
+		if metrics.get("boundariesBeforeSwitch", 0) < 1:
+			failures.append("no speech boundary before the synthesizer switch")
+	elif args.scenario == "removal":
+		_boolChecks(
+			data,
+			(
+				"readingStoppedByRemoval",
+				"speechOwnershipReleased",
+				"presenterReleasedByRemoval",
+				"noLeasesAfterRemoval",
+				"noRenderWindowsAfterRemoval",
+				"noGdiPlusTerminationOnRemoval",
+				"removalClearedSuppression",
+				"removalShutDownFlag",
+				"snapshotPersistedForUninstall",
+				"removalNoLogErrors",
+			),
+			failures,
+		)
 	elif args.scenario == "speech-events":
 		_boolChecks(
 			data,

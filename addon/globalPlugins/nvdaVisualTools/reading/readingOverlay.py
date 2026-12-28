@@ -341,7 +341,10 @@ class TickerWindow(_CustomWindow if _CustomWindow is not None else _UnavailableW
 		try:
 			self._renderer.invalidateFont()
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: _invalidateMetrics failed",
+				exc_info=True,
+			)
 		self._layout = None
 		self._measureError = None
 
@@ -489,7 +492,10 @@ class TickerWindow(_CustomWindow if _CustomWindow is not None else _UnavailableW
 			try:
 				notify(lease)
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _notifyDpiChanged failed",
+					exc_info=True,
+				)
 
 	def windowProc(self, hwnd, msg, wParam, lParam):
 		if msg == WM_PAINT:
@@ -504,7 +510,10 @@ class TickerWindow(_CustomWindow if _CustomWindow is not None else _UnavailableW
 			try:
 				ctypes.windll.user32.InvalidateRect(self.handle, None, True)
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: windowProc failed",
+					exc_info=True,
+				)
 			return 0
 		if msg == WM_DPICHANGED:
 			newDpi = int((int(wParam) >> 16) & 0xFFFF)
@@ -514,7 +523,10 @@ class TickerWindow(_CustomWindow if _CustomWindow is not None else _UnavailableW
 			try:
 				ctypes.windll.user32.InvalidateRect(self.handle, None, True)
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: windowProc failed",
+					exc_info=True,
+				)
 			self._notifyDpiChanged()
 			return 0
 		return None
@@ -524,7 +536,10 @@ class TickerWindow(_CustomWindow if _CustomWindow is not None else _UnavailableW
 			if getattr(self, "_renderer", None) is not None:
 				self._renderer.close()
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: destroy failed",
+				exc_info=True,
+			)
 		self._renderer = None
 		self._snapshot = None
 		self._layout = None
@@ -532,4 +547,7 @@ class TickerWindow(_CustomWindow if _CustomWindow is not None else _UnavailableW
 			try:
 				super().destroy()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: destroy failed",
+					exc_info=True,
+				)

@@ -25,6 +25,14 @@ winUser = nvdaCompat.winUser
 #: post_coreCycle because the latter only runs on wx idle events and can lag by over a second.
 REFRESH_INTERVAL_MS = 100
 
+#: Idle decay for the position poll: when several consecutive polls detect no movement and no
+#: NVDA event arrived, the interval grows (200 ms, then IDLE_REFRESH_INTERVAL_MS) to cut the
+#: idle re-query cost. Any movement, event, or window/curtain transition resets it to
+#: REFRESH_INTERVAL_MS, so active scrolling is always followed at full speed.
+IDLE_REFRESH_INTERVAL_MS = 400
+IDLE_POLL_DECAY_SHORT = 2
+IDLE_POLL_DECAY_LONG = 5
+
 #: How often the viewport/ancestor clip is re-evaluated even when a rectangle has not moved.
 #: Moving rectangles are re-clipped immediately; this slower pass catches container resizes or
 #: window moves that change the visible region while the object itself stays put.
@@ -147,6 +155,8 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		self._terminated = False
 		self._windowShown = False
 		self._lastPollErrorLog = 0.0
+		self._idlePollStreak = 0
+		self._renderFaultReported = False
 		self._extensionPoints = None
 		self._items = {}
 		self._visibleRects = {}
@@ -489,10 +499,18 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		if self._pollTimer is not None or self._terminated:
 			return
 		try:
-			self._pollTimer = core.callLater(REFRESH_INTERVAL_MS, self._poll)
+			self._pollTimer = core.callLater(self._pollIntervalMs(), self._poll)
 		except Exception:
 			self._pollTimer = None
 			log.debugWarning("Visual Tools: could not schedule position polling", exc_info=True)
+
+	def _pollIntervalMs(self):
+		"""Current poll interval: full speed while following movement, decayed when idle."""
+		if self._idlePollStreak >= IDLE_POLL_DECAY_LONG:
+			return IDLE_REFRESH_INTERVAL_MS
+		if self._idlePollStreak >= IDLE_POLL_DECAY_SHORT:
+			return REFRESH_INTERVAL_MS * 2
+		return REFRESH_INTERVAL_MS
 
 	def _hideWindow(self):
 		if self._window is not None and self._windowShown:
@@ -505,8 +523,8 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 	def _showWindow(self):
 		if self._window is not None and not self._windowShown:
 			try:
-				self._window.show()
-				self._windowShown = True
+				if self._window.show():
+					self._windowShown = True
 			except Exception:
 				log.debugWarning("Visual Tools: could not show highlight overlay", exc_info=True)
 
@@ -535,15 +553,36 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		"""Re-query the active rectangles on the main thread so scrolling is followed.
 
 		NVDA's built-in highlighter only repaints the cached rectangles, so outlines lag behind
-		scrolled content. Polling at a fixed interval keeps the cost bounded (0.25% total CPU
-		vs a 0.09–0.18% baseline).
+		scrolled content. Polling keeps the cost bounded (0.25% total CPU at full speed vs a
+		0.09–0.18% baseline), and the idle decay in _pollIntervalMs cuts it further while
+		nothing is moving.
 		"""
 		self._pollTimer = None
 		if self._terminated:
 			return
 		lease = getattr(self, "_lease", None)
-		if lease is not None and getattr(lease, "errorType", None):
+		leaseError = getattr(lease, "errorType", None) if lease is not None else None
+		if leaseError is not None:
 			self._failed = True
+			if not self._renderFaultReported:
+				self._renderFaultReported = True
+				log.warning(
+					"Visual Tools: highlighter render lease faulted mid-session (%s)",
+					leaseError,
+				)
+				# Without recovery the built-in Visual Highlight stays suppressed, leaving the
+				# user with no outlining at all until NVDA restarts.
+				coordinator = shared.getCoordinator()
+				if coordinator is not None:
+					try:
+						coordinator.onHighlighterRenderFault()
+					except Exception:
+						log.error("Visual Tools: highlighter render fault recovery failed", exc_info=True)
+					if self._terminated:
+						return
+			self._idlePollStreak += 1
+			self._schedulePoll()
+			return
 		if self._window is None:
 			if not self._threadDone:
 				self._schedulePoll()
@@ -555,6 +594,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 				self._hideWindow()
 			elif self._curtainHidden or not self._windowShown:
 				self._curtainHidden = False
+				self._idlePollStreak = 0
 				self._showWindow()
 				self._render()
 			if not self._suspended and not curtain and self._items:
@@ -562,12 +602,17 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 				clipDue = now - self._lastClipRefresh >= VIEWPORT_REFRESH_INTERVAL
 				if clipDue:
 					self._lastClipRefresh = now
-				self._refreshPositions(clipDue=clipDue)
+				changed = self._refreshPositions(clipDue=clipDue)
+				self._idlePollStreak = 0 if changed else self._idlePollStreak + 1
+			elif not self._suspended and not curtain:
+				# No active rectangles: nothing to follow, let the poll decay.
+				self._idlePollStreak += 1
 		except Exception:
 			now = time.monotonic()
 			if now - self._lastPollErrorLog >= 30.0:
 				self._lastPollErrorLog = now
 				log.debugWarning("Visual Tools: highlight position refresh failed", exc_info=True)
+			self._idlePollStreak += 1
 		self._schedulePoll()
 
 	def _hasVisibleClientArea(self, target):
@@ -677,6 +722,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		if changed:
 			log.debug("Visual Tools: highlight positions followed content movement")
 			self._render()
+		return changed
 
 	def _caretRect(self):
 		try:
@@ -704,6 +750,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			return rect
 
 	def handleFocusChange(self, obj):
+		self._idlePollStreak = 0
 		self._resolvedFocusHwnd = None
 		self._resolvedFocusObject = None
 		self._updateContext(Context.FOCUS, obj)
@@ -723,6 +770,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			self._setItem(Context.NAVIGATOR, None, None)
 
 	def handleReviewMove(self, context=Context.REVIEW):
+		self._idlePollStreak = 0
 		if context == Context.REVIEW or not self._suppressCaretOutlineInEditableFields:
 			self._updateContext(Context.REVIEW)
 			self._updateContext(Context.NAVIGATOR)
@@ -734,10 +782,12 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			self._setItem(Context.NAVIGATOR, None, None)
 
 	def handleBrowseModeMove(self, obj):
+		self._idlePollStreak = 0
 		self._mathAnchor = None
 		self._updateContext(Context.BROWSEMODE, obj)
 
 	def handleMathNavigation(self, rect):
+		self._idlePollStreak = 0
 		if rect is None:
 			self._mathAnchor = None
 			self._updateContext(Context.BROWSEMODE)

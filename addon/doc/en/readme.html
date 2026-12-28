@@ -246,7 +246,11 @@ save them.</p>
 <td>Update interval (ms)</td>
 <td>30</td>
 <td>10–1000</td>
-<td>How often the magnifier refreshes tracking and the magnified view. Lower values react faster
+<td>How often the magnifier refreshes tracking and the magnified view. Pointer tracking always
+runs at this rate. Focus, caret, review, and navigator positions are refreshed immediately when
+NVDA reports a change, and otherwise re-checked at most five times per second (every 200 ms) to
+follow movement that fires no NVDA event, such as mouse-wheel scrolling; a single unusually slow
+position query temporarily suspends that safety re-check for one second. Lower values react faster
 and use more CPU; higher values are lighter.</td>
 </tr>
 <tr>
@@ -257,15 +261,6 @@ and use more CPU; higher values are lighter.</td>
 overview is active, the filter and follow commands restart this countdown. Zoom, pan, pan-to-edge,
 saving settings, or turning the magnifier off end the overview. When the countdown expires, the
 previous zoom is restored and “Back to normal view” is announced.</td>
-</tr>
-<tr>
-<td>Conflict check</td>
-<td>All checks</td>
-<td>Window check, Transform check, All checks</td>
-<td>How the add-on checks for a conflicting magnifier before starting. <em>Window check</em> looks
-for the Windows Magnifier window; <em>Transform check</em> reads the current full-screen
-magnification transform; <em>All checks</em> does both. If a conflict is detected, the magnifier
-refuses to start and announces that another magnifier application may already be running.</td>
 </tr>
 <tr>
 <td>Announce tracking failures</td>
@@ -280,11 +275,17 @@ Diagnostics and announces that message.</td>
 </tbody>
 </table>
 
+<p>The add-on always checks for the Windows Magnifier window before starting and re-checks about
+every five seconds while running; the former <em>Conflict check</em> setting and its
+<em>Transform check</em> option were removed because reading the magnification transform is not
+possible without disturbing the shared magnification session. Stored legacy values are ignored
+safely.</p>
+
 <p><strong>Diagnostics</strong> is a read-only status line at the bottom of the panel. It shows
 <code>Active: yes/no</code> (whether the add-on magnifier is currently running),
 <code>Last error: none/message</code> (the last startup or tracking error, or “none”), and
 <code>Conflict check: …</code> (the latest conflict-check result: None, Windows Magnifier
-detected, Another magnifier transform detected, or Could not determine). It refreshes when the
+detected, or Could not determine). It refreshes when the
 panel opens, when you toggle the magnifier, and when you save settings.</p>
 
 <p><strong>Restore built-in magnifier and highlight</strong> stops and turns off both add-on
@@ -497,7 +498,10 @@ transactionally from the current logical position, or leaves the old mode paused
 Reading uses the source position captured when the session starts: moving the browse cursor or
 caret, clicking or focusing elsewhere, changing the foreground window or opening settings, or
 reloading the document invalidates that source position. Read from Here and Ticker then pause and
-hide, and NVDA announces “Reading paused because the source changed.” Switching modes from an
+hide, and NVDA announces “Reading paused because the source changed.” Document Reader instead keeps
+reading its saved copy and announces once “The source changed; reading continues from the saved
+copy.” while speech is running; switching, returning, and Continue from such a session fail closed
+with the position-unavailable message. Switching modes from an
 invalidated session announces “The reading position is no longer available. Stop reading, then
 start again.” Stop reading, move to the new position, and start the mode again.</p>
 <p><strong>Read from Here</strong> reads text aloud in the original application and
@@ -830,9 +834,12 @@ target, role, application, or window class prevents a match. The Math target req
 or later. <em>Hide extra caret outline in editable fields</em> intentionally hides caret outlines
 inside focused editable fields. If the add-on highlighter cannot start, NVDA restores the built-in
 Visual Highlight and announces it.</li>
-<li><strong>Outlines lag behind scrolling.</strong> Outlines are re-checked about ten times per
-second (every 100 ms), so scrolling and other movement are followed within about 0.1 s; very fast
-or animated motion can show a brief lag.</li>
+<li><strong>Outlines lag behind scrolling.</strong> While content is moving, outlines are
+re-checked about ten times per second (every 100 ms), so scrolling and other movement are followed
+within about 0.1 s; very fast or animated motion can show a brief lag. When nothing has moved for a
+few polls, the re-check interval automatically grows up to 400 ms to save resources; any movement
+or NVDA event immediately returns it to 100 ms, so the first wheel notch after a long idle pause
+can take up to about 0.4 s to follow.</li>
 <li><strong>A feature is unavailable after installation or a language change.</strong> Restart
 NVDA when prompted after installing or enabling the add-on; changing NVDA's interface language
 also requires a restart. If the add-on is disabled in the Add-on Store, enable it and restart
@@ -851,9 +858,10 @@ conflicting shortcut in the other application, or reassign the Visual Tools comm
 <li>Full-screen view only; fixed, docked, and lens views are not implemented. The Cycle magnifier
 view command announces this limitation and suggests disabling the Visual Tools magnifier to use
 other built-in views.</li>
-<li>The magnifier follows the primary display in this version. Outlines may be misplaced on
-secondary displays with different display scaling; using the same scaling on all displays is
-recommended.</li>
+<li>The magnifier follows the primary display in this version. When a tracked position moves to
+another display, the magnifier announces once that it shows the primary display only. Outlines may
+be misplaced on secondary displays with different display scaling; using the same scaling on all
+displays is recommended.</li>
 <li>Portable NVDA copies without UIAccess cannot remap mouse input for the magnifier; clicks may
 be inaccurate. An installed NVDA copy is recommended.</li>
 <li>Smooth edges and font enhancement are not provided; the highlighter draws crisp outlines
@@ -866,16 +874,19 @@ application surfaces) may not show outlines.</li>
 <li>Math target and math navigation outlines require NVDA 2026.3 or later; on NVDA 2026.1 and
 2026.2 the Math target has no effect. Math outlines follow the browse-mode caret and update
 immediately when navigating within the math expression.</li>
-<li>Windows Magnifier detection is best-effort (window check and/or magnification transform probe
-according to the Conflict check setting); if a conflicting magnifier is detected, the add-on
-refuses to start rather than risk a conflict.</li>
-<li>Other magnifier add-ons are not specifically coordinated. Only the Windows Magnifier window
-and/or an active magnification transform are checked, according to the Conflict check setting. If
-two magnifier add-ons conflict or share gestures, disable one or reassign gestures in Input
-Gestures.</li>
+<li>Windows Magnifier detection is best-effort and uses the Windows Magnifier window check,
+both before starting and about every five seconds while the add-on magnifier runs. If a conflict
+is detected, the add-on refuses to start — or stops safely with an announcement when it is already
+running — rather than risk two magnifiers fighting over the shared transform. Reading the
+magnification transform itself is not possible without disturbing the shared magnification
+session, so the former transform probe was removed.</li>
+<li>Other magnifier add-ons are not specifically coordinated; only the Windows Magnifier window is
+checked. If two magnifier add-ons conflict or share gestures, disable one or reassign gestures in
+Input Gestures.</li>
 <li>The default pan gestures include the Alt key; as with other Alt shortcuts, they may close an
 open application menu. Choose different gestures in Input Gestures if needed.</li>
-<li>Outlines are re-checked by polling about ten times per second; extremely fast or animated
+<li>Outlines are re-checked by polling about ten times per second while content is moving; when
+nothing changes, the polling interval automatically decays up to 400 ms. Extremely fast or animated
 movement can briefly lag behind.</li>
 <li>Screen Curtain: the magnifier cannot start while Screen Curtain is active. If Screen Curtain
 turns on while the magnifier is running, the magnifier stops without resetting the shared

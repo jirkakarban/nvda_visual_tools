@@ -723,6 +723,81 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		self._metric("errors", controller.diagnostics()["counts"]["errors"])
 		yield None
 
+	def _scenario_settings_live(self):
+		yield from self._waitFixture()
+		coordinator = self._coordinator()
+		controller = self._controller()
+		service = coordinator.renderService
+		self._require(controller is not None and service is not None, "coordinator services missing")
+		self._require(controller.toggle_reader() is True, "start reader for live settings")
+		yield _Wait(
+			"reader automatic playing",
+			lambda: controller.diagnostics()["state"] == "playing"
+			and controller.diagnostics()["mode"] == "reader"
+			and controller.diagnostics()["readerMode"] == "automatic",
+			8.0,
+		)
+		yield _Wait(
+			"reader window shown",
+			lambda: self._windowInfo(controller) is not None
+			and self._windowInfo(controller)["shown"],
+			5.0,
+		)
+		yield _Wait(
+			"reader speech boundary",
+			lambda: controller.diagnostics()["counts"]["boundaries"] >= 1,
+			15.0,
+		)
+		window = self._readerWindow(controller)
+		self._require(window is not None, "reader window exists")
+		normalSize = window.GetSize()
+		fontBefore = window.textCtrl.GetFont().GetPointSize()
+		# Change appearance and switch to the full-screen variant while speech continues.
+		from globalPlugins.nvdaVisualTools.reading import settings as readingSettings
+
+		updated = controller.settings.with_updates(
+			reader=readingSettings.ReaderSettings(
+				speechEnabled=True,
+				fontSizePt=20,
+				highlightColor="#00FF00",
+				fullscreen=True,
+			),
+		)
+		self._require(controller.update_settings(updated) is True, "apply live reader settings")
+		yield _Wait(
+			"still playing after settings",
+			lambda: controller.diagnostics()["state"] == "playing",
+			5.0,
+		)
+		self._check("controllerReaderSettingsLive", controller.settings.reader.fontSizePt == 20)
+		presenter = controller._presenter
+		self._check(
+			"presenterReaderSettingsLive",
+			presenter is not None and presenter._settings.reader.fontSizePt == 20,
+		)
+		self._check("fontAppliedLive", window.textCtrl.GetFont().GetPointSize() != fontBefore)
+		fullscreenSize = window.GetSize()
+		displayWidth, displayHeight = wx.DisplaySize()
+		self._check(
+			"fullscreenAppliedLive",
+			fullscreenSize[0] >= displayWidth - 4 and fullscreenSize[1] >= displayHeight - 4,
+		)
+		self._metric("normalWidth", normalSize[0])
+		self._metric("fullscreenWidth", fullscreenSize[0])
+		boundariesBefore = controller.diagnostics()["counts"]["boundaries"]
+		yield _Wait(
+			"boundary after live settings",
+			lambda: controller.diagnostics()["counts"]["boundaries"] > boundariesBefore,
+			15.0,
+		)
+		self._check("settingsLiveNoErrors", controller.diagnostics()["counts"]["errors"] == 0)
+		self._check("settingsLiveNoGdiPlusFault", not service.gdiPlusFaulted and service.gdiPlusTerminateCalls == 0)
+		self._require(controller.stop("user") is True, "stop reader after live settings")
+		yield from self._waitCleanup(controller, coordinator)
+		self._check("stoppedClean", controller.diagnostics()["state"] == "stopped")
+		self._metric("fontSizePtAfter", controller.settings.reader.fontSizePt)
+		yield None
+
 	def _scenario_manual(self):
 		yield from self._waitFixture()
 		coordinator = self._coordinator()

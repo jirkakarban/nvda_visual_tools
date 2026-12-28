@@ -11,7 +11,7 @@
 param(
   [Parameter(Mandatory = $true)]
   [ValidateSet(
-    "smoke", "continue", "curtain", "magnifier", "leases", "privacy", "source-close", "soak"
+    "smoke", "continue", "curtain", "magnifier", "leases", "privacy", "source-close", "soak", "settings-live"
   )]
   [string]$Scenario,
   [int]$WaitSeconds = 25,

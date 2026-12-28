@@ -140,11 +140,17 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 		try:
 			self.textCtrl.SetEditable(False)
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: __init__ failed",
+				exc_info=True,
+			)
 		try:
 			self.textCtrl.SetMinSize((560, 320))
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: __init__ failed",
+				exc_info=True,
+			)
 		sizer.Add(self.textCtrl, proportion=1, flag=wx.EXPAND | wx.ALL, border=8)
 		self.statusLabel = wx.StaticText(panel, label=_("Manual"))
 		self.statusLabel.SetName(_("Reading status"))
@@ -177,13 +183,19 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 			self.textCtrl.Bind(wx.EVT_KEY_UP, self._onTextNavigation)
 			self.textCtrl.Bind(wx.EVT_LEFT_UP, self._onTextNavigation)
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: __init__ failed",
+				exc_info=True,
+			)
 		self.applySettings(settings)
 		self.setReaderMode(ReaderMode.MANUAL)
 		try:
 			self.Hide()
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: __init__ failed",
+				exc_info=True,
+			)
 		self._initialized = True
 
 	def _onButton(self, key):
@@ -212,7 +224,10 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 		try:
 			event.Veto()
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: _onClose failed",
+				exc_info=True,
+			)
 		self._closing = False
 		presenter = self._presenter
 		if presenter is not None:
@@ -230,13 +245,19 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 			try:
 				event.Skip()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _onCharHook failed",
+					exc_info=True,
+				)
 
 	def _onTextNavigation(self, event):
 		try:
 			event.Skip()
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: _onTextNavigation failed",
+				exc_info=True,
+			)
 		presenter = self._presenter
 		if presenter is not None and presenter.mode == ReaderMode.MANUAL:
 			try:
@@ -324,7 +345,10 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 			try:
 				self.textCtrl.SetFocus()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _syncFullscreen failed",
+					exc_info=True,
+				)
 
 	def setReaderMode(self, mode):
 		self._mode = mode
@@ -332,21 +356,30 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 		try:
 			self.statusLabel.SetLabel(_("Automatic") if automatic else _("Manual"))
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: setReaderMode failed",
+				exc_info=True,
+			)
 		for key in ("playPause", "slower", "faster"):
 			button = self.buttons.get(key)
 			if button is not None:
 				try:
 					button.Enable(automatic)
 				except Exception:
-					pass
+					log.debugWarning(
+						"Visual Tools: setReaderMode failed",
+						exc_info=True,
+					)
 		for key in ("stop", "previous", "next", "close"):
 			button = self.buttons.get(key)
 			if button is not None:
 				try:
 					button.Enable(True)
 				except Exception:
-					pass
+					log.debugWarning(
+						"Visual Tools: setReaderMode failed",
+						exc_info=True,
+					)
 		if not automatic:
 			self.clearHighlight()
 
@@ -376,7 +409,10 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 			if self._baseAttr is not None:
 				self.textCtrl.SetStyle(start, end, self._baseAttr)
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: clearHighlight failed",
+				exc_info=True,
+			)
 		self._highlightRange = None
 
 	def setManualCaret(self, offset):
@@ -386,7 +422,10 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 		try:
 			self.textCtrl.SetInsertionPoint(offset)
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: setManualCaret failed",
+				exc_info=True,
+			)
 		finally:
 			self._settingCaret = False
 
@@ -401,7 +440,10 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 			length = len(self.textCtrl.GetValue())
 			self.textCtrl.ShowPosition(max(0, min(int(offset), max(0, length - 1))))
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: showPosition failed",
+				exc_info=True,
+			)
 
 	def focusReader(self):
 		try:
@@ -419,7 +461,10 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 				self._applyFullscreen(False)
 			self.Hide()
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: hideWindow failed",
+				exc_info=True,
+			)
 
 	def hasFocus(self):
 		try:
@@ -434,7 +479,10 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 				if current is self or current is self.textCtrl:
 					return True
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: hasFocus failed",
+					exc_info=True,
+				)
 			try:
 				current = current.GetParent()
 			except Exception:
@@ -469,7 +517,10 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 			if frameHandle and ctypes.windll.user32.IsChild(frameHandle, hwnd):
 				return True
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: ownsWindowHandle failed",
+				exc_info=True,
+			)
 		return False
 
 	def destroy(self):
@@ -482,33 +533,54 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 		try:
 			self.Unbind(wx.EVT_CLOSE, handler=self._onClose)
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: destroy failed",
+				exc_info=True,
+			)
 		try:
 			self.Unbind(wx.EVT_CHAR_HOOK, handler=self._onCharHook)
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: destroy failed",
+				exc_info=True,
+			)
 		for key, button in getattr(self, "buttons", {}).items():
 			try:
 				button.Unbind(wx.EVT_BUTTON, handler=self._buttonHandlers.get(key))
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: destroy failed",
+					exc_info=True,
+				)
 		try:
 			self.textCtrl.Unbind(wx.EVT_KEY_UP, handler=self._onTextNavigation)
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: destroy failed",
+				exc_info=True,
+			)
 		try:
 			self.textCtrl.Unbind(wx.EVT_LEFT_UP, handler=self._onTextNavigation)
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: destroy failed",
+				exc_info=True,
+			)
 		try:
 			self.Destroy()
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: destroy failed",
+				exc_info=True,
+			)
 		try:
 			self.buttons.clear()
 			self._buttonHandlers.clear()
 		except Exception:
-			pass
+			log.debugWarning(
+				"Visual Tools: destroy failed",
+				exc_info=True,
+			)
 		self._highlightRange = None
 		self._baseAttr = None
 		self._highlightAttr = None
@@ -552,7 +624,10 @@ class ReaderPresenter:
 			try:
 				announce(message)
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _announce failed",
+					exc_info=True,
+				)
 
 	def prepare(self, *, settings, source=None, snapshot=None):
 		_validateReaderSettings(settings)
@@ -680,7 +755,10 @@ class ReaderPresenter:
 			try:
 				self._window.textCtrl.SetFocus()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: set_manual_offset failed",
+					exc_info=True,
+				)
 		return True
 
 	def navigation_target(self, direction, chunk=None, wordIndex=None):
@@ -721,7 +799,10 @@ class ReaderPresenter:
 			try:
 				callback(self, chunkIndex, localWordIndex, offset)
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: reader manual caret publication failed",
+					exc_info=True,
+				)
 
 	def _windowIdentity(self, handle):
 		"""Return (threadId, processId) for a window handle, or None when unavailable."""
@@ -817,7 +898,10 @@ class ReaderPresenter:
 				setFocus()
 				return True
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: _restoreSourceFocus failed",
+					exc_info=True,
+				)
 		try:
 			return bool(_user32().SetForegroundWindow(wintypes.HWND(int(sourceHandle))))
 		except Exception:
@@ -841,11 +925,17 @@ class ReaderPresenter:
 			try:
 				window.clearHighlight()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: release failed",
+					exc_info=True,
+				)
 			try:
 				window.destroy()
 			except Exception:
-				pass
+				log.debugWarning(
+					"Visual Tools: release failed",
+					exc_info=True,
+				)
 		self._window = None
 		sourceObject = self._sourceObject
 		sourceHandle = self._sourceWindowHandle

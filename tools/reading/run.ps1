@@ -13,7 +13,7 @@ param(
   [ValidateSet(
     "smoke", "finish", "follow-caret", "protected", "speech-unavailable",
     "curtain", "magnifier", "leases", "privacy", "soak", "debugmap",
-    "espeak", "sapi5", "speech-events"
+    "espeak", "sapi5", "speech-events", "synth-switch", "removal"
   )]
   [string]$Scenario,
   [int]$WaitSeconds = 25,
@@ -79,6 +79,10 @@ switch ($Scenario) {
   }
   "espeak" { $speechSynth = "espeak" }
   "sapi5" { $speechSynth = "sapi5" }
+  "removal" {
+    $addonHighlighterEnabled = "True"
+    $builtinHighlighterEnabled = "True"
+  }
 }
 
 $ini = @"

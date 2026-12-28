@@ -12,7 +12,7 @@ param(
   [Parameter(Mandatory = $true)]
   [ValidateSet(
     "auto", "manual", "fallback", "events", "switch", "manual-switch",
-    "magnifier", "source-close", "privacy", "soak"
+    "magnifier", "source-close", "privacy", "soak", "settings-live"
   )]
   [string]$Scenario,
   [int]$WaitSeconds = 25,

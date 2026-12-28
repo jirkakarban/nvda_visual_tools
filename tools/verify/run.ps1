@@ -168,6 +168,30 @@ if (-not $SkipLive) {
     Clear-LiveArtifacts
   }
 
+  # Post-M10 live scenarios: live settings application, synthesizer switch mid-utterance,
+  # and removal while reading is active (the remaining M7/M8/M9 scenarios run in the
+  # separate reading/ticker/reader loops documented in docs/M10_RELEASE_REPORT.md).
+  $readingLive = Join-Path $repo "tools\reading\run.ps1"
+  foreach ($scenario in @("synth-switch", "removal")) {
+    [void](Invoke-ChildStep -Name "reading-$scenario" -FilePath $powershell -Arguments @(
+      "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $readingLive,
+      "-Scenario", $scenario, "-WaitSeconds", "$WaitSeconds", "-NvdaExe", $NvdaExe
+    ))
+    Clear-LiveArtifacts
+  }
+  $tickerLive = Join-Path $repo "tools\ticker\run.ps1"
+  [void](Invoke-ChildStep -Name "ticker-settings-live" -FilePath $powershell -Arguments @(
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $tickerLive,
+    "-Scenario", "settings-live", "-WaitSeconds", "$WaitSeconds", "-NvdaExe", $NvdaExe
+  ))
+  Clear-LiveArtifacts
+  $readerLive = Join-Path $repo "tools\reader\run.ps1"
+  [void](Invoke-ChildStep -Name "reader-settings-live" -FilePath $powershell -Arguments @(
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $readerLive,
+    "-Scenario", "settings-live", "-WaitSeconds", "$WaitSeconds", "-NvdaExe", $NvdaExe
+  ))
+  Clear-LiveArtifacts
+
   $lifecycle = Join-Path $repo "tools\verify\lifecycle-check.ps1"
   foreach ($scenario in @("restart", "stale-repair")) {
     [void](Invoke-ChildStep -Name "lifecycle-$scenario" -FilePath $powershell -Arguments @(
