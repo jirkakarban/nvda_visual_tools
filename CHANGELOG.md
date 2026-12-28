@@ -30,6 +30,56 @@ and GitHub release tags.
   catalog/help and forbidden-construct audits, DPI-aware live fixtures (including the M3/M7/M8/M9
   and log-audit harnesses) with a frozen-position Ticker curtain probe, and release bundle
   verification; see `docs/M10_RELEASE_REPORT.md`.
+- Event-driven magnifier tracking: caret/focus/review/navigator positions refresh immediately on
+  NVDA events (object events plus the vision extension points) and are otherwise re-checked every
+  200 ms as a safety poll for event-less movement such as mouse-wheel scrolling; a slow query
+  temporarily suspends that source's safety poll. Mouse tracking keeps the full update-interval
+  rate. This removes the per-tick expensive textInfo queries from NVDA's main thread.
+- Adaptive highlighter polling: outline positions are re-checked at 100 ms while content moves and
+  decay to 200/400 ms after consecutive idle polls, resetting instantly on any movement or NVDA
+  event.
+- Debounced settings saving for zoom/filter/follow-toggle keystrokes (one coalesced config write
+  instead of a synchronous save per keypress).
+- Announced when the tracked position moves to another display (the full-screen magnification API
+  shows the primary display only).
+- Mid-session highlighter render-fault recovery: a faulted render lease now restores the built-in
+  Visual Highlight and announces it instead of leaving no outlining until NVDA restarts.
+- Escalated magnifier reset failures: if the neutral view cannot be restored on stop, the user is
+  told the screen may stay magnified and the reason is persisted; the input transform degrades
+  gracefully instead of stopping a working magnifier; a timer-scheduling failure retries once and
+  stops safely rather than freezing tracking silently.
+- Proper exception handling across the add-on: swallowed exceptions now log with tracebacks
+  (speech cancel/release, presenter release, source invalidation, dialog fallback, render-service
+  listeners and tasks, wake posts, window teardown), a failed return-to-source on stop announces
+  that the reading position is no longer available, and paint failures validate the update region
+  to prevent WM_PAINT storms.
+- Fixed zoom during reading with a manual pan: the panned view's center is preserved instead of
+  jumping back to the pre-reading tracked position; a transiently missing ticker lease no longer
+  silently stops the visual clock.
+- Document Reader now announces once ("The source changed; reading continues from the saved
+  copy.") when the source document changes while it reads its snapshot, instead of continuing
+  silently; switch/return/Continue still fail closed on the stale generation.
+- The dead "transform" conflict-check option was removed (reading the full-screen transform
+  requires MagInitialize, which would disturb the shared magnification session): conflict
+  detection always uses the Windows Magnifier window check, now also re-scanned about every
+  five seconds while the magnifier runs so a Windows Magnifier started afterwards stops the
+  add-on magnifier safely with an announcement instead of fighting over the transform. Stored
+  legacy Conflict check values load unchanged and map to the window check.
+- Uninstall keeps the suppression snapshots of any profile whose built-in restore failed (so a
+  reinstall can repair them) instead of deleting them with the rest of the add-on section; a
+  plugin termination after a removal shutdown no longer re-runs the restore; closing the reader
+  window while the controller stop fails now force-clears the session instead of leaving speech
+  playing against a released window; a transiently failed color filter is retried automatically
+  at a bounded rate.
+- New test coverage: magnifier runtime-conflict stop and curtain-clear auto-restart, conflict
+  normalization, Reader stale-source announcement, config-reset pause, dialog-failure fallback,
+  deferred speech start after source invalidation, shutdown during deferred start, ticker seek
+  failure and rate clamping, caret end-of-line fallback, real two-phase reader stage/commit,
+  real backward seek failures, the pathological-source iteration guard, uninstall snapshot
+  preservation, and behavioral tests for the settings panels and the fail-closed Screen Curtain
+  compatibility layer. New live scenarios: synthesizer switch mid-utterance (reading), settings
+  applied live while Ticker/Document Reader run, and removal while reading is active — all four
+  added to the master verification suite.
 
 ### Notes
 
