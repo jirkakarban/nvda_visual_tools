@@ -15,6 +15,10 @@ and GitHub release tags.
   overlay; secure-desktop and Screen Curtain suspension.
 - Visual Tools settings category for the magnifier and diagnostics, highlighter panel under
   Settings → Vision, rule editor, and restore-built-in action.
+- The highlighter settings are embedded in the main Visual Tools settings panel (Outline
+  Highlighting section) instead of a separate panel under Settings → Vision, where a redirect
+  note now points to the new location. Settings keep the same configuration keys, so nothing
+  is lost or migrated when updating from an older version (or when reverting to one).
 - Session-scoped suppression and restoration of NVDA's built-in magnifier and Visual Highlight,
   including profile snapshots and uninstall cleanup.
 - English and Czech localization for the interface, announcements, manifest, and help pages.

@@ -536,8 +536,8 @@ msgid "Visual Tools"
 msgstr "Vizuální nástroje"
 
 #. Translators: Description shown in NVDA Settings for the Visual Tools category.
-msgid "Magnifier and reading settings for the Visual Tools add-on"
-msgstr "Nastavení lupy a čtení doplňku Vizuální nástroje"
+msgid "Magnifier, reading, and outline highlighting settings for the Visual Tools add-on"
+msgstr "Nastavení lupy, čtení a zvýrazňování obrysů doplňku Vizuální nástroje"
 
 msgid "Magnifier"
 msgstr "Lupa"
@@ -593,12 +593,10 @@ msgstr "Ohlašovat chyby sledování"
 msgid "Restore built-in magnifier and highlight"
 msgstr "Obnovit vestavěnou lupu a zvýraznění na obrazovce"
 
-msgid ""
-"Outline highlighting is configured under Settings → Vision → Visual Tools "
-"Highlight."
-msgstr ""
-"Zvýrazňování obrysů se nastavuje v Nastavení → Vizuální → Zvýraznění "
-"vizuálních nástrojů."
+#. Translators: Shown under Settings → Vision → Visual Tools Highlight after the settings
+#. moved into the main Visual Tools settings panel.
+msgid "Outline highlighting is now configured under Settings → Visual Tools."
+msgstr "Zvýrazňování obrysů se nyní nastavuje v Nastavení → Vizuální nástroje."
 
 msgid "Only the full-screen magnifier view is available in Visual Tools."
 msgstr ""
@@ -644,13 +642,15 @@ msgstr "ne"
 msgid "The reading settings could not be applied."
 msgstr "Nastavení čtení se nepodařilo použít."
 
-msgid "Outline highlighting for focus, navigator, browse mode, and math"
-msgstr ""
-"Zvýrazňování obrysů pro fokus, prohlížený objekt, režim prohlížení a "
-"matematiku"
+#. Translators: Description of the redirect panel under Settings → Vision.
+msgid "Outline highlighting settings have moved"
+msgstr "Nastavení zvýrazňování obrysů bylo přesunuto"
 
 msgid "&Enable outline highlighting"
 msgstr "&Povolit zvýrazňování obrysů"
+
+msgid "Outline Highlighting"
+msgstr "Zvýrazňování obrysů"
 
 msgid "Default outline"
 msgstr "Výchozí obrys"

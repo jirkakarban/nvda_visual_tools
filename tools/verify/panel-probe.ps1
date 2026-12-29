@@ -5,9 +5,9 @@
 
 .DESCRIPTION
   Starts NVDA with an isolated config containing the current add-on sources plus a test-only
-  probe add-on that constructs the Visual Tools settings panel, the highlighter panel, and the
-  rule dialog inside the real NVDA process. The JSON report is validated against English or
-  Czech expectations from the add-on catalog.
+  probe add-on that constructs the Visual Tools settings panel (with the embedded highlighter
+  section), the Vision redirect stub, and the rule dialog inside the real NVDA process. The
+  JSON report is validated against English or Czech expectations from the add-on catalog.
 #>
 param(
   [ValidateSet("en", "cs")]

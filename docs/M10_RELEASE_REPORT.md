@@ -26,6 +26,23 @@
 > (`msgfmt --check` pass); bundle rebuilt `nvdaVisualTools-1.0.0.nvda-addon` (193,616 bytes,
 > 38 entries, SHA-256 `1fbc78cfc636c96b21a9513aa31465680dc4fd871d4de5a5bdddc490b120c802`).
 
+> **Highlighter settings relocation (2026-12-29, user feedback):** the outline highlighting
+> settings moved from the separate panel under Settings → Vision into the main Visual Tools
+> settings panel (embedded "Outline Highlighting" section, same flat pattern as the Reading
+> section). The Vision entry remains as a redirect stub pointing to the new location.
+> **Configuration compatibility:** the storage keys (`vision/nvdaVisualToolsHighlighter`,
+> including per-profile overrides and the framework-managed `enabled` key) are unchanged, so
+> updates from older versions — and reverts to them — require no migration and lose nothing.
+> The embedded section drives the provider through a minimal `VisionProviderStateControl`
+> adapter over NVDA's public `vision.handler` API (fails closed when vision is unavailable).
+> Unit coverage grew to 429 tests (embedded section, adapter fail-closed/routing, redirect
+> stub, single-save semantics, validation propagation); the live panel probes verify the
+> embedded controls and the redirect in both EN and CS. Full re-verification (2026-12-29,
+> NVDA 2026.3.3): `tools\verify\run.ps1` **27/27 PASS** (logs:
+> `%TEMP%\opencode\vt-verify-run-20261229-202522\`); 280 translated messages
+> (`msgfmt --check` pass); bundle rebuilt `nvdaVisualTools-1.0.0.nvda-addon` (194,826 bytes,
+> 38 entries, SHA-256 `91aeec55de923fb5580c8b0b6a4e69c2c44b2167d0331a384aca456fc001034c`).
+
 ## 1. Environment
 
 | Item | Value |

@@ -348,8 +348,10 @@ class ManifestTests(unittest.TestCase):
 		panels = (ROOT / "addon/globalPlugins/nvdaVisualTools/settingsPanels.py").read_text(
 			encoding="utf-8",
 		)
-		# Only the magnifier panel applies enable immediately and reverts on Cancel.
-		self.assertEqual(panels.count("\tdef onDiscard(self):"), 1)
+		# Only the magnifier panel applies enable immediately and reverts on Cancel; the
+		# embedded highlighter section defines an explicit no-op onDiscard instead.
+		self.assertEqual(panels.count("\tdef onDiscard(self):"), 2)
+		self.assertIn("Cancel is a safe no-op", panels)
 		self.assertEqual(panels.count("\tdef _onEnableChanged(self, event):"), 1)
 		self.assertEqual(panels.count("self.enabledCheck.Bind(wx.EVT_CHECKBOX"), 1)
 		self.assertNotIn("_initialEnabled", panels)
@@ -392,7 +394,20 @@ class ManifestTests(unittest.TestCase):
 			encoding="utf-8",
 		)
 		self.assertIn("readingSettingsPanel.ReadingSettingsSection", panels)
-		self.assertIn("Magnifier and reading settings", panels)
+		self.assertIn("Magnifier, reading, and outline highlighting settings", panels)
+		# The highlighter settings are embedded in the same panel, writing the same
+		# vision config keys as before the move (configuration compatibility).
+		self.assertIn("HighlighterSettingsSection", panels)
+		self.assertIn('base = ("vision", "nvdaVisualToolsHighlighter")', panels)
+		# The provider entry under Settings → Vision stays as a redirect stub.
+		self.assertIn(
+			"Outline highlighting is now configured under Settings → Visual Tools.",
+			panels,
+		)
+		provider = (
+			ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
+		).read_text(encoding="utf-8")
+		self.assertIn("def getSettingsPanelClass", provider)
 		readingPanel = (
 			ROOT / "addon/globalPlugins/nvdaVisualTools/readingSettingsPanel.py"
 		).read_text(encoding="utf-8")

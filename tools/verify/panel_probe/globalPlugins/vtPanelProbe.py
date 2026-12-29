@@ -159,6 +159,38 @@ def _readingSectionSummary(section):
 	}
 
 
+def _highlighterSectionSummary(section):
+	if section is None:
+		return {"present": False}
+	return {
+		"present": True,
+		"class": type(section).__name__,
+		"providerControlClass": type(getattr(section, "_providerControl", None)).__name__,
+		"boxLabel": section.boxSizer.GetStaticBox().GetLabel() if hasattr(section, "boxSizer") else "",
+		"controls": {
+			name: hasattr(section, name)
+			for name in (
+				"enabledCheck",
+				"colorText",
+				"widthSpin",
+				"styleChoice",
+				"marginSpin",
+				"suppressCaretCheck",
+				"ruleList",
+			)
+		},
+		"ruleListName": section.ruleList.GetName() if hasattr(section, "ruleList") else "",
+		"buttonLabels": [button.GetLabel() for button in getattr(section, "_ruleButtons", [])],
+		"rulesLoadFailed": bool(getattr(section, "_rulesLoadFailed", False)),
+		"colorValue": section.colorText.GetValue() if hasattr(section, "colorText") else "",
+		"widthRange": [
+			section.widthSpin.GetMin(),
+			section.widthSpin.GetMax(),
+		] if hasattr(section, "widthSpin") else [],
+		"styleChoices": section.styleChoice.GetStrings() if hasattr(section, "styleChoice") else [],
+	}
+
+
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
 		super().__init__()
@@ -218,6 +250,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"readingSection": _readingSectionSummary(
 					getattr(visualPanel, "readingSection", None),
 				),
+				"highlighterSection": _highlighterSectionSummary(
+					getattr(visualPanel, "highlighterSection", None),
+				),
 				"diagnosticsLabel": visualPanel.diagnostics.GetLabel() if hasattr(visualPanel, "diagnostics") else "",
 				"diagnosticsName": visualPanel.diagnostics.GetName() if hasattr(visualPanel, "diagnostics") else "",
 				"zoomRange": [
@@ -229,24 +264,22 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"modeChoices": visualPanel.modeRadio.GetStrings() if hasattr(visualPanel, "modeRadio") else [],
 			}
 
-			highlighterPanel, highlighterMadeInInit = _buildPanel(
+			highlighterStub, stubMadeInInit = _buildPanel(
 				settingsPanels.HighlighterSettingsPanel,
 				frame,
 				_FakeProviderControl(),
 			)
-			panels.append(highlighterPanel)
-			highlighterTexts = _collect_texts(highlighterPanel)
-			result["highlighterPanel"] = {
-				"class": type(highlighterPanel).__name__,
-				"title": getattr(type(highlighterPanel), "title", ""),
-				"description": getattr(type(highlighterPanel), "panelDescription", ""),
-				"madeInInit": highlighterMadeInInit,
-				"texts": highlighterTexts,
-				"ruleListName": highlighterPanel.ruleList.GetName() if hasattr(highlighterPanel, "ruleList") else "",
-				"buttonLabels": [button.GetLabel() for button in getattr(highlighterPanel, "_ruleButtons", [])],
-				"rulesLoadFailed": bool(getattr(highlighterPanel, "_rulesLoadFailed", False)),
-				"hasControls": {
-					name: hasattr(highlighterPanel, name)
+			panels.append(highlighterStub)
+			stubTexts = _collect_texts(highlighterStub)
+			result["highlighterStubPanel"] = {
+				"class": type(highlighterStub).__name__,
+				"title": getattr(type(highlighterStub), "title", ""),
+				"description": getattr(type(highlighterStub), "panelDescription", ""),
+				"madeInInit": stubMadeInInit,
+				"texts": stubTexts,
+				# The Vision entry is a redirect: it must expose no editable controls.
+				"editableControls": {
+					name: hasattr(highlighterStub, name)
 					for name in (
 						"enabledCheck",
 						"colorText",
@@ -257,12 +290,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 						"ruleList",
 					)
 				},
-				"colorValue": highlighterPanel.colorText.GetValue() if hasattr(highlighterPanel, "colorText") else "",
-				"widthRange": [
-					highlighterPanel.widthSpin.GetMin(),
-					highlighterPanel.widthSpin.GetMax(),
-				] if hasattr(highlighterPanel, "widthSpin") else [],
-				"styleChoices": highlighterPanel.styleChoice.GetStrings() if hasattr(highlighterPanel, "styleChoice") else [],
 			}
 
 			ruleDialog = settingsPanels.RuleDialog(frame)

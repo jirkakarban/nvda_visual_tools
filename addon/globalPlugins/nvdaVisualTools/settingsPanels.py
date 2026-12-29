@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Settings panels for the add-on (DESIGN.md 9.1).
 
-The magnifier lives in a dedicated "Visual Tools" category. The highlighter panel is returned by
-the provider's `getSettingsPanelClass()` and therefore appears under Settings → Vision.
+The magnifier, reading, and outline highlighting settings live in a dedicated "Visual Tools"
+category; the highlighter section embeds into that panel and keeps the storage location
+(``vision/nvdaVisualToolsHighlighter``) unchanged for configuration compatibility. The panel
+returned by the provider's `getSettingsPanelClass()` remains as a redirect stub under
+Settings → Vision so the old location stays discoverable.
 """
 
 import wx
@@ -126,7 +129,7 @@ def _addColorRow(parent, helper, label, value):
 class VisualToolsSettingsPanel(SettingsPanel):
 	title = _("Visual Tools")
 	# Translators: Description shown in NVDA Settings for the Visual Tools category.
-	panelDescription = _("Magnifier and reading settings for the Visual Tools add-on")
+	panelDescription = _("Magnifier, reading, and outline highlighting settings for the Visual Tools add-on")
 
 	def makeSettings(self, sizer):
 		self._coordinator = shared.getCoordinator()
@@ -245,14 +248,13 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			outerHelper=sHelper,
 		)
 
-		# Translators: Points users to the provider panel.
-		pointer = sHelper.addItem(
-			wx.StaticText(
-				self,
-				label=_("Outline highlighting is configured under Settings → Vision → Visual Tools Highlight."),
-			),
+		self.highlighterSection = HighlighterSettingsSection(
+			self,
+			sizer,
+			coordinator=self._coordinator,
+			colorRowFactory=_addColorRow,
+			outerHelper=sHelper,
 		)
-		pointer.Wrap(self.GetClientSize().width or 500)
 		# Translators: Full-screen limitation of the Visual Tools magnifier.
 		limitation = sHelper.addItem(
 			wx.StaticText(
@@ -332,9 +334,10 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		)
 
 	def isValid(self):
-		section = getattr(self, "readingSection", None)
-		if section is not None and not section.isValid():
-			return False
+		for name in ("readingSection", "highlighterSection"):
+			section = getattr(self, name, None)
+			if section is not None and not section.isValid():
+				return False
 		return True
 
 	def onSave(self):
@@ -348,6 +351,17 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			if saved is False:
 				# Translators: Announced when reading preferences could not be saved/applied.
 				ui.message(_("The reading settings could not be applied."))
+				return
+		highlighter = getattr(self, "highlighterSection", None)
+		if highlighter is not None:
+			try:
+				saved = highlighter.onSave()
+			except Exception:
+				log.error("Visual Tools: could not save highlighter settings", exc_info=True)
+				saved = False
+			if saved is False:
+				# Translators: Announced when the highlighter settings could not be saved/applied.
+				ui.message(_("The highlighter settings could not be applied."))
 				return
 		if not self._coordinator:
 			return
@@ -411,30 +425,97 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		self._refreshDiagnostics()
 
 
-class HighlighterSettingsPanel(SettingsPanel):
-	title = _("Visual Tools Highlight")
-	panelDescription = _("Outline highlighting for focus, navigator, browse mode, and math")
+class _VisionHandlerProviderControl:
+	"""Minimal VisionProviderStateControl (vision/providerBase.py) backed by NVDA's public
+	vision.handler API.
 
-	def __init__(self, parent, providerControl):
-		self._providerControl = providerControl
-		self._coordinator = shared.getCoordinator()
+	The embedded highlighter section is not opened from the Vision settings dialog, so nobody
+	hands it a GUI provider control; this adapter provides the same contract over
+	`vision.handler.getProviderInfo/getProviderInstance/initializeProvider/terminateProvider`.
+	Every method fails closed (None/False) when the vision handler or the provider registration
+	is unavailable, matching how the section treats an unreachable coordinator.
+	"""
+
+	PROVIDER_ID = "nvdaVisualToolsHighlighter"
+
+	def getProviderInfo(self):
+		import vision  # noqa: E402
+
+		return vision.handler.getProviderInfo(self.PROVIDER_ID)
+
+	def getProviderInstance(self):
+		try:
+			import vision  # noqa: E402
+
+			return vision.handler.getProviderInstance(self.getProviderInfo())
+		except Exception:
+			# Not initialized, provider unregistered, or vision unavailable: treat as stopped.
+			log.debugWarning("Visual Tools: highlighter provider instance unavailable", exc_info=True)
+			return None
+
+	def startProvider(self, shouldPromptOnError=False):
+		try:
+			import vision  # noqa: E402
+
+			vision.handler.initializeProvider(self.getProviderInfo())
+			return True
+		except Exception:
+			log.error("Visual Tools: could not start highlighter provider from settings", exc_info=True)
+			return False
+
+	def terminateProvider(self, shouldPromptOnError=False):
+		try:
+			import vision  # noqa: E402
+
+			vision.handler.terminateProvider(self.getProviderInfo())
+			return True
+		except Exception:
+			log.error("Visual Tools: could not terminate highlighter provider from settings", exc_info=True)
+			return False
+
+
+class HighlighterSettingsSection:
+	"""Outline highlighting settings embedded in the main Visual Tools settings panel.
+
+	Reads and writes the same `vision/nvdaVisualToolsHighlighter` config keys the standalone
+	panel used, so existing configurations (and per-profile overrides) keep working unchanged
+	after moving the UI here.
+	"""
+
+	def __init__(
+		self,
+		parent,
+		sizer,
+		coordinator=None,
+		providerControl=None,
+		colorRowFactory=None,
+		outerHelper=None,
+	):
+		self._parent = parent
+		self._coordinator = coordinator
+		self._providerControl = providerControl or _VisionHandlerProviderControl()
+		self._colorRowFactory = colorRowFactory or _addColorRow
 		self._rules = []
 		self._ruleButtons = []
 		self._rulesLoadFailed = False
-		super().__init__(parent)
+		self._build(sizer, outerHelper)
 
-	def makeSettings(self, sizer):
-		sHelper = guiHelper.BoxSizerHelper(self, sizer=sizer)
-		self.enabledCheck = sHelper.addItem(
-			wx.CheckBox(self, label=_("&Enable outline highlighting")),
+	def _build(self, sizer, outerHelper):
+		parent = self._parent
+		box = wx.StaticBoxSizer(wx.VERTICAL, parent, label=_("Outline Highlighting"))
+		self.boxSizer = box
+		boxControl = box.GetStaticBox()
+		helper = guiHelper.BoxSizerHelper(boxControl, sizer=box)
+		self.enabledCheck = helper.addItem(
+			wx.CheckBox(boxControl, label=_("&Enable outline highlighting")),
 		)
 		self.enabledCheck.SetValue(self._providerControl.getProviderInstance() is not None)
 
 		base = ("vision", "nvdaVisualToolsHighlighter")
-		styleBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Default outline"))
+		styleBox = wx.StaticBoxSizer(wx.VERTICAL, boxControl, label=_("Default outline"))
 		styleBoxControl = styleBox.GetStaticBox()
 		styleHelper = guiHelper.BoxSizerHelper(styleBoxControl, sizer=styleBox)
-		self.colorText = _addColorRow(
+		self.colorText = self._colorRowFactory(
 			styleBoxControl,
 			styleHelper,
 			_("Color (#RRGGBB)"),
@@ -463,9 +544,9 @@ class HighlighterSettingsPanel(SettingsPanel):
 			max=20,
 			initial=shared.toInt(shared.readValue(base + ("defaultMargin",), 5), 5, 0, 20),
 		)
-		sHelper.addItem(styleBox, flag=wx.EXPAND)
+		helper.addItem(styleBox, flag=wx.EXPAND)
 
-		behaviorBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Behavior"))
+		behaviorBox = wx.StaticBoxSizer(wx.VERTICAL, boxControl, label=_("Behavior"))
 		behaviorBoxControl = behaviorBox.GetStaticBox()
 		behaviorHelper = guiHelper.BoxSizerHelper(behaviorBoxControl, sizer=behaviorBox)
 		# Translators: Hides the extra browse/review caret outline inside editable fields.
@@ -481,15 +562,14 @@ class HighlighterSettingsPanel(SettingsPanel):
 				True,
 			),
 		)
-		sHelper.addItem(behaviorBox, flag=wx.EXPAND)
+		helper.addItem(behaviorBox, flag=wx.EXPAND)
 
-		rulesBox = wx.StaticBoxSizer(wx.VERTICAL, self, label=_("Rules"))
+		rulesBox = wx.StaticBoxSizer(wx.VERTICAL, boxControl, label=_("Rules"))
 		rulesBoxControl = rulesBox.GetStaticBox()
 		self.ruleList = wx.ListBox(rulesBoxControl, style=wx.LB_SINGLE)
 		self.ruleList.SetName(_("Outline rules"))
 		rulesBox.Add(self.ruleList, proportion=1, flag=wx.EXPAND | wx.ALL, border=3)
 		buttons = wx.BoxSizer(wx.HORIZONTAL)
-		self._ruleButtons = []
 		for label, handler in (
 			(_("&Add"), self._onAddRule),
 			(_("&Edit"), self._onEditRule),
@@ -500,7 +580,12 @@ class HighlighterSettingsPanel(SettingsPanel):
 			buttons.Add(button, flag=wx.RIGHT, border=4)
 			self._ruleButtons.append(button)
 		rulesBox.Add(buttons, flag=wx.ALL, border=3)
-		sHelper.addItem(rulesBox, proportion=1, flag=wx.EXPAND)
+		helper.addItem(rulesBox, proportion=1, flag=wx.EXPAND)
+
+		if outerHelper is not None:
+			outerHelper.addItem(box, flag=wx.EXPAND)
+		else:
+			sizer.Add(box, flag=wx.EXPAND | wx.ALL, border=4)
 
 		self._loadRules()
 		if self._rulesLoadFailed:
@@ -604,10 +689,10 @@ class HighlighterSettingsPanel(SettingsPanel):
 				# Translators: Title of the rule-limit message.
 				_("Outline rule limit"),
 				wx.OK | wx.ICON_WARNING,
-				self,
+				self._parent,
 			)
 			return
-		dialog = RuleDialog(self)
+		dialog = RuleDialog(self._parent)
 		if dialog.ShowModal() == wx.ID_OK and dialog.rule:
 			self._rules.append(dialog.rule)
 			self._refreshRuleList()
@@ -617,7 +702,7 @@ class HighlighterSettingsPanel(SettingsPanel):
 		index = self.ruleList.GetSelection()
 		if index == wx.NOT_FOUND:
 			return
-		dialog = RuleDialog(self, self._rules[index])
+		dialog = RuleDialog(self._parent, self._rules[index])
 		if dialog.ShowModal() == wx.ID_OK and dialog.rule:
 			self._rules[index] = dialog.rule
 			self._refreshRuleList()
@@ -636,12 +721,17 @@ class HighlighterSettingsPanel(SettingsPanel):
 				_("The outline color must be in #RRGGBB format."),
 				_("Invalid color"),
 				wx.OK | wx.ICON_ERROR,
-				self,
+				self._parent,
 			)
 			return False
 		return True
 
+	def onDiscard(self):
+		"""Cancel is a safe no-op: no control applies immediately and nothing is saved."""
+		return None
+
 	def onSave(self):
+		"""Write all values and apply the enable state; the host panel saves the config once."""
 		try:
 			# Create the provider section if this is a fresh configuration, so the fail-soft
 			# writes below have a valid target. Malformed existing sections still fail soft.
@@ -677,11 +767,6 @@ class HighlighterSettingsPanel(SettingsPanel):
 				requestedEnabled = self.enabledCheck.GetValue()
 				if requestedEnabled != (self._providerControl.getProviderInstance() is not None):
 					self._applyEnabledState(requestedEnabled)
-			try:
-				config.conf.save()
-			except Exception:
-				log.error("Visual Tools: could not save highlighter settings", exc_info=True)
-				ui.message(_("The highlighter settings could not be applied."))
 			instance = self._providerControl.getProviderInstance()
 			if instance is not None and hasattr(instance, "refreshSettings"):
 				try:
@@ -689,9 +774,43 @@ class HighlighterSettingsPanel(SettingsPanel):
 				except Exception:
 					log.error("Visual Tools: could not refresh highlighter settings", exc_info=True)
 					ui.message(_("The highlighter settings could not be applied."))
+			return True
 		except Exception:
 			log.error("Visual Tools: could not save highlighter settings", exc_info=True)
 			ui.message(_("The highlighter settings could not be applied."))
+			return False
+
+
+class HighlighterSettingsPanel(SettingsPanel):
+	"""Redirect stub shown under Settings → Vision → Visual Tools Highlight.
+
+	The highlighter settings are configured in the main Visual Tools settings panel; this panel
+	keeps the old location discoverable for users who look for it there.
+	"""
+
+	title = _("Visual Tools Highlight")
+	# Translators: Description of the redirect panel under Settings → Vision.
+	panelDescription = _("Outline highlighting settings have moved")
+
+	def __init__(self, parent, providerControl):
+		# The provider control is unused: this panel only points to the new location.
+		super().__init__(parent)
+
+	def makeSettings(self, sizer):
+		sHelper = guiHelper.BoxSizerHelper(self, sizer=sizer)
+		# Translators: Shown under Settings → Vision → Visual Tools Highlight after the settings
+		# moved into the main Visual Tools settings panel.
+		pointer = sHelper.addItem(
+			wx.StaticText(
+				self,
+				label=_("Outline highlighting is now configured under Settings → Visual Tools."),
+			),
+		)
+		pointer.Wrap(self.GetClientSize().width or 500)
+
+	def onSave(self):
+		# Nothing to save: the settings are edited in the main Visual Tools panel.
+		return None
 
 
 class RuleDialog(wx.Dialog):

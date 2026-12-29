@@ -122,7 +122,7 @@ def main():
 			failures.append(f"Visual Tools panel missing control: {name}")
 	visualTexts = visual.get("texts") or []
 	if normalize(visual.get("description")) != normalize(
-		expected("Magnifier and reading settings for the Visual Tools add-on"),
+		expected("Magnifier, reading, and outline highlighting settings for the Visual Tools add-on"),
 	):
 		failures.append(f"unexpected Visual Tools panel description: {visual.get('description')!r}")
 	for msgid, context in (
@@ -174,7 +174,18 @@ def main():
 		("Overview idle time (ms)", None),
 		("Announce tracking failures", None),
 		("Only the full-screen magnifier view is available in Visual Tools.", None),
-		("Outline highlighting is configured under Settings → Vision → Visual Tools Highlight.", None),
+		("Outline Highlighting", None),
+		("&Enable outline highlighting", None),
+		("Default outline", None),
+		("Behavior", None),
+		("Rules", None),
+		("Color (#RRGGBB)", None),
+		("Width (px)", None),
+		("Style", "outline style"),
+		("Margin (px)", "outline style"),
+		("Hide extra caret outline in editable fields", None),
+		("Selected color", None),
+		("Choose…", None),
 	):
 		require_text(visualTexts, expected(msgid, context), "Visual Tools panel", failures)
 	diagTemplate = expected("Active: {active}\nLast error: {error}\nConflict check: {conflict}")
@@ -288,43 +299,77 @@ def main():
 	if "\ufffd" in readingDiag:
 		failures.append("reading diagnostics contain replacement characters")
 
-	highlighter = data.get("highlighterPanel") or {}
-	if highlighter.get("class") != "HighlighterSettingsPanel":
-		failures.append(f"wrong highlighter panel class: {highlighter.get('class')!r}")
-	if normalize(highlighter.get("title")) != normalize(expected("Visual Tools Highlight")):
-		failures.append(f"unexpected highlighter panel title: {highlighter.get('title')!r}")
-	for name, present in (highlighter.get("hasControls") or {}).items():
-		if not present:
-			failures.append(f"highlighter panel missing control: {name}")
-	highTexts = highlighter.get("texts") or []
-	for msgid, context in (
-		("&Enable outline highlighting", None),
-		("Default outline", None),
-		("Behavior", None),
-		("Rules", None),
-		("Color (#RRGGBB)", None),
-		("Width (px)", None),
-		("Style", "outline style"),
-		("Margin (px)", "outline style"),
-		("Hide extra caret outline in editable fields", None),
-		("Selected color", None),
-		("Choose…", None),
+	highlighterSection = visual.get("highlighterSection") or {}
+	if not highlighterSection.get("present"):
+		failures.append("Visual Tools panel is missing the embedded highlighter section")
+	else:
+		if highlighterSection.get("class") != "HighlighterSettingsSection":
+			failures.append(
+				f"wrong highlighter section class: {highlighterSection.get('class')!r}",
+			)
+		if highlighterSection.get("providerControlClass") != "_VisionHandlerProviderControl":
+			failures.append(
+				"embedded highlighter section does not use the vision handler control: "
+				f"{highlighterSection.get('providerControlClass')!r}",
+			)
+		if normalize(highlighterSection.get("boxLabel")) != normalize(
+			expected("Outline Highlighting"),
+		):
+			failures.append(
+				f"unexpected highlighter section label: {highlighterSection.get('boxLabel')!r}",
+			)
+		for name, present in (highlighterSection.get("controls") or {}).items():
+			if not present:
+				failures.append(f"highlighter section missing control: {name}")
+		if normalize(highlighterSection.get("ruleListName")) != normalize(
+			expected("Outline rules"),
+		):
+			failures.append(
+				f"rule list accessible name mismatch: {highlighterSection.get('ruleListName')!r}",
+			)
+		if highlighterSection.get("rulesLoadFailed"):
+			failures.append("highlighter rule list failed to load in clean config")
+		buttons = [normalize(label) for label in (highlighterSection.get("buttonLabels") or [])]
+		expectedButtons = [
+			normalize(expected("&Add")),
+			normalize(expected("&Edit")),
+			normalize(expected("&Remove")),
+		]
+		if buttons != expectedButtons:
+			failures.append(
+				f"unexpected rule button labels: {buttons!r}, expected {expectedButtons!r}",
+			)
+		if highlighterSection.get("colorValue") != "#FF0000":
+			failures.append(
+				f"unexpected default color field value: {highlighterSection.get('colorValue')!r}",
+			)
+		if highlighterSection.get("widthRange") != [1, 20]:
+			failures.append(
+				f"unexpected width range: {highlighterSection.get('widthRange')!r}",
+			)
+		if len(highlighterSection.get("styleChoices") or []) != 5:
+			failures.append(
+				f"unexpected style choices: {highlighterSection.get('styleChoices')!r}",
+			)
+
+	stub = data.get("highlighterStubPanel") or {}
+	if stub.get("class") != "HighlighterSettingsPanel":
+		failures.append(f"wrong highlighter stub class: {stub.get('class')!r}")
+	if normalize(stub.get("title")) != normalize(expected("Visual Tools Highlight")):
+		failures.append(f"unexpected highlighter stub title: {stub.get('title')!r}")
+	if normalize(stub.get("description")) != normalize(
+		expected("Outline highlighting settings have moved"),
 	):
-		require_text(highTexts, expected(msgid, context), "highlighter panel", failures)
-	if normalize(highlighter.get("ruleListName")) != normalize(expected("Outline rules")):
-		failures.append(f"rule list accessible name mismatch: {highlighter.get('ruleListName')!r}")
-	if highlighter.get("rulesLoadFailed"):
-		failures.append("highlighter rule list failed to load in clean config")
-	buttons = [normalize(label) for label in (highlighter.get("buttonLabels") or [])]
-	expectedButtons = [normalize(expected("&Add")), normalize(expected("&Edit")), normalize(expected("&Remove"))]
-	if buttons != expectedButtons:
-		failures.append(f"unexpected rule button labels: {buttons!r}, expected {expectedButtons!r}")
-	if highlighter.get("colorValue") != "#FF0000":
-		failures.append(f"unexpected default color field value: {highlighter.get('colorValue')!r}")
-	if highlighter.get("widthRange") != [1, 20]:
-		failures.append(f"unexpected width range: {highlighter.get('widthRange')!r}")
-	if len(highlighter.get("styleChoices") or []) != 5:
-		failures.append(f"unexpected style choices: {highlighter.get('styleChoices')!r}")
+		failures.append(f"unexpected highlighter stub description: {stub.get('description')!r}")
+	for name, present in (stub.get("editableControls") or {}).items():
+		if present:
+			failures.append(f"highlighter stub unexpectedly exposes editable control: {name}")
+	require_text(
+		stub.get("texts") or [],
+		expected("Outline highlighting is now configured under Settings → Visual Tools."),
+		"highlighter stub",
+		failures,
+	)
 
 	dialog = data.get("ruleDialog") or {}
 	if normalize(dialog.get("title")) != normalize(expected("Outline rule")):

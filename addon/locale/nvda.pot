@@ -513,7 +513,7 @@ msgid "Visual Tools"
 msgstr ""
 
 #. Translators: Description shown in NVDA Settings for the Visual Tools category.
-msgid "Magnifier and reading settings for the Visual Tools add-on"
+msgid "Magnifier, reading, and outline highlighting settings for the Visual Tools add-on"
 msgstr ""
 
 msgid "Magnifier"
@@ -570,9 +570,9 @@ msgstr ""
 msgid "Restore built-in magnifier and highlight"
 msgstr ""
 
-msgid ""
-"Outline highlighting is configured under Settings → Vision → Visual Tools "
-"Highlight."
+#. Translators: Shown under Settings → Vision → Visual Tools Highlight after the settings
+#. moved into the main Visual Tools settings panel.
+msgid "Outline highlighting is now configured under Settings → Visual Tools."
 msgstr ""
 
 msgid "Only the full-screen magnifier view is available in Visual Tools."
@@ -611,10 +611,14 @@ msgstr ""
 msgid "The reading settings could not be applied."
 msgstr ""
 
-msgid "Outline highlighting for focus, navigator, browse mode, and math"
+#. Translators: Description of the redirect panel under Settings → Vision.
+msgid "Outline highlighting settings have moved"
 msgstr ""
 
 msgid "&Enable outline highlighting"
+msgstr ""
+
+msgid "Outline Highlighting"
 msgstr ""
 
 msgid "Default outline"
