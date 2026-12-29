@@ -215,6 +215,12 @@ if (-not $SkipLive) {
   ))
   Clear-LiveArtifacts
 
+  $driftProbe = Join-Path $repo "tools\verify\magnifier-drift.ps1"
+  [void](Invoke-ChildStep -Name "magnifier-drift" -FilePath $powershell -Arguments @(
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $driftProbe, "-NvdaExe", $NvdaExe
+  ))
+  Clear-LiveArtifacts
+
   $panelProbe = Join-Path $repo "tools\verify\panel-probe.ps1"
   foreach ($lang in @("en", "cs")) {
     [void](Invoke-ChildStep -Name "panel-probe-$lang" -FilePath $powershell -Arguments @(

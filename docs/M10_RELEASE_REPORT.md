@@ -83,6 +83,36 @@
 > `nvdaVisualTools-1.0.0.nvda-addon` (196,655 bytes, 38 entries, SHA-256
 > `21c16afcae9ebfee52fdef2b3b9c636e63df4600d8a824e4799ca279efe42016`).
 
+> **Scroll-aware magnifier tracking (2026-12-30, user feedback):** mouse-wheel scrolling in a
+> scrollable area (for example the settings category list in NVDA's own settings window) moved the
+> magnified view along with the focused item, cancelling the user's scroll. Root cause: wheel
+> scrolling fires no NVDA event, so the change was discovered only by the 200 ms safety poll, which
+> re-centered the view on the focused item's new on-screen position. Tracking now distinguishes
+> event-announced changes (focus/caret/review/navigator moves reported by NVDA events: still
+> re-center immediately, unchanged behavior) from poll-only scroll drift: while the drifted
+> position stays inside the magnified view the drift is absorbed and the view stays still; once it
+> reaches the edge of the view, the view pans minimally (`geometry.includeSourceRect`) to keep it
+> visible instead of re-centering (Windows Magnifier/ZoomText-style edge tracking). Mouse tracking
+> is unaffected, an unknown viewport fails safe to the pre-existing follow behavior, and the
+> reading-follow lease bypasses tracking entirely. No settings, configuration keys, or translatable
+> strings changed. Verified by **458 unit tests** (+13: geometry minimal pan; drift
+> absorption/follow for focus, review, and navigator; event-driven changes still re-centering;
+> fail-safe paths; controller minimal-pan and viewport wiring) and a new live probe
+> (`tools\verify\magnifier-drift.ps1`, suite step 28): inside a real NVDA it wheel-scrolls a
+> focused list without moving the mouse (wheel messages posted straight to the list) and verifies
+> the view stays exactly still while the item remains inside it (live log line "absorbed … scroll
+> drift inside the view"), plus injected poll-only review drift in and out of the view verifying
+> absorption and the exact minimal pan; the probe pins the navigator to the list item and re-centers
+> via `applySettings()` for a clean baseline, with one recorded retry if desktop interference
+> breaks an attempt's preconditions. `tools\verify\run.ps1` **28/28 PASS** (logs:
+> `%TEMP%\opencode\vt-verify-run-20261229-235358\`; the drift step passed cleanly with no retry;
+> 8 additional consecutive standalone probe passes). Bundle rebuilt
+> `nvdaVisualTools-1.0.0.nvda-addon` (198,695 bytes, 38 entries, SHA-256
+> `1e427b93b4d79b50987287a88cd1f90be6fda9d95e05418ee692190c93e687dd`). EN/CS help and the
+> changelog describe the refined behavior. Not yet verified: the exact mouse-wheel scenario in the
+> user's Czech NVDA session and other real applications (Word, browsers) — pending manual
+> retesting with the rebuilt bundle.
+
 ## 1. Environment
 
 | Item | Value |

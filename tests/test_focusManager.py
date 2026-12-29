@@ -404,5 +404,152 @@ class TextSourceCachingTests(unittest.TestCase):
 		self.assertEqual(manager.getCurrentPoint(), fm.Point(250, 250))
 
 
+class ScrollDriftTests(unittest.TestCase):
+	"""Poll-only scroll drift: absorbed while inside the view, followed once it leaves it."""
+
+	def setUp(self):
+		LOGMESSAGES.clear()
+		state = {
+			"mouse": (100, 100),
+			"focus": (200, 200),
+			"review": (300, 300),
+			"navigator": (400, 400),
+		}
+		self.state = state
+		StatefulApi(state).install()
+		self.now = [1000.0]
+		self.originalTime = fm.time
+		fm.time = SimpleNamespace(monotonic=lambda: self.now[0])
+		self.viewport = [0, 0, 960, 540]
+
+	def tearDown(self):
+		fm.time = self.originalTime
+
+	def _manager(self, **overrides):
+		manager = fm.FocusManager(_settings(**overrides))
+		manager.setViewportProvider(lambda: tuple(self.viewport))
+		return manager
+
+	def _poll(self):
+		self.now[0] += fm.TEXT_SOURCE_REFRESH_INTERVAL + 0.01
+
+	def test_focus_drift_inside_the_view_is_absorbed(self):
+		manager = self._manager(followMouse=False, followReview=False, followNavigator=False)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		# Wheel-scrolling moves the focused item, but it stays inside the magnified view:
+		# the reported point is frozen and no drift follow is requested.
+		self.state["focus"] = (250, 250)
+		self._poll()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		self.assertFalse(manager.takeDriftFollow())
+		self.assertEqual(manager._lastReported, fm.Point(200, 200))
+		# The absorbed point is remembered, so a later poll does not re-report it.
+		self._poll()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		self.assertFalse(manager.takeDriftFollow())
+
+	def test_focus_drift_outside_the_view_is_a_drift_follow(self):
+		manager = self._manager(followMouse=False, followReview=False, followNavigator=False)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		self.state["focus"] = (250, 250)
+		self.viewport[:] = [0, 0, 220, 220]
+		self._poll()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(250, 250))
+		self.assertTrue(manager.takeDriftFollow())
+		self.assertFalse(manager.takeDriftFollow())
+
+	def test_absorbed_drift_is_followed_once_it_leaves_the_view(self):
+		manager = self._manager(followMouse=False, followReview=False, followNavigator=False)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		self.state["focus"] = (250, 250)
+		self._poll()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		# Continuing to scroll eventually moves the focused item out of the view.
+		self.state["focus"] = (600, 600)
+		self._poll()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(600, 600))
+		self.assertTrue(manager.takeDriftFollow())
+
+	def test_event_driven_change_recenters_even_inside_the_view(self):
+		manager = self._manager(followMouse=False, followReview=False, followNavigator=False)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		self.state["focus"] = (250, 250)
+		# A real NVDA focus event (arrow keys, Tab) is not scroll drift.
+		manager.markSourceChanged("focus")
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(250, 250))
+		self.assertFalse(manager.takeDriftFollow())
+		self.assertEqual(manager._lastSource, "focus")
+
+	def test_review_and_navigator_drift_is_absorbed_inside_the_view(self):
+		reviewManager = self._manager(
+			followMouse=False, followFocus=False, followReview=True, followNavigator=False,
+		)
+		self.assertEqual(reviewManager.getCurrentPoint(), fm.Point(300, 300))
+		self.state["review"] = (310, 310)
+		self._poll()
+		self.assertEqual(reviewManager.getCurrentPoint(), fm.Point(300, 300))
+		self.assertFalse(reviewManager.takeDriftFollow())
+
+		navigatorManager = self._manager(
+			followMouse=False, followFocus=False, followReview=False, followNavigator=True,
+		)
+		self.assertEqual(navigatorManager.getCurrentPoint(), fm.Point(400, 400))
+		self.state["navigator"] = (420, 420)
+		self._poll()
+		self.assertEqual(navigatorManager.getCurrentPoint(), fm.Point(400, 400))
+		self.assertFalse(navigatorManager.takeDriftFollow())
+		# Leaving the view is followed for these sources as well.
+		self.state["navigator"] = (1200, 100)
+		self._poll()
+		self.assertEqual(navigatorManager.getCurrentPoint(), fm.Point(1200, 100))
+		self.assertTrue(navigatorManager.takeDriftFollow())
+
+	def test_unknown_viewport_follows_drift_like_before(self):
+		# Without a viewport (or with a failing one) drift cannot be classified; the
+		# pre-existing behavior of following poll-detected movement is kept.
+		manager = fm.FocusManager(_settings(followMouse=False, followReview=False, followNavigator=False))
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		self.state["focus"] = (250, 250)
+		self._poll()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(250, 250))
+
+		manager.setViewportProvider(lambda: None)
+		self.state["focus"] = (260, 260)
+		self._poll()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(260, 260))
+
+		def broken():
+			raise RuntimeError("viewport unavailable")
+
+		manager.setViewportProvider(broken)
+		self.state["focus"] = (270, 270)
+		self._poll()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(270, 270))
+
+	def test_mouse_tracking_stays_immediate_during_drift(self):
+		manager = self._manager(followMouse=True, followReview=False, followNavigator=False)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(100, 100))
+		self.state["focus"] = (250, 250)
+		self._poll()
+		# Absorbed focus drift does not block a direct mouse action.
+		self.state["mouse"] = (150, 120)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(150, 120))
+		self.assertEqual(manager._lastSource, "mouse")
+		self.assertFalse(manager.takeDriftFollow())
+
+	def test_reset_clears_drift_state(self):
+		manager = self._manager(followMouse=False, followReview=False, followNavigator=False)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		self.state["focus"] = (600, 600)
+		self.viewport[:] = [0, 0, 220, 220]
+		self._poll()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(600, 600))
+		self.assertTrue(manager._pendingDriftFollow)
+		manager.reset()
+		self.assertFalse(manager._pendingDriftFollow)
+		self.assertEqual(manager._driftChanges, {})
+		self.assertEqual(manager._refreshEventDriven, {})
+
+
 if __name__ == "__main__":
 	unittest.main()

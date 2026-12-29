@@ -45,6 +45,12 @@ and GitHub release tags.
   200 ms as a safety poll for event-less movement such as mouse-wheel scrolling; a slow query
   temporarily suspends that source's safety poll. Mouse tracking keeps the full update-interval
   rate. This removes the per-tick expensive textInfo queries from NVDA's main thread.
+- Scroll-aware magnifier tracking: movement discovered only by the safety poll (no NVDA event, for
+  example the focused item of a wheel-scrolled list moving on screen) no longer re-centers the
+  magnified view. While the tracked position stays inside the view, the view stays still; once it
+  reaches the edge of the view, the view pans just enough to keep it visible. Event-announced
+  changes (focus moves, caret moves, review/navigator navigation) still re-center immediately, and
+  mouse tracking is unaffected.
 - Adaptive highlighter polling: outline positions are re-checked at 100 ms while content moves and
   decay to 200/400 ms after consecutive idle polls, resetting instantly on any movement or NVDA
   event.

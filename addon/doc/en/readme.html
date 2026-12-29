@@ -250,9 +250,13 @@ save them.</p>
 <td>How often the magnifier refreshes tracking and the magnified view. Pointer tracking always
 runs at this rate. Focus, caret, review, and navigator positions are refreshed immediately when
 NVDA reports a change, and otherwise re-checked at most five times per second (every 200 ms) to
-follow movement that fires no NVDA event, such as mouse-wheel scrolling; a single unusually slow
-position query temporarily suspends that safety re-check for one second. Lower values react faster
-and use more CPU; higher values are lighter.</td>
+follow movement that fires no NVDA event, such as mouse-wheel scrolling. Movement detected only by
+this re-check is treated as scrolling: while the tracked position stays inside the magnified view,
+the view does not move (so scrolling a list with the wheel no longer drags the view along with the
+focused item); once the position reaches the edge of the view, the view pans just enough to keep
+it visible instead of re-centering. Changes that NVDA reports as events move the view immediately
+as before. A single unusually slow position query temporarily suspends that safety re-check for
+one second. Lower values react faster and use more CPU; higher values are lighter.</td>
 </tr>
 <tr>
 <td>Overview idle time (ms)</td>

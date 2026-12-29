@@ -250,9 +250,14 @@ Přepínací příkazy sledování mění tato zaškrtávací políčka okamžit
 <td>Jak často lupa obnovuje sledování a zvětšené zobrazení. Sledování kurzoru myši vždy běží v tomto
 rytmu. Pozice zaměření, kurzoru, kontrolního kurzoru a objektu navigace se obnoví okamžitě, jakmile
 NVDA oznámí změnu, a jinak se kontrolují nejvýše pětkrát za sekundu (každých 200 ms), aby následovaly
-pohyb, který nevyvolá žádnou událost NVDA, například posouvání kolečkem myši; jednotlivá neobvykle
-pomalá operace dotazu na pozici na sekundu tuto kontrolu pozastaví. Nižší hodnoty reagují rychleji a
-používají více procesoru; vyšší hodnoty jsou úspornější.</td>
+pohyb, který nevyvolá žádnou událost NVDA, například posouvání kolečkem myši. Pohyb zjištěný jen
+touto kontrolou se považuje za posouvání obsahu: dokud sledovaná pozice zůstává ve zvětšeném
+zobrazení, zobrazení se nepohne (posouvání seznamu kolečkem myši tedy už netáhne zobrazení spolu
+s položkou zaměření); jakmile pozice dosáhne okraje zobrazení, zobrazení se posune jen o tolik, aby
+zůstala vidět, místo aby se znovu vycentrovalo. Změny, které NVDA oznámí jako události, posouvají
+zobrazení okamžitě jako dříve. Jednotlivá neobvykle pomalá operace dotazu na pozici na sekundu tuto
+kontrolu pozastaví. Nižší hodnoty reagují rychleji a používají více procesoru; vyšší hodnoty jsou
+úspornější.</td>
 </tr>
 <tr>
 <td>Doba nečinnosti přehledu (ms)</td>
