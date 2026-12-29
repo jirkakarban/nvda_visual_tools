@@ -404,6 +404,11 @@ class ManifestTests(unittest.TestCase):
 		# vision config keys as before the move (configuration compatibility).
 		self.assertIn("HighlighterSettingsSection", panels)
 		self.assertIn('base = ("vision", "nvdaVisualToolsHighlighter")', panels)
+		# Outline highlighting is presented before the reading modes in the panel.
+		self.assertLess(
+			panels.index("self.highlighterSection = HighlighterSettingsSection("),
+			panels.index("self.readingSection = readingSettingsPanel.ReadingSettingsSection("),
+		)
 		# The provider entry under Settings → Vision stays as a redirect stub.
 		self.assertIn(
 			"Outline highlighting is now configured under Settings → Visual Tools.",
@@ -651,6 +656,39 @@ class CatalogTests(unittest.TestCase):
 		)
 		pot = POT.read_text(encoding="utf-8")
 		self.assertIn('msgid "Magnifier tracking unavailable"', pot)
+
+	def test_highlighter_sections_and_builtin_warnings_are_localized(self):
+		poEntries = _parse_po(PO)
+		potEntries = _parse_po(POT)
+		expected = {
+			(None, "Outline Highlighting"): "Zvýrazňování obrysů",
+			(None, "Built-in magnifier is active"): "Vestavěná lupa je aktivní",
+			(None, "Built-in Visual Highlight is active"): "Vestavěné zvýraznění na obrazovce je aktivní",
+		}
+		for key, translation in expected.items():
+			self.assertEqual(poEntries[key].get("msgstr"), translation)
+			self.assertIn(key, potEntries)
+			self.assertEqual(potEntries[key].get("msgstr"), "")
+		magnifierMessage = poEntries[
+			(
+				None,
+				"NVDA's built-in magnifier is active. Enabling the Visual Tools magnifier will turn off "
+				"the built-in magnifier for this session. It will be restored when you disable the "
+				"Visual Tools magnifier or exit NVDA.\n\nDo you want to continue?",
+			)
+		].get("msgstr")
+		self.assertTrue(magnifierMessage.startswith("Vestavěná lupa NVDA je aktivní."))
+		self.assertIn("Chcete pokračovat?", magnifierMessage)
+		highlighterMessage = poEntries[
+			(
+				None,
+				"NVDA's built-in Visual Highlight is active. Enabling the Visual Tools highlighter will "
+				"turn off the built-in Visual Highlight for this session. It will be restored when you "
+				"disable the Visual Tools highlighter or exit NVDA.\n\nDo you want to continue?",
+			)
+		].get("msgstr")
+		self.assertTrue(highlighterMessage.startswith("Vestavěné zvýraznění na obrazovce NVDA je aktivní."))
+		self.assertIn("Chcete pokračovat?", highlighterMessage)
 
 	def test_czech_catalog_has_no_replacement_mark_corruption(self):
 		text = PO.read_text(encoding="utf-8")

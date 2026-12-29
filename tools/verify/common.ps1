@@ -11,6 +11,38 @@ function Assert-NvdaExecutable {
   }
 }
 
+function Resolve-MsgfmtPath {
+  $msgfmt = "C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe"
+  if (Test-Path -LiteralPath $msgfmt -PathType Leaf) { return $msgfmt }
+  foreach ($candidate in @(
+    "C:\Program Files\gettext-iconv\bin\msgfmt.exe",
+    "C:\Program Files (x86)\gettext-iconv\bin\msgfmt.exe"
+  )) {
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+  }
+  $command = Get-Command msgfmt.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($command) { return $command.Source }
+  throw "msgfmt.exe not found (install NVDA or GNU gettext)"
+}
+
+function Update-StagedAddonCatalog {
+  <#
+    Compile the Czech catalog of a staged add-on copy (.po -> .mo). The generated nvda.mo is
+    gitignored; staging without compiling would let live tests run against a stale or missing
+    catalog and report untranslated strings.
+  #>
+  param([Parameter(Mandatory = $true)][string]$AddonDir)
+  $po = Join-Path $AddonDir "locale\cs\LC_MESSAGES\nvda.po"
+  if (-not (Test-Path -LiteralPath $po -PathType Leaf)) { return }
+  $msgfmt = Resolve-MsgfmtPath
+  $mo = Join-Path $AddonDir "locale\cs\LC_MESSAGES\nvda.mo"
+  Remove-Item -LiteralPath $mo -Force -ErrorAction SilentlyContinue
+  & $msgfmt --check $po -o $mo
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $mo -PathType Leaf)) {
+    throw "msgfmt failed while compiling the staged Czech catalog"
+  }
+}
+
 function Stop-RunningNvda {
   param([string]$NvdaExe = "C:\Program Files\NVDA\nvda.exe")
   if (-not (Get-Process nvda -ErrorAction SilentlyContinue)) { return }

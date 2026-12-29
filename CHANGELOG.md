@@ -16,9 +16,10 @@ and GitHub release tags.
 - Visual Tools settings category for the magnifier and diagnostics, highlighter panel under
   Settings → Vision, rule editor, and restore-built-in action.
 - The highlighter settings are embedded in the main Visual Tools settings panel (Outline
-  Highlighting section) instead of a separate panel under Settings → Vision, where a redirect
-  note now points to the new location. Settings keep the same configuration keys, so nothing
-  is lost or migrated when updating from an older version (or when reverting to one).
+  Highlighting section, placed before the Reading section) instead of a separate panel under
+  Settings → Vision, where a redirect note now points to the new location. Settings keep the
+  same configuration keys, so nothing is lost or migrated when updating from an older version
+  (or when reverting to one).
 - Enabling the add-on magnifier or outline highlighter while NVDA's corresponding built-in
   feature is active now asks for confirmation before the built-in feature is turned off for
   the session; declining keeps the built-in running and the add-on feature off. The add-on

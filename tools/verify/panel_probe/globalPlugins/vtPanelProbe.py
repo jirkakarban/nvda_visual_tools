@@ -191,6 +191,56 @@ def _highlighterSectionSummary(section):
 	}
 
 
+_TRANSLATION_MSGS = (
+	"Outline Highlighting",
+	"Built-in magnifier is active",
+	"Built-in Visual Highlight is active",
+	"NVDA's built-in magnifier is active. Enabling the Visual Tools magnifier will turn off "
+	"the built-in magnifier for this session. It will be restored when you disable the "
+	"Visual Tools magnifier or exit NVDA.\n\n"
+	"Do you want to continue?",
+	"NVDA's built-in Visual Highlight is active. Enabling the Visual Tools highlighter will "
+	"turn off the built-in Visual Highlight for this session. It will be restored when you "
+	"disable the Visual Tools highlighter or exit NVDA.\n\n"
+	"Do you want to continue?",
+)
+
+
+def _collectSectionLabels(panel):
+	"""Return static box labels in sizer order (used to verify section ordering)."""
+	labels = []
+
+	def walk(sizer):
+		try:
+			children = list(sizer.GetChildren())
+		except Exception:
+			return
+		for item in children:
+			try:
+				child = item.GetSizer()
+			except Exception:
+				child = None
+			if child is None:
+				continue
+			getStaticBox = getattr(child, "GetStaticBox", None)
+			if callable(getStaticBox):
+				try:
+					label = getStaticBox().GetLabel()
+				except Exception:
+					label = ""
+				if label:
+					labels.append(label)
+			walk(child)
+
+	try:
+		root = panel.GetSizer()
+	except Exception:
+		root = None
+	if root is not None:
+		walk(root)
+	return labels
+
+
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
 		super().__init__()
@@ -215,6 +265,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 			frame = wx.Frame(None)
 			result["coordinatorAvailable"] = shared.getCoordinator() is not None
+			translateFunc = getattr(settingsPanels, "_", None)
+			translations = {}
+			for msgid in _TRANSLATION_MSGS:
+				try:
+					translations[msgid] = translateFunc(msgid) if callable(translateFunc) else ""
+				except Exception:
+					translations[msgid] = ""
+			result["translations"] = translations
 
 			visualPanel, visualMadeInInit = _buildPanel(settingsPanels.VisualToolsSettingsPanel, frame)
 			panels.append(visualPanel)
@@ -225,6 +283,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"description": getattr(type(visualPanel), "panelDescription", ""),
 				"madeInInit": visualMadeInInit,
 				"texts": visualTexts,
+				"sectionOrder": _collectSectionLabels(visualPanel),
 				"hasControls": {
 					name: hasattr(visualPanel, name)
 					for name in (

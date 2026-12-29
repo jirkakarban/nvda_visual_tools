@@ -71,6 +71,20 @@ def normalize(text):
 	return re.sub(r"\s+", " ", (text or "").replace("&", "")).strip()
 
 
+MAGNIFIER_DIALOG_MESSAGE = (
+	"NVDA's built-in magnifier is active. Enabling the Visual Tools magnifier will turn off "
+	"the built-in magnifier for this session. It will be restored when you disable the "
+	"Visual Tools magnifier or exit NVDA.\n\n"
+	"Do you want to continue?"
+)
+HIGHLIGHTER_DIALOG_MESSAGE = (
+	"NVDA's built-in Visual Highlight is active. Enabling the Visual Tools highlighter will "
+	"turn off the built-in Visual Highlight for this session. It will be restored when you "
+	"disable the Visual Tools highlighter or exit NVDA.\n\n"
+	"Do you want to continue?"
+)
+
+
 def require_text(texts, expected, where, failures):
 	normalized = [normalize(text) for text in texts]
 	want = normalize(expected)
@@ -125,6 +139,32 @@ def main():
 		expected("Magnifier, reading, and outline highlighting settings for the Visual Tools add-on"),
 	):
 		failures.append(f"unexpected Visual Tools panel description: {visual.get('description')!r}")
+	sectionOrder = [normalize(label) for label in (visual.get("sectionOrder") or [])]
+	wantOutline = normalize(expected("Outline Highlighting"))
+	wantReading = normalize(expected("Reading"))
+	if wantOutline not in sectionOrder or wantReading not in sectionOrder:
+		failures.append(
+			f"Visual Tools panel section labels missing or unexpected: {visual.get('sectionOrder')!r}",
+		)
+	elif sectionOrder.index(wantOutline) > sectionOrder.index(wantReading):
+		failures.append(
+			"Outline Highlighting section must come before Reading: "
+			f"{visual.get('sectionOrder')!r}",
+		)
+	translations = data.get("translations") or {}
+	for msgid in (
+		"Outline Highlighting",
+		"Built-in magnifier is active",
+		"Built-in Visual Highlight is active",
+		MAGNIFIER_DIALOG_MESSAGE,
+		HIGHLIGHTER_DIALOG_MESSAGE,
+	):
+		got = translations.get(msgid)
+		want = msgid if args.lang == "en" else translate(po, msgid)
+		if normalize(got) != normalize(want):
+			failures.append(
+				f"runtime translation mismatch for {msgid[:48]!r}: got {got!r}, expected {want!r}",
+			)
 	for msgid, context in (
 		("&Enable Visual Tools magnifier", None),
 		("Magnifier", None),

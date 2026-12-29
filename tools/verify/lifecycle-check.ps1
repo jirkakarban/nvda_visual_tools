@@ -41,6 +41,7 @@ function Set-UpAddon {
     $src = Join-Path (Join-Path $repo "addon") $item
     if (Test-Path $src) { Copy-Item $src (Join-Path $addonDir $item) -Recurse -Force }
   }
+  Update-StagedAddonCatalog -AddonDir $addonDir
 }
 
 function Wait-ForLogPattern {

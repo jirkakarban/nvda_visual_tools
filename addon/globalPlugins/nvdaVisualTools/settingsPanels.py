@@ -276,7 +276,7 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		)
 		self.restoreButton.Bind(wx.EVT_BUTTON, self._onRestore)
 
-		self.readingSection = readingSettingsPanel.ReadingSettingsSection(
+		self.highlighterSection = HighlighterSettingsSection(
 			self,
 			sizer,
 			coordinator=self._coordinator,
@@ -284,7 +284,7 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			outerHelper=sHelper,
 		)
 
-		self.highlighterSection = HighlighterSettingsSection(
+		self.readingSection = readingSettingsPanel.ReadingSettingsSection(
 			self,
 			sizer,
 			coordinator=self._coordinator,

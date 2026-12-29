@@ -32,24 +32,9 @@ foreach ($item in @("manifest.ini", "globalPlugins", "visionEnhancementProviders
   if (Test-Path $src) { Copy-Item $src (Join-Path $addonDir $item) -Recurse -Force }
 }
 # Compile the Czech catalog into the staged add-on so localized strings are loaded by NVDA.
-$msgfmt = "C:\Program Files\NVDA\miscDeps\tools\msgfmt.exe"
-if (-not (Test-Path -LiteralPath $msgfmt)) {
-  $msgfmt = $null
-  foreach ($candidate in @(
-    "C:\Program Files\gettext-iconv\bin\msgfmt.exe",
-    "C:\Program Files (x86)\gettext-iconv\bin\msgfmt.exe"
-  )) {
-    if (Test-Path -LiteralPath $candidate) { $msgfmt = $candidate; break }
-  }
-}
-if (-not $msgfmt) {
-  $msgfmt = (Get-Command msgfmt.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-}
-if (-not $msgfmt) { throw "msgfmt.exe not found (needed to stage the Czech catalog)" }
+Update-StagedAddonCatalog -AddonDir $addonDir
 $po = Join-Path $addonDir "locale\cs\LC_MESSAGES\nvda.po"
 $mo = Join-Path $addonDir "locale\cs\LC_MESSAGES\nvda.mo"
-& $msgfmt --check $po -o $mo
-if ($LASTEXITCODE -ne 0 -or -not (Test-Path $mo)) { throw "msgfmt failed while staging the Czech catalog" }
 Remove-Item $po -ErrorAction SilentlyContinue
 $probeSrc = Join-Path $PSScriptRoot "panel_probe"
 $probeDir = Join-Path $cfg "addons\vtPanelProbe"

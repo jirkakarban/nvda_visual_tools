@@ -1137,6 +1137,16 @@ class VisualToolsPanelTests(SettingsPanelsTestCase):
 		self.assertEqual(panel.diagnostics.name, "Diagnostics")
 		self.assertIn("Active: no", panel.diagnostics.label)
 
+	def test_highlighter_section_is_built_before_reading_section(self):
+		self._makePanel()
+		labels = [getattr(widget, "label", "") for widget in _createdWidgets]
+		self.assertIn("&Enable outline highlighting", labels)
+		self.assertIn("Follow the reading position with the magnifier", labels)
+		self.assertLess(
+			labels.index("&Enable outline highlighting"),
+			labels.index("Follow the reading position with the magnifier"),
+		)
+
 	def test_on_save_persists_embedded_highlighter_values_with_a_single_config_save(self):
 		_resetConf(nvda={"magnifier": {}, "reading": {}}, vision={"nvdaVisualToolsHighlighter": {}})
 		panel = self._makePanel()

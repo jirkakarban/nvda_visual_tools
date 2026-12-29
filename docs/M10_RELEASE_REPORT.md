@@ -64,6 +64,25 @@
 > `reader/manual-switch`) and passes on repeated isolation runs, so it is a pre-existing live
 > probe fragility, not a regression from this change.
 
+> **Settings ordering, localization verification, and test cleanup (2026-12-29, user feedback):**
+> the Outline Highlighting section now appears before the Reading section in the Visual Tools
+> settings panel (verified by unit test, static release test, EN/CS help, and the live panel
+> probe's section-order check). Czech localization was audited: `tools\update-translations.ps1`
+> regenerates `nvda.pot`/`nvda.po` with identical entries and translations (284/284, no fuzzy or
+> untranslated entries), every source string resolves to its Czech translation in the compiled
+> `.mo` (0 missing, 0 mismatched), and the positional-help, manifest, and readme resources match
+> the English structure. All live test harnesses now compile `nvda.po → nvda.mo` when staging
+> the add-on (`Update-StagedAddonCatalog` in `tools\verify\common.ps1`), so a stale or missing
+> gitignored `.mo` can no longer surface English strings in tests; the panel probe also verifies
+> runtime translation of the new built-in warning strings in both EN and CS. The Windows
+> Magnifier conflict check now switches the magnifier it starts off via its toggle hotkey
+> (with a graceful/force fallback) and verifies exit, leaving no `magnify.exe` process and
+> `ScreenMagnifier\RunningState = 0` after the suite. Final verification: **445 unit tests
+> pass**; `tools\verify\run.ps1` **27/27 PASS** (logs:
+> `%TEMP%\opencode\vt-verify-run-20261229-225500\`); bundle rebuilt
+> `nvdaVisualTools-1.0.0.nvda-addon` (196,655 bytes, 38 entries, SHA-256
+> `21c16afcae9ebfee52fdef2b3b9c636e63df4600d8a824e4799ca279efe42016`).
+
 ## 1. Environment
 
 | Item | Value |

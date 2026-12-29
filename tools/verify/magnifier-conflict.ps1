@@ -6,7 +6,8 @@
 .DESCRIPTION
   Starts Windows Magnifier (unless it is already running), runs the M1 "conflict" scenario with
   the add-on magnifier configured, verifies that NVDA refuses to start and restores built-in
-  config, then closes the Magnifier process started by this script.
+  config, then switches the Windows Magnifier started by this script off again (its toggle
+  hotkey, then a process-close fallback) and verifies that it exited.
 
   If Windows Magnifier cannot be started on this system the check is reported as SKIPPED and
   exits 0; the caller still sees the SKIPPED line in the output.
@@ -22,17 +23,56 @@ $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $m1Script = Join-Path $repo "tools\m1\run.ps1"
 $script:exitCode = 0
 
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class VtWindowsMagnifier {
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+  public static void ToggleOff() {
+    keybd_event(0x5B, 0, 0, UIntPtr.Zero);
+    keybd_event(0x1B, 0, 0, UIntPtr.Zero);
+    keybd_event(0x1B, 0, 2, UIntPtr.Zero);
+    keybd_event(0x5B, 0, 2, UIntPtr.Zero);
+  }
+}
+"@
+
+function Get-NewMagnifierProcesses {
+  param([int[]]$KeepIds)
+  @(Get-Process magnify -ErrorAction SilentlyContinue | Where-Object { $KeepIds -notcontains $_.Id })
+}
+
 function Stop-NewMagnifier {
   param([int[]]$KeepIds)
-  foreach ($proc in @(Get-Process magnify -ErrorAction SilentlyContinue)) {
-    if ($KeepIds -contains $proc.Id) { continue }
+  if (@(Get-NewMagnifierProcesses -KeepIds $KeepIds).Count -eq 0) { return $true }
+  # Windows Magnifier runs with UIAccess and may reject forceful termination from a normal
+  # process; its own toggle hotkey (Windows logo key + Esc) switches it off cleanly and
+  # resets the ScreenMagnifier running state. Only send it while the process we started
+  # is still alive.
+  try {
+    [VtWindowsMagnifier]::ToggleOff()
+  } catch {
+    Write-Host "WARNING: could not send the Windows Magnifier toggle hotkey: $($_.Exception.Message)"
+  }
+  $deadline = (Get-Date).AddSeconds(5)
+  while ((Get-Date) -lt $deadline) {
+    if (@(Get-NewMagnifierProcesses -KeepIds $KeepIds).Count -eq 0) { return $true }
+    Start-Sleep -Milliseconds 200
+  }
+  # Fallback: try a graceful window close, then force termination of the started process.
+  foreach ($proc in @(Get-NewMagnifierProcesses -KeepIds $KeepIds)) {
+    try { [void]$proc.CloseMainWindow() } catch { }
+  }
+  Start-Sleep -Milliseconds 500
+  foreach ($proc in @(Get-NewMagnifierProcesses -KeepIds $KeepIds)) {
     try {
       $proc.Kill()
-      [void]$proc.WaitForExit(3000)
+      [void]$proc.WaitForExit(2000)
     } catch {
       Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
     }
   }
+  return @(Get-NewMagnifierProcesses -KeepIds $KeepIds).Count -eq 0
 }
 
 Stop-RunningNvda -NvdaExe $NvdaExe
@@ -53,6 +93,7 @@ if (-not $usedExisting) {
     Start-Sleep -Milliseconds 250
   }
   if ($newProcesses.Count -eq 0) {
+    [void](Stop-NewMagnifier -KeepIds $beforeIds)
     Write-Host "SKIPPED: Windows Magnifier did not start in this environment"
     exit 0
   }
@@ -72,7 +113,10 @@ try {
 } finally {
   Stop-RunningNvda -NvdaExe $NvdaExe
   if (-not $usedExisting) {
-    Stop-NewMagnifier -KeepIds $beforeIds
+    if (-not (Stop-NewMagnifier -KeepIds $beforeIds)) {
+      Write-Host "Windows Magnifier did not switch off; turn it off manually (Windows logo key + Esc)."
+      $script:exitCode = 1
+    }
   }
 }
 exit $script:exitCode
