@@ -43,6 +43,27 @@
 > (`msgfmt --check` pass); bundle rebuilt `nvdaVisualTools-1.0.0.nvda-addon` (194,826 bytes,
 > 38 entries, SHA-256 `91aeec55de923fb5580c8b0b6a4e69c2c44b2167d0331a384aca456fc001034c`).
 
+> **Built-in exclusivity confirmation (2026-12-29, user feedback):** enabling the add-on
+> magnifier or outline highlighter in the Visual Tools settings panel while NVDA's corresponding
+> built-in feature is active now asks for confirmation before the built-in feature is turned off
+> for the session (declining keeps the built-in running and the add-on feature off; a failed
+> dialog fails closed). The add-on highlighter suppression is also enforced by a recurring 2 s
+> runtime guard while suppression is active (closing the window where NVDA's Vision settings
+> dialog starts the built-in provider before OK); a manual built-in re-enable is stopped,
+> announced, and remembered as the new snapshot via the save guard. Coordination uses new
+> `isBuiltInMagnifierActive()` / `isBuiltInHighlighterActive()` helpers that account for config,
+> active provider/API state, and suppression snapshots. Unit coverage is now **443 tests**;
+> catalogs have **284 translated messages** (`msgfmt --check` pass); the live panel probes pass
+> in EN and CS; `tools\verify\run.ps1` **27/27 PASS** (logs:
+> `%TEMP%\opencode\vt-verify-run-20261229-211458\`); bundle rebuilt
+> `nvdaVisualTools-1.0.0.nvda-addon` (196,627 bytes, 38 entries, SHA-256
+> `27fdd2c50b0d136c91bd1f177d2ca28fbb9196e90e37d323529c88d52889dc1d`). Live-scenario note:
+> the 32-scenario batch passed 31/32 (`reader/switch` hit a Document Reader READER→InPlace
+> source-focus-restore timing flake: two `focus_changed` events where the expected-event window
+> consumes one); the same flake reproduces on the pre-change commit (3/4 runs of
+> `reader/manual-switch`) and passes on repeated isolation runs, so it is a pre-existing live
+> probe fragility, not a regression from this change.
+
 ## 1. Environment
 
 | Item | Value |

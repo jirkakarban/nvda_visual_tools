@@ -349,13 +349,18 @@ class ManifestTests(unittest.TestCase):
 			encoding="utf-8",
 		)
 		# Only the magnifier panel applies enable immediately and reverts on Cancel; the
-		# embedded highlighter section defines an explicit no-op onDiscard instead.
+		# embedded highlighter section has an explicit no-op onDiscard and only asks for
+		# confirmation when its checkbox is checked while the built-in is active.
 		self.assertEqual(panels.count("\tdef onDiscard(self):"), 2)
 		self.assertIn("Cancel is a safe no-op", panels)
 		self.assertEqual(panels.count("\tdef _onEnableChanged(self, event):"), 1)
-		self.assertEqual(panels.count("self.enabledCheck.Bind(wx.EVT_CHECKBOX"), 1)
+		self.assertEqual(panels.count("self.enabledCheck.Bind(wx.EVT_CHECKBOX"), 2)
+		self.assertIn("def _onEnabledToggled(self, event):", panels)
 		self.assertNotIn("_initialEnabled", panels)
 		self.assertIn("def _applyEnabledState(self, enabled):", panels)
+		# Both enable paths confirm before suppressing an active NVDA built-in feature.
+		self.assertIn("_confirmBuiltInTakeover(self, \"magnifier\")", panels)
+		self.assertIn("_confirmBuiltInTakeover(self._parent, \"highlighter\")", panels)
 
 	def test_global_plugin_gestures_are_unique(self):
 		plugin = ROOT / "addon/globalPlugins/nvdaVisualTools/__init__.py"

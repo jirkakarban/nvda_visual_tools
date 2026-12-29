@@ -42,6 +42,9 @@ _WX_CONSTANTS = {
 	"NOT_FOUND": -1,
 	"OK": 4,
 	"CANCEL": 8,
+	"YES_NO": 256,
+	"YES": 9,
+	"NO": 10,
 	"ICON_WARNING": 512,
 	"ICON_ERROR": 1024,
 	"SYS_COLOUR_BTNFACE": 15,
@@ -447,9 +450,14 @@ def _loadSettingsModules():
 	guiStub = types.ModuleType("gui")
 	guiStub.guiHelper = guiHelperStub
 	guiStub.messageBoxes = []
+	guiStub.messageBoxCalls = []
+	guiStub.messageBoxResult = None
 
 	def _messageBox(message, title="", style=0, parent=None):
 		guiStub.messageBoxes.append((message, title))
+		guiStub.messageBoxCalls.append((message, title, style, parent))
+		result = guiStub.messageBoxResult
+		return result() if callable(result) else result
 
 	guiStub.messageBox = _messageBox
 
@@ -589,6 +597,14 @@ class FakeCoordinator:
 		self.magnifier = magnifier if magnifier is not None else FakeMagnifier()
 		self.reading = reading
 		self.calls = []
+		self.builtInMagnifierActive = False
+		self.builtInHighlighterActive = False
+
+	def isBuiltInMagnifierActive(self):
+		return self.builtInMagnifierActive
+
+	def isBuiltInHighlighterActive(self):
+		return self.builtInHighlighterActive
 
 	def setMagnifierEnabled(self, enabled):
 		self.calls.append(("setMagnifierEnabled", bool(enabled)))
@@ -656,6 +672,8 @@ class SettingsPanelsTestCase(unittest.TestCase):
 		builtins.pgettext = lambda context, value: value
 		_resetWidgets()
 		guiStub.messageBoxes.clear()
+		guiStub.messageBoxCalls.clear()
+		guiStub.messageBoxResult = None
 		uiStub.messages.clear()
 		_resetConf()
 		sharedMod.setCoordinator(None)
@@ -835,6 +853,67 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 		self.assertIn(("setHighlighterEnabled", False, self.providerControl), self.coordinator.calls)
 		# The checkbox reflects the real provider state even after a failed toggle.
 		self.assertTrue(section.enabledCheck.value)
+
+	def test_enable_toggle_confirms_before_suppressing_active_builtin(self):
+		self.coordinator.builtInHighlighterActive = True
+		guiStub.messageBoxResult = wxStub.NO
+		section = self._makeSection()
+		self.assertFalse(section.enabledCheck.value)
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
+		message, title, style, parent = guiStub.messageBoxCalls[0]
+		self.assertEqual(title, "Built-in Visual Highlight is active")
+		self.assertIn("built-in Visual Highlight", message)
+		self.assertIn("will turn off", message)
+		self.assertEqual(style, wxStub.YES_NO | wxStub.ICON_WARNING)
+		self.assertIs(parent, self.parent)
+		self.assertFalse(section.enabledCheck.value)
+		self.assertEqual(self.coordinator.calls, [])
+
+	def test_enable_toggle_accepts_confirmed_builtin_suppression(self):
+		self.coordinator.builtInHighlighterActive = True
+		guiStub.messageBoxResult = wxStub.YES
+		section = self._makeSection()
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertTrue(section.enabledCheck.value)
+		self.assertTrue(section._builtInSuppressionConfirmed)
+		# Re-toggling within the same dialog does not ask again.
+		section.enabledCheck.SetValue(False)
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
+
+	def test_enable_toggle_without_active_builtin_does_not_confirm(self):
+		section = self._makeSection()
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertTrue(section.enabledCheck.value)
+		self.assertEqual(guiStub.messageBoxCalls, [])
+
+	def test_enable_toggle_restoring_initial_state_does_not_confirm(self):
+		instance = FakeProviderInstance()
+		self.providerControl.instance = instance
+		self.coordinator.builtInHighlighterActive = True
+		section = self._makeSection()
+		self.assertTrue(section.enabledCheck.value)
+		section.enabledCheck.SetValue(False)
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertEqual(guiStub.messageBoxCalls, [])
+
+	def test_confirmation_dialog_failure_fails_closed(self):
+		self.coordinator.builtInHighlighterActive = True
+
+		def broken(*args, **kwargs):
+			raise RuntimeError("synthetic dialog failure")
+
+		guiStub.messageBoxResult = broken
+		section = self._makeSection()
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertFalse(section.enabledCheck.value)
 
 	def test_on_save_does_not_overwrite_stored_rules_when_loading_failed(self):
 		_resetConf(
@@ -1151,6 +1230,60 @@ class VisualToolsPanelTests(SettingsPanelsTestCase):
 		panel.enabledCheck.SetValue(True)
 		panel._onEnableChanged(None)
 		self.assertEqual(uiStub.messages, ["The magnifier settings could not be applied."])
+
+	def test_enable_checkbox_confirms_before_suppressing_active_builtin(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		self.coordinator.builtInMagnifierActive = True
+		guiStub.messageBoxResult = wxStub.NO
+		panel = self._makePanel()
+		self.assertFalse(panel.enabledCheck.value)
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
+		message, title, style, parent = guiStub.messageBoxCalls[0]
+		self.assertEqual(title, "Built-in magnifier is active")
+		self.assertIn("built-in magnifier", message)
+		self.assertIn("will turn off", message)
+		self.assertEqual(style, wxStub.YES_NO | wxStub.ICON_WARNING)
+		self.assertIs(parent, panel)
+		self.assertFalse(panel.enabledCheck.value)
+		self.assertEqual(self.coordinator.calls, [])
+
+	def test_enable_checkbox_accepts_confirmed_builtin_suppression(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		self.coordinator.builtInMagnifierActive = True
+		guiStub.messageBoxResult = wxStub.YES
+		panel = self._makePanel()
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertTrue(panel.enabledCheck.value)
+		self.assertIn(("setMagnifierEnabled", True), self.coordinator.calls)
+
+	def test_enable_checkbox_without_active_builtin_does_not_confirm(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		panel = self._makePanel()
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertEqual(guiStub.messageBoxCalls, [])
+		self.assertIn(("setMagnifierEnabled", True), self.coordinator.calls)
+
+	def test_magnifier_confirmation_dialog_failure_fails_closed(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		self.coordinator.builtInMagnifierActive = True
+
+		def broken(*args, **kwargs):
+			raise RuntimeError("synthetic dialog failure")
+
+		guiStub.messageBoxResult = broken
+		panel = self._makePanel()
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertFalse(panel.enabledCheck.value)
+		self.assertEqual(self.coordinator.calls, [])
 
 
 if __name__ == "__main__":

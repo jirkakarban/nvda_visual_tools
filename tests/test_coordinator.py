@@ -1079,6 +1079,132 @@ class HighlighterRuntimeTests(CoordinatorTestCase):
 		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
 		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
 
+
+class BuiltInStateAndExclusivityTests(CoordinatorTestCase):
+	def test_builtin_magnifier_state_reflects_config_api_and_snapshot(self):
+		conf = self._install_config(_base_config(builtinMagnifier=True))
+		coordinator = coordinatorModule.Coordinator()
+		self.assertTrue(coordinator.isBuiltInMagnifierActive())
+
+		# Snapshot case: the add-on magnifier suppressed an off built-in (snapshot False).
+		conf = self._install_config(_base_config(addonMagnifier=True, builtinMagnifier=False))
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		self.assertTrue(coordinator._suppressMagnifier)
+		self.assertFalse(coordinator.isBuiltInMagnifierActive())
+
+		# Built-in API activity counts only while the add-on magnifier and Screen Curtain do not own it.
+		conf = self._install_config(_base_config(builtinMagnifier=False))
+		nvdaCompatModule.magnification.effectActive = False
+		coordinator = coordinatorModule.Coordinator()
+		self.assertFalse(coordinator.isBuiltInMagnifierActive())
+		nvdaCompatModule.magnification.effectActive = True
+		self.assertTrue(coordinator.isBuiltInMagnifierActive())
+		coordinator.magnifier.isActive = True
+		self.assertFalse(coordinator.isBuiltInMagnifierActive())
+
+	def test_builtin_highlighter_state_reflects_config_provider_and_snapshot(self):
+		conf = self._install_config(_base_config(builtinHighlighter=True))
+		coordinator = coordinatorModule.Coordinator()
+		self.assertTrue(coordinator.isBuiltInHighlighterActive())
+
+		conf = self._install_config(_base_config(builtinHighlighter=False))
+		coordinator = coordinatorModule.Coordinator()
+		self.assertFalse(coordinator.isBuiltInHighlighterActive())
+		visionModule.handler.activeIds.append("NVDAHighlighter")
+		self.assertTrue(coordinator.isBuiltInHighlighterActive())
+
+		# While the add-on highlighter suppresses the built-in, the snapshot is authoritative.
+		conf = self._install_config(
+			_base_config(addonHighlighter=False, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(activeIds=["NVDAHighlighter"], instances=["NVDAHighlighter"])
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		control = _FakeProviderControl(visionModule)
+		self.assertTrue(coordinator.setHighlighterEnabled(True, control))
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
+		self.assertTrue(coordinator.isBuiltInHighlighterActive())
+
+	def test_startup_check_arms_recurring_exclusivity_guard(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=False, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(activeIds=["NVDAHighlighter"], instances=["NVDAHighlighter"])
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		control = _FakeProviderControl(visionModule)
+		self.assertTrue(coordinator.setHighlighterEnabled(True, control))
+		self.assertFalse([t for t in wxModule.timers if t.delay == 2000])
+		# The 1.5 s startup check confirms the add-on provider runs and arms the guard.
+		timers = [t for t in wxModule.timers if t.delay == 1500]
+		self.assertEqual(len(timers), 1)
+		timers[0].callback()
+		guards = [t for t in wxModule.timers if t.delay == 2000 and not t.stopped]
+		self.assertEqual(len(guards), 1)
+
+	def test_exclusivity_guard_stops_builtin_started_while_addon_active(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=False, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(activeIds=["NVDAHighlighter"], instances=["NVDAHighlighter"])
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		control = _FakeProviderControl(visionModule)
+		self.assertTrue(coordinator.setHighlighterEnabled(True, control))
+		startCheck = next(t for t in wxModule.timers if t.delay == 1500)
+		startCheck.callback()
+		guard = next(t for t in wxModule.timers if t.delay == 2000 and not t.stopped)
+
+		# NVDA's Vision settings dialog starts the built-in provider immediately on checkbox
+		# toggle, before the configuration is saved (initializeProvider enables it in config).
+		conf["vision"]["NVDAHighlighter"]["enabled"] = True
+		visionModule.handler.activeIds.append("NVDAHighlighter")
+		visionModule.handler.instances["NVDAHighlighter"] = SimpleNamespace(
+			providerId="NVDAHighlighter",
+		)
+		uiModule.messages.clear()
+		visionModule.handler.calls.clear()
+		guard.callback()
+
+		self.assertNotIn("NVDAHighlighter", visionModule.handler.activeIds)
+		self.assertIn("nvdaVisualToolsHighlighter", visionModule.handler.activeIds)
+		self.assertIn(("terminate", "NVDAHighlighter", False), visionModule.handler.calls)
+		self.assertIn(
+			"Built-in Visual Highlight disabled because Visual Tools highlighting is active.",
+			uiModule.messages,
+		)
+		# The user's manual built-in re-enable is remembered as the new snapshot.
+		self.assertIs(coordinator._snapshotHighlighter, True)
+		self.assertIs(conf.savedSnapshots[-1]["vision"]["NVDAHighlighter"]["enabled"], True)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], False)
+		# The guard re-arms itself while suppression continues.
+		rearmed = [t for t in wxModule.timers if t.delay == 2000 and not t.stopped and t is not guard]
+		self.assertEqual(len(rearmed), 1)
+		self.assertIsNot(rearmed[0], guard)
+
+		# Disabling the add-on highlighter stops the guard and restores the built-in.
+		self.assertTrue(coordinator.setHighlighterEnabled(False, control))
+		self.assertTrue(rearmed[0].stopped)
+		self.assertFalse(coordinator._suppressHighlighter)
+		self.assertIn("NVDAHighlighter", visionModule.handler.activeIds)
+		self.assertIs(conf["vision"]["NVDAHighlighter"]["enabled"], True)
+
+	def test_exclusivity_guard_stops_after_plugin_terminate(self):
+		conf = self._install_config(
+			_base_config(addonHighlighter=True, builtinHighlighter=True),
+		)
+		visionModule.handler.reset(
+			activeIds=["nvdaVisualToolsHighlighter"],
+			instances=["nvdaVisualToolsHighlighter"],
+		)
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		coordinator._scheduleHighlighterExclusivityCheck()
+		self.assertIsNotNone(coordinator._highlighterExclusivityTimer)
+		coordinator.onPluginTerminate()
+		self.assertTrue(coordinator._highlighterExclusivityTimer is None)
+
 class RenderLeaseSuppressionTests(CoordinatorTestCase):
 	@staticmethod
 	def _lease(reason):

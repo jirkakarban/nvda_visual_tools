@@ -19,6 +19,11 @@ and GitHub release tags.
   Highlighting section) instead of a separate panel under Settings → Vision, where a redirect
   note now points to the new location. Settings keep the same configuration keys, so nothing
   is lost or migrated when updating from an older version (or when reverting to one).
+- Enabling the add-on magnifier or outline highlighter while NVDA's corresponding built-in
+  feature is active now asks for confirmation before the built-in feature is turned off for
+  the session; declining keeps the built-in running and the add-on feature off. The add-on
+  highlighter also stops NVDA's built-in Visual Highlight if it is started while the add-on
+  highlighter is running, and remembers that choice as the new snapshot.
 - Session-scoped suppression and restoration of NVDA's built-in magnifier and Visual Highlight,
   including profile snapshots and uninstall cleanup.
 - English and Czech localization for the interface, announcements, manifest, and help pages.

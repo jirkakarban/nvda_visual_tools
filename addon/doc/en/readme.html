@@ -804,6 +804,11 @@ share the outline renderer; releasing one feature does not restore the built-in 
 add-on visual remains active. Read from Here with highlight granularity None and Document Reader
 do not use the shared outline renderer; Ticker uses it while its strip is visible.</li>
 </ul>
+<p>Enabling the add-on magnifier or outline highlighter in <em>Settings → Visual Tools</em> while
+the corresponding NVDA built-in feature is active asks for confirmation first: choosing No keeps
+the built-in feature on and leaves the add-on feature disabled. The add-on highlighter also
+stops NVDA's built-in Visual Highlight if it is started while the add-on highlighter is
+running.</p>
 <p>NVDA's built-in settings are never permanently changed to off by taking over; the add-on
 remembers whether each built-in feature was on before it took over. If you turn the built-in
 magnifier or Visual Highlight back on while the matching add-on feature is active, the add-on

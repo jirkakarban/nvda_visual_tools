@@ -126,6 +126,42 @@ def _addColorRow(parent, helper, label, value):
 	return textCtrl
 
 
+def _confirmBuiltInTakeover(parent, feature):
+	"""Ask before enabling an add-on feature that turns off NVDA's built-in counterpart.
+
+	Returns True only when the user explicitly confirms. A failed dialog fails closed so
+	the built-in feature is never suppressed without the user's consent.
+	"""
+	if feature == "magnifier":
+		# Translators: Title of the confirmation shown when NVDA's built-in magnifier is active.
+		title = _("Built-in magnifier is active")
+		# Translators: Confirmation shown when enabling the add-on magnifier while NVDA's
+		# built-in magnifier is active and will be turned off for the session.
+		message = _(
+			"NVDA's built-in magnifier is active. Enabling the Visual Tools magnifier will turn off "
+			"the built-in magnifier for this session. It will be restored when you disable the "
+			"Visual Tools magnifier or exit NVDA.\n\n"
+			"Do you want to continue?",
+		)
+	else:
+		# Translators: Title of the confirmation shown when NVDA's built-in Visual Highlight is active.
+		title = _("Built-in Visual Highlight is active")
+		# Translators: Confirmation shown when enabling the add-on highlighter while NVDA's
+		# built-in Visual Highlight is active and will be turned off for the session.
+		message = _(
+			"NVDA's built-in Visual Highlight is active. Enabling the Visual Tools highlighter will "
+			"turn off the built-in Visual Highlight for this session. It will be restored when you "
+			"disable the Visual Tools highlighter or exit NVDA.\n\n"
+			"Do you want to continue?",
+		)
+	try:
+		result = gui.messageBox(message, title, wx.YES_NO | wx.ICON_WARNING, parent)
+	except Exception:
+		log.error("Visual Tools: could not show built-in feature confirmation", exc_info=True)
+		return False
+	return result == wx.YES
+
+
 class VisualToolsSettingsPanel(SettingsPanel):
 	title = _("Visual Tools")
 	# Translators: Description shown in NVDA Settings for the Visual Tools category.
@@ -271,8 +307,20 @@ class VisualToolsSettingsPanel(SettingsPanel):
 	def _onEnableChanged(self, event):
 		if not self._coordinator:
 			return
+		enabled = self.enabledCheck.GetValue()
+		if enabled and not self._coordinator.magnifier.isActive:
+			try:
+				builtInActive = bool(self._coordinator.isBuiltInMagnifierActive())
+			except Exception:
+				log.debugWarning("Visual Tools: could not read built-in magnifier state", exc_info=True)
+				builtInActive = False
+			if builtInActive and not _confirmBuiltInTakeover(self, "magnifier"):
+				# Declined: keep NVDA's built-in magnifier running and revert the checkbox.
+				self.enabledCheck.SetValue(False)
+				self._refreshDiagnostics()
+				return
 		try:
-			self._coordinator.setMagnifierEnabled(self.enabledCheck.GetValue())
+			self._coordinator.setMagnifierEnabled(enabled)
 		except Exception:
 			log.error("Visual Tools: magnifier enable toggle failed", exc_info=True)
 			ui.message(_("The magnifier settings could not be applied."))
@@ -498,6 +546,8 @@ class HighlighterSettingsSection:
 		self._rules = []
 		self._ruleButtons = []
 		self._rulesLoadFailed = False
+		self._enabledInitially = False
+		self._builtInSuppressionConfirmed = False
 		self._build(sizer, outerHelper)
 
 	def _build(self, sizer, outerHelper):
@@ -510,6 +560,8 @@ class HighlighterSettingsSection:
 			wx.CheckBox(boxControl, label=_("&Enable outline highlighting")),
 		)
 		self.enabledCheck.SetValue(self._providerControl.getProviderInstance() is not None)
+		self._enabledInitially = bool(self.enabledCheck.GetValue())
+		self.enabledCheck.Bind(wx.EVT_CHECKBOX, self._onEnabledToggled)
 
 		base = ("vision", "nvdaVisualToolsHighlighter")
 		styleBox = wx.StaticBoxSizer(wx.VERTICAL, boxControl, label=_("Default outline"))
@@ -594,6 +646,29 @@ class HighlighterSettingsSection:
 			self.ruleList.Disable()
 			for button in self._ruleButtons:
 				button.Disable()
+
+	def _onEnabledToggled(self, event):
+		"""Confirm the takeover before the add-on highlighter suppresses NVDA's built-in one.
+
+		The checkbox state is applied on OK/Apply; this only asks in advance and reverts the
+		checkbox when the user declines. No prompt is shown when the state matches the state
+		the dialog opened with (the built-in is already suppressed in that case).
+		"""
+		if not self.enabledCheck.GetValue() or self._enabledInitially or self._builtInSuppressionConfirmed:
+			return
+		if not self._coordinator:
+			return
+		try:
+			builtInActive = bool(self._coordinator.isBuiltInHighlighterActive())
+		except Exception:
+			log.debugWarning("Visual Tools: could not read built-in highlighter state", exc_info=True)
+			builtInActive = False
+		if not builtInActive:
+			return
+		if _confirmBuiltInTakeover(self._parent, "highlighter"):
+			self._builtInSuppressionConfirmed = True
+		else:
+			self.enabledCheck.SetValue(False)
 
 	def _loadRules(self):
 		self._rulesLoadFailed = False
