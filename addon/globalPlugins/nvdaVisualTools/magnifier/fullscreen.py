@@ -3,7 +3,7 @@
 
 import ctypes
 from ctypes import byref
-from ctypes.wintypes import BOOL, RECT
+from ctypes.wintypes import BOOL, DWORD, RECT
 
 import wx
 
@@ -19,24 +19,44 @@ from .errorHandling import MagnifierStartError  # noqa: E402
 
 
 def _detectWindowsMagnifierWindows():
-	"""Read-only scan for the Windows Magnifier UI (M0 verified class names)."""
+	"""Read-only scan for the Windows Magnifier UI (M0 verified class names).
+
+	Windows belonging to this process are skipped: the add-on's own magnification session
+	and overlay windows must never trigger self-detection while the magnifier runs.
+	"""
 	try:
 		user32 = ctypes.windll.user32
+		kernel32 = ctypes.windll.kernel32
 		buffer = ctypes.create_unicode_buffer(256)
+		currentProcessId = kernel32.GetCurrentProcessId()
+		processId = DWORD()
 		matches = []
 
 		WNDENUMPROC = ctypes.WINFUNCTYPE(BOOL, ctypes.c_void_p, ctypes.c_void_p)
 
 		def callback(hwnd, _lparam):
+			# Clear the shared buffer so a failed GetClassNameW cannot report the previous
+			# window's class name (a stale match would falsely block the magnifier start).
+			buffer.value = ""
 			user32.GetClassNameW(hwnd, buffer, 256)
 			name = buffer.value
 			if name == "MagUIClass" or "Magnifier" in name:
+				user32.GetWindowThreadProcessId(hwnd, ctypes.byref(processId))
+				if processId.value == currentProcessId:
+					return True
 				matches.append(name)
 			return True
 
 		user32.EnumWindows(WNDENUMPROC(callback), 0)
+		if matches:
+			log.debug(
+				"Visual Tools: Windows-Magnifier-like window classes: %s",
+				",".join(sorted(set(matches))),
+			)
 		return matches
 	except Exception:
+		# Best-effort probe only; the caller treats an unavailable scan as no conflict.
+		log.debugWarning("Visual Tools: Windows Magnifier window scan failed", exc_info=True)
 		return []
 
 
@@ -64,20 +84,14 @@ class MagApi:
 	def displaySize(self):
 		return self._displayWidth, self._displayHeight
 
+	def primaryDisplaySize(self):
+		"""Return primary display geometry without requiring MagInitialize()."""
+		if self._displayWidth > 0 and self._displayHeight > 0:
+			return self._displayWidth, self._displayHeight
+		return self._readDisplaySize()
+
 	def detectsWindowsMagnifier(self):
 		return bool(_detectWindowsMagnifierWindows())
-
-	def detectsMagnifierTransform(self):
-		"""Best-effort transform probe for an existing full-screen magnifier.
-
-		Windows Magnifier at 100% may keep a neutral transform, so the window check remains
-		primary; this catches the common non-neutral case without opening another process.
-		"""
-		transform = nvdaCompat.magnifierTransform()
-		if transform is None:
-			return False
-		level, xOffset, yOffset = transform
-		return level > 1.001 or xOffset != 0 or yOffset != 0
 
 	def refreshDisplay(self):
 		"""Re-read the primary display size after a WM_DISPLAYCHANGE notification."""
@@ -148,16 +162,18 @@ class MagApi:
 		return effect
 
 	def setColorEffect(self, filterName):
+		"""Apply a full-screen color effect. Returns True when it is (already) applied."""
 		if not self._initialized:
-			return
+			return False
 		if filterName == self._lastFilter:
-			return
+			return True
 		try:
 			nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect(filterName))
 		except OSError:
 			log.debugWarning("Visual Tools: MagSetFullscreenColorEffect failed", exc_info=True)
-			return
+			return False
 		self._lastFilter = filterName
+		return True
 
 	def setTransform(self, zoomPercent, left, top, width, height):
 		if not self._initialized:
@@ -184,32 +200,58 @@ class MagApi:
 						"continuing without input transform.",
 					)
 				else:
-					raise
+					# Degrade to running without input remapping rather than counting the
+					# failure toward the consecutive-error stop: the visual magnification
+					# still works, and a persistent input-transform fault should not tear
+					# down a working view. The transform is retried at the next start().
+					self._inputTransformSupported = False
+					log.warning(
+						"Visual Tools: MagSetInputTransform failed; continuing without input transform",
+						exc_info=True,
+					)
 		# Commit only after every API call succeeded so a transient failure is retried on the
 		# next timer tick instead of being treated as already applied.
 		self._lastTransform = parameters
 
 	def reset(self):
+		"""Restore neutral magnification state and uninitialize the API.
+
+		Returns True when every step succeeded. A False return means the screen may still
+		be magnified or the input transform may still redirect input; callers must announce
+		and persist the failure so the user is not left with a silently stuck view.
+		"""
 		if not self._initialized:
-			return
+			return True
+		failures = []
 		try:
 			if self._inputTransformSupported:
 				neutral = RECT(0, 0, self._displayWidth, self._displayHeight)
 				nvdaCompat.magSetInputTransform(False, byref(neutral), byref(neutral))
 		except OSError:
+			failures.append("input_transform")
 			log.debugWarning("Visual Tools: could not reset input transform", exc_info=True)
 		try:
 			nvdaCompat.magSetFullscreenTransform(1.0, 0, 0)
+		except OSError:
+			failures.append("transform")
+			log.debugWarning("Visual Tools: could not reset the magnification transform", exc_info=True)
+		try:
 			nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect("normal"))
 		except OSError:
-			log.debugWarning("Visual Tools: could not reset magnification state", exc_info=True)
+			failures.append("color_effect")
+			log.debugWarning("Visual Tools: could not reset the fullscreen color effect", exc_info=True)
 		try:
 			nvdaCompat.magnification.MagUninitialize()
 		except OSError:
-			log.debugWarning("Visual Tools: could not uninitialize magnification API", exc_info=True)
+			failures.append("uninitialize")
+			log.debugWarning("Visual Tools: could not uninitialize the magnification API", exc_info=True)
 		self._initialized = False
 		self._lastTransform = None
 		self._lastFilter = None
+		if failures:
+			log.error("Visual Tools: magnifier reset incomplete: %s", ", ".join(failures))
+			return False
+		return True
 
 	def releasePreservedInitialization(self):
 		"""Balance a MagInitialize call that was left alive while Screen Curtain was active.

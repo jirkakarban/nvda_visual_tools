@@ -6,9 +6,10 @@
 </head>
 <body>
 <h1>Visual Tools</h1>
-<p>Visual Tools is an NVDA add-on with two independent features: a full-screen magnifier and
-per-object outline highlighting. Both are implemented on public Windows and NVDA APIs. The add-on
-interface and this guide are available in English and Czech.</p>
+<p>Visual Tools is an NVDA add-on with independent features: a full-screen magnifier,
+per-object outline highlighting, and assistive reading (Read from Here, Ticker, and Document Reader). All are implemented on
+public Windows and NVDA APIs. The add-on interface and this guide are available in English and
+Czech.</p>
 
 <p><strong>Opening this guide again:</strong> in NVDA open Tools → Add-on Store, go to the
 <em>Installed add-ons</em> tab, select Visual Tools and choose <em>Help</em> from the actions
@@ -24,6 +25,9 @@ actions button in the details panel).</p>
 <li><a href="#highlighting">Outline highlighting</a></li>
 <li><a href="#highlight-settings">Highlighter settings (Vision → Visual Tools Highlight)</a></li>
 <li><a href="#rules">Outline rules</a></li>
+<li><a href="#reading">Reading — Read from Here, Ticker, and Document Reader</a></li>
+<li><a href="#reading-commands">Reading commands</a></li>
+<li><a href="#reading-settings">Reading settings (Visual Tools)</a></li>
 <li><a href="#built-in">Built-in NVDA features</a></li>
 <li><a href="#troubleshooting">Troubleshooting</a></li>
 <li><a href="#limitations">Limitations</a></li>
@@ -36,7 +40,7 @@ actions button in the details panel).</p>
 <h2 id="requirements">Requirements and installation</h2>
 <ul>
 <li>Windows 10 or 11.</li>
-<li>NVDA 2026.1 or later (last tested with 2026.3.2).</li>
+<li>NVDA 2026.1 or later (last tested with 2026.3.3).</li>
 <li>An installed copy of NVDA is recommended. Portable NVDA copies without UIAccess cannot remap
 mouse input for the magnifier, so clicks may be inaccurate there.</li>
 </ul>
@@ -242,7 +246,11 @@ save them.</p>
 <td>Update interval (ms)</td>
 <td>30</td>
 <td>10–1000</td>
-<td>How often the magnifier refreshes tracking and the magnified view. Lower values react faster
+<td>How often the magnifier refreshes tracking and the magnified view. Pointer tracking always
+runs at this rate. Focus, caret, review, and navigator positions are refreshed immediately when
+NVDA reports a change, and otherwise re-checked at most five times per second (every 200 ms) to
+follow movement that fires no NVDA event, such as mouse-wheel scrolling; a single unusually slow
+position query temporarily suspends that safety re-check for one second. Lower values react faster
 and use more CPU; higher values are lighter.</td>
 </tr>
 <tr>
@@ -253,15 +261,6 @@ and use more CPU; higher values are lighter.</td>
 overview is active, the filter and follow commands restart this countdown. Zoom, pan, pan-to-edge,
 saving settings, or turning the magnifier off end the overview. When the countdown expires, the
 previous zoom is restored and “Back to normal view” is announced.</td>
-</tr>
-<tr>
-<td>Conflict check</td>
-<td>All checks</td>
-<td>Window check, Transform check, All checks</td>
-<td>How the add-on checks for a conflicting magnifier before starting. <em>Window check</em> looks
-for the Windows Magnifier window; <em>Transform check</em> reads the current full-screen
-magnification transform; <em>All checks</em> does both. If a conflict is detected, the magnifier
-refuses to start and announces that another magnifier application may already be running.</td>
 </tr>
 <tr>
 <td>Announce tracking failures</td>
@@ -276,11 +275,17 @@ Diagnostics and announces that message.</td>
 </tbody>
 </table>
 
+<p>The add-on always checks for the Windows Magnifier window before starting and re-checks about
+every five seconds while running; the former <em>Conflict check</em> setting and its
+<em>Transform check</em> option were removed because reading the magnification transform is not
+possible without disturbing the shared magnification session. Stored legacy values are ignored
+safely.</p>
+
 <p><strong>Diagnostics</strong> is a read-only status line at the bottom of the panel. It shows
 <code>Active: yes/no</code> (whether the add-on magnifier is currently running),
 <code>Last error: none/message</code> (the last startup or tracking error, or “none”), and
 <code>Conflict check: …</code> (the latest conflict-check result: None, Windows Magnifier
-detected, Another magnifier transform detected, or Could not determine). It refreshes when the
+detected, or Could not determine). It refreshes when the
 panel opens, when you toggle the magnifier, and when you save settings.</p>
 
 <p><strong>Restore built-in magnifier and highlight</strong> stops and turns off both add-on
@@ -482,6 +487,301 @@ internally as the transparency key; when that color is entered, a warning appear
 field and the outline is shifted slightly to remain visible. Outlines are crisp, without
 anti-aliasing, and v1 draws outlines only (no background fill).</p>
 
+<h2 id="reading">Reading — Read from Here, Ticker, and Document Reader</h2>
+<p>Visual Tools offers three reading modes: <strong>Read from Here</strong>,
+<strong>Ticker</strong>, and <strong>Document Reader</strong>. They share the same
+start position, protected-text refusal, source-change policy, and Screen Curtain/secure-desktop
+suspension. Text stays in process
+memory, is never copied to the clipboard, sent to OCR, or saved to disk, and the source caret is not
+moved while reading. Only one reading mode runs at a time; a different mode gesture switches modes
+transactionally from the current logical position, or leaves the old mode paused if preparation fails.
+Reading uses the source position captured when the session starts: moving the browse cursor or
+caret, clicking or focusing elsewhere, changing the foreground window or opening settings, or
+reloading the document invalidates that source position. Read from Here and Ticker then pause and
+hide, and NVDA announces “Reading paused because the source changed.” Document Reader instead keeps
+reading its saved copy and announces once “The source changed; reading continues from the saved
+copy.” while speech is running; switching, returning, and Continue from such a session fail closed
+with the position-unavailable message. Switching modes from an
+invalidated session announces “The reading position is no longer available. Stop reading, then
+start again.” Stop reading, move to the new position, and start the mode again.</p>
+<p><strong>Read from Here</strong> reads text aloud in the original application and
+outlines the current word or sentence in place. The application keeps focus.</p>
+<ul>
+<li><strong>Start position:</strong> a non-collapsed text selection is read to its end; otherwise
+the current caret position is used if it yields text; otherwise the NVDA review position is used
+only when it belongs to the current focus or foreground document. If none yields readable text,
+NVDA announces “No readable text is available at the current position.”</li>
+<li><strong>Protected text:</strong> password and protected fields are refused before extraction
+with the same generic message.</li>
+<li><strong>Speech availability:</strong> Read from Here requires NVDA speech mode Talk, an
+output-capable synthesizer with usable index/completion callbacks, and speech that is not already
+paused. When unavailable, a static error dialog explains the limitation without changing the
+speech mode, pause state, or source position.</li>
+<li><strong>Source caret mode:</strong> Virtual reading (default) keeps the application caret and NVDA
+review cursor unchanged. Follow source caret calls the text range's public caret update at chunk
+boundaries to obtain normal application scrolling; any other caret change is treated as a source
+change and pauses the session rather than being ignored.</li>
+<li><strong>Highlight:</strong> the acknowledged word or sentence is outlined with a solid
+configurable outline; multi-line ranges draw every visible rectangle without duplicates. If the
+synthesizer coalesces or omits word boundary callbacks, the session falls back to highlighting the
+whole current chunk and uses only chunk completion for progression instead of inventing timing. If the
+provider returns zero-height rectangles, line spacing or control font metrics are used as a
+fallback; if no usable rectangle exists, speech continues and the limitation is announced once.</li>
+<li><strong>Magnifier follow:</strong> when enabled, the add-on magnifier tracks the acknowledged
+reading rectangle on the primary display, including in relative tracking mode. Manual pan or the
+entire-screen overview latches the view until you use <em>Follows the reading position with the
+magnifier</em> or start a new reading session. On a secondary display reading continues without
+magnifier follow and announces the limitation once.</li>
+<li><strong>Source changes and privacy surfaces:</strong> foreground, focus, caret, and document
+reload events pause the session, hide the outline, and invalidate the position; explicit resume
+then reports that the position is no longer available and stops cleanly. Screen Curtain and
+secure desktop suspend the session, cancel only reading-owned speech, and release reading
+resources; reading never resumes automatically.</li>
+<li><strong>Web pages:</strong> Read from Here, Ticker, and Document Reader read the focused page
+through NVDA's browse-mode text. In Firefox, if NVDA was started while the page already had focus,
+switch focus to another window and back (or reload the page) once so NVDA prepares the page's
+browse buffer before starting; otherwise no readable text is available at the current
+position.</li>
+<li><strong>Scope:</strong> this version includes Read from Here, Ticker, and Document Reader.</li>
+</ul>
+
+<h3>Ticker</h3>
+<p><strong>Ticker</strong> displays a bounded, memory-only snapshot of text as one plain horizontal
+line in a fixed strip, or on a solid full-screen background with the line vertically centered when
+<em>Full-screen Ticker</em> is enabled. The overlay is click-through, never takes focus, has no
+controls, and Ticker uses no speech, so external NVDA announcements and speech-mode changes do not
+pause it.</p>
+<ul>
+<li><strong>Start and snapshot:</strong> Ticker resolves the start position like Read from Here,
+refuses protected text before extraction, and materializes at most the configured maximum snapshot
+characters. When the cap is reached, the retained source endpoint is kept in memory and the
+<em>Continue after snapshot</em> command starts a new source generation there without reading or
+moving the application caret.</li>
+<li><strong>Timing and rendering:</strong> the strip scrolls at a constant horizontal speed:
+words-per-minute is converted to pixels per second using the current font's measured average word
+width (five average characters plus a space), and each word's duration is proportional to its
+measured pixel width plus the following space, so short and long words move at the same speed. A
+monotonic elapsed-time clock drives the offset; timer ticks never determine distance, pause
+freezes the elapsed origin, and resume continues from the frozen position. Word widths are
+measured and cached in a bounded way for the clock and natively on the render thread for the
+visible strip plus a small look-ahead margin; the full snapshot is never laid out or painted as
+one line. Font, size, and display DPI changes invalidate measurements and clamp the normal strip to
+the selected monitor's work area. In full-screen Ticker mode the overlay covers the selected
+monitor's full bounds with the background color, ignores the Ticker position setting, and centers
+the single scrolling line vertically. Long words are clipped, not scaled.</li>
+<li><strong>Controls and magnifier follow:</strong> Pause/Resume freezes or continues scrolling;
+previous/next navigation resets the clock origin at the selected position; Stop releases the strip,
+source snapshot, and rendering resources. When <em>Follow the reading position with the magnifier</em>
+is enabled, the add-on magnifier pins to the fixed strip or full-screen Ticker rectangle rather than
+a moving glyph. Manual
+pan or the entire-screen overview latches the view until you use <em>Follows the reading position
+with the magnifier</em> or start a new reading session; a strip on a secondary display is shown, but
+magnifier follow announces the primary-display-only limitation once.</li>
+<li><strong>Failures:</strong> if no readable word can be measured, Ticker refuses to start or hides
+and pauses the strip with a static message instead of showing an unpositioned or pretend Ticker
+strip. Foreground, focus, caret, and document reload events still invalidate the retained source and
+pause the session; Screen Curtain and secure desktop suspend it and release its reading resources.</li>
+</ul>
+
+<h3>Document Reader</h3>
+<p><strong>Document Reader</strong> opens an ordinary resizable, non-topmost window with a static
+localized title, a read-only reflowing text surface, a visible reading status, and labelled
+Play/Pause, Stop, Previous, Next, Slower, Faster, and Close buttons. With <em>Full-screen Document
+Reader</em> enabled, the same accessible window and controls fill the display in full-screen mode to
+reduce surrounding visual noise; toggling the setting live switches between normal and full-screen
+presentation while keeping the reader focused. Escape closes the reader when its window or a control
+has focus. The reader takes focus on open; closing destroys it and releases its snapshot, restoring
+focus to the source window only when the reader had focus, the source is still valid, and the same
+source window/application identity is present in the expected foreground context.</p>
+<ul>
+<li><strong>Structured snapshot:</strong> the bounded snapshot reads only whitelisted structure
+fields from NVDA's public <code>getTextWithFields</code> data: paragraphs, heading levels, list
+items, and table cells degrade into readable blocks. Formatting, link targets, and embedded objects
+are ignored and never activated; all text remains plain text. If structure is missing or malformed,
+the snapshot safely degrades to paragraphs without losing text. The snapshot character cap and
+<em>Continue after snapshot</em> apply to Document Reader too.</li>
+<li><strong>Automatic mode:</strong> when <em>Read Document Reader aloud when speech is available</em>
+is enabled and NVDA speech mode Talk with a usable synthesizer/callback path is available, the
+reader speaks the snapshot chunk by chunk. The acknowledged word is highlighted with text
+attributes (never a moving selection), falling back to whole-chunk highlighting when word callbacks
+are coalesced or unavailable; automatic scrolling keeps the current range visible when enabled.
+Opening the reader does not pause itself on its own focus announcement. External speech pauses
+automatic reading at the frozen highlight without cancelling that speech; explicit Play revalidates
+speech availability and continues from the acknowledged word. A mid-session speech-mode or
+synthesizer change switches the reader to Manual at the last acknowledged range without starting
+speech again.</li>
+<li><strong>Manual mode:</strong> when speech is disabled, unavailable, in a non-Talk mode, already
+paused, or uses an unsupported/silent synthesizer, the reader opens static in Manual mode with a
+visible Manual status. Play/Pause, Slower, Faster, automatic highlighting, and automatic scrolling
+are disabled. Previous/Next buttons and ordinary reader text caret navigation explicitly move the
+shared reader position; there is no visual clock, pretend playback, or estimated progression.
+Returning speech to Talk never auto-starts speech; restart the reader or switch modes to read aloud.
+In Manual mode, switching to Read from Here requires usable speech and otherwise leaves the open
+reader unchanged.</li>
+<li><strong>Switching and focus:</strong> the three mode gestures switch from the current logical
+position (the acknowledged word in speech-enabled Read from Here and Document Reader, the visual
+word in Ticker, and the explicit caret or paragraph in Manual Document Reader). Switching prepares
+the new mode before committing; on mapping or preparation failure the old mode stays open paused at
+the same position, except Manual Document Reader to Read from Here without usable speech, which
+leaves the reader unchanged. The reader remains open if the source context changes or closes, while
+return-to-source and cross-mode switching fail closed because the source generation is no longer
+valid. The separate <em>Return to the reading position when stopping</em> setting uses the current
+acknowledged or explicit reader word.</li>
+<li><strong>Magnifier and highlighting:</strong> Document Reader is a normal window already scaled
+by its font settings and remains subject to active full-screen magnification like any other window;
+it does not claim a per-window exclusion from the OS transform. It does not use the shared reading
+renderer, so it does not suppress the built-in Visual Highlight.</li>
+</ul>
+
+<h3 id="reading-commands">Reading commands</h3>
+<p>All commands are listed in NVDA's Input Gestures dialog under the category “Visual Tools”.
+Default gestures are shown in the table; commands without a default gesture can be assigned
+there.</p>
+<table>
+<thead>
+<tr><th scope="col">Command</th><th scope="col">Default gesture</th><th scope="col">What it does</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Starts or stops Read from Here</td>
+<td><kbd>NVDA+control+shift+h</kbd></td>
+<td>Starts Read from Here at the current position, or stops the active Read from Here session.
+H stands for Here.</td>
+</tr>
+<tr>
+<td>Starts or stops Ticker</td>
+<td><kbd>NVDA+control+shift+b</kbd></td>
+<td>Starts Ticker at the current position, switches to Ticker, or stops the active Ticker
+session. B stands for the ticker Bar (Běžící řádek in Czech).</td>
+</tr>
+<tr>
+<td>Starts or stops Document Reader</td>
+<td><kbd>NVDA+control+shift+v</kbd></td>
+<td>Opens Document Reader at the current position (Automatic or Manual based on speech
+availability and settings), switches to it, or closes the active Document Reader session.
+V stands for Viewer.</td>
+</tr>
+<tr>
+<td>Pauses or resumes reading</td>
+<td><kbd>NVDA+control+shift+enter</kbd></td>
+<td>Pauses or resumes automatic reading speech, or freezes and continues Ticker scrolling at the
+current visual word. Manual Document Reader has no playback to pause.</td>
+</tr>
+<tr>
+<td>Stops reading</td>
+<td><kbd>NVDA+control+shift+x</kbd></td>
+<td>Stops reading, closes the reader window, cancels only reading-owned speech, releases the
+outline and ticker strip, clears the magnifier's reading target, and clears extracted text.</td>
+</tr>
+<tr>
+<td>Moves to the previous / next reading sentence</td>
+<td>No default gesture</td>
+<td>Moves the logical reading position by a sentence, keeping the paused or playing state.</td>
+</tr>
+<tr>
+<td>Moves to the previous / next reading paragraph</td>
+<td>No default gesture</td>
+<td>Moves the logical reading position by a paragraph, keeping the paused or playing state.</td>
+</tr>
+<tr>
+<td>Increases / decreases the reading speech rate</td>
+<td>No default gesture</td>
+<td>Adjusts the bounded reading rate (50–200%) for new reading chunks without changing NVDA's
+configured synthesizer rate; while Ticker is active, adjusts its words-per-minute rate instead.</td>
+</tr>
+<tr>
+<td>Follows the reading position with the magnifier</td>
+<td>No default gesture</td>
+<td>Clears a manual pan or overview latch and points the add-on magnifier at the acknowledged
+reading rectangle or fixed Ticker strip again.</td>
+</tr>
+<tr>
+<td>Returns to the current reading position in the source</td>
+<td>No default gesture</td>
+<td>Best-effort moves the source caret to the current reading word or sentence (the current visual
+word for Ticker) when the source generation is still valid.</td>
+</tr>
+<tr>
+<td>Continue after snapshot</td>
+<td>No default gesture</td>
+<td>When a Ticker or Document Reader snapshot reached its character cap, starts a new source
+generation from the retained endpoint without touching the application caret; unavailable when the
+endpoint is stale or no further snapshot exists.</td>
+</tr>
+</tbody>
+</table>
+<p>NVDA's native Shift pause/resume and Control stop speaking remain unchanged. If you use them
+during reading, the reading session pauses consistently and requires explicit resume. An
+unrelated NVDA announcement or speech from another add-on pauses reading without cancelling that
+external speech; explicit resume takes reading speech ownership again.</p>
+
+<h3 id="reading-settings">Reading settings (Visual Tools)</h3>
+<p>The Reading section is embedded in the existing <strong>Settings → Visual Tools</strong>
+category, below the magnifier options. It contains the following controls:</p>
+<table>
+<thead>
+<tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Description</th></tr>
+</thead>
+<tbody>
+<tr><td>Follow the reading position with the magnifier</td><td>On</td><td>Points the add-on
+magnifier at the active reading target (outline or fixed Ticker strip) while a reading session is
+active.</td></tr>
+<tr><td>Source caret mode</td><td>Virtual reading</td><td>Virtual reading keeps the application caret
+unchanged; Follow source caret updates it at chunk boundaries when possible.</td></tr>
+<tr><td>Return to the reading position when stopping</td><td>Off</td><td>Best-effort moves the
+source caret to the current reading position after a normal user stop; never after errors,
+suspension, or source invalidation.</td></tr>
+<tr><td>Maximum snapshot characters</td><td>250,000</td><td>Bounds materialized snapshots for
+Ticker and Document Reader, from 1,000 to 500,000 characters.</td></tr>
+<tr><td>Reading speech rate (percent)</td><td>100</td><td>Bounded 50–200% rate applied to new
+reading chunks.</td></tr>
+<tr><td>Reading highlight granularity</td><td>Word</td><td>Word, Sentence, or None. None releases
+the reading outline and does not suppress the built-in Visual Highlight.</td></tr>
+<tr><td>Reading highlight color / width</td><td>#FFFF00 / 3 px</td><td>Solid outline style used
+for Read from Here.</td></tr>
+<tr><td>Ticker position</td><td>Bottom</td><td>Top, Bottom, or Center of the selected monitor's
+work area. Ignored while Full-screen Ticker is enabled.</td></tr>
+<tr><td>Ticker monitor</td><td>Source monitor</td><td>Source monitor follows the source
+application's monitor; Primary monitor always uses the primary display's work area (or full bounds
+in full-screen Ticker mode).</td></tr>
+<tr><td>Full-screen Ticker (centered line on a solid background)</td><td>Off</td><td>Fills the
+selected monitor with the Ticker background color and scrolls the single line vertically centered
+on screen; the overlay remains click-through and takes no focus.</td></tr>
+<tr><td>Ticker speed (words per minute)</td><td>120</td><td>Constant visual scroll speed from 20 to
+1000 words per minute; converted to pixels per second using the font's measured average word
+width.</td></tr>
+<tr><td>Ticker update interval (ms)</td><td>33</td><td>Repaint cadence from 20 to 60 ms; it does
+not affect scroll velocity, which is driven by elapsed time.</td></tr>
+<tr><td>Ticker font / font size (pt)</td><td>Segoe UI / 36</td><td>Installed font family and size
+from 8 to 200 pt, re-measured on font or DPI changes.</td></tr>
+<tr><td>Ticker foreground / background color</td><td>#FFFFFF / #000000</td><td>#RRGGBB colors for
+the plain single-line strip.</td></tr>
+<tr><td>Read Document Reader aloud when speech is available</td><td>On</td><td>When off, Document
+Reader always opens in static Manual mode; the setting itself is not rewritten by runtime
+fallback.</td></tr>
+<tr><td>Auto-scroll Document Reader during automatic reading</td><td>On</td><td>Scrolls the
+reader view to the acknowledged word when its text attribute highlight updates; has no effect in
+Manual mode.</td></tr>
+<tr><td>Full-screen Document Reader</td><td>Off</td><td>Opens and displays Document Reader in
+full-screen mode to reduce surrounding visual noise; controls, status, Escape, and focus behavior
+remain unchanged, and the setting applies live to an open reader.</td></tr>
+<tr><td>Document Reader font / font size (pt)</td><td>Segoe UI / 28</td><td>Installed font family
+and size from 8 to 200 pt for the reader surface.</td></tr>
+<tr><td>Document Reader foreground / background / highlight color (#RRGGBB)</td><td>#000000 /
+#FFFFFF / #FFFF00</td><td>Reader text, background, and automatic word-highlight colors in
+#RRGGBB format.</td></tr>
+</tbody>
+</table>
+<p>Presentation-safe changes (rate, colors, width, granularity, follow, Ticker appearance,
+position, monitor, speed, update interval, full-screen Ticker, and Document Reader appearance, font,
+auto-scroll, full-screen Document Reader, and speech-enabled fallback) apply live to the active
+session. Source-affecting options (source caret mode, snapshot limit, and return on stop)
+take effect when the next session starts. Reading preferences are validated on load; invalid
+values fall back per field with a rate-limited static warning. Reading sessions and document
+content are never stored in configuration, and reading never starts automatically after NVDA
+restart, profile switch, add-on reload, or secure-desktop exit. Diagnostics report only state,
+mode, speech status, error identifiers, and counts—never text or application names.</p>
+
 <h2 id="built-in">Built-in NVDA features</h2>
 <p>Each add-on feature replaces its NVDA built-in counterpart independently for the current
 session:</p>
@@ -494,6 +794,11 @@ add-on magnifier is off, the magnifier commands are forwarded to the built-in ma
 Visual Highlight and temporarily disables its setting for the session. The built-in setting is
 restored when you disable the add-on highlighter, remove the add-on, or if the add-on highlighter
 fails to start. Only one highlighter runs at a time.</li>
+<li><strong>Read from Here outline:</strong> while visible reading highlights are active, the
+built-in Visual Highlight is suppressed and restored afterward. Object highlighting and reading
+share the outline renderer; releasing one feature does not restore the built-in while another
+add-on visual remains active. Read from Here with highlight granularity None and Document Reader
+do not use the shared outline renderer; Ticker uses it while its strip is visible.</li>
 </ul>
 <p>NVDA's built-in settings are never permanently changed to off by taking over; the add-on
 remembers whether each built-in feature was on before it took over. If you turn the built-in
@@ -529,13 +834,23 @@ target, role, application, or window class prevents a match. The Math target req
 or later. <em>Hide extra caret outline in editable fields</em> intentionally hides caret outlines
 inside focused editable fields. If the add-on highlighter cannot start, NVDA restores the built-in
 Visual Highlight and announces it.</li>
-<li><strong>Outlines lag behind scrolling.</strong> Outlines are re-checked about ten times per
-second (every 100 ms), so scrolling and other movement are followed within about 0.1 s; very fast
-or animated motion can show a brief lag.</li>
+<li><strong>Outlines lag behind scrolling.</strong> While content is moving, outlines are
+re-checked about ten times per second (every 100 ms), so scrolling and other movement are followed
+within about 0.1 s; very fast or animated motion can show a brief lag. When nothing has moved for a
+few polls, the re-check interval automatically grows up to 400 ms to save resources; any movement
+or NVDA event immediately returns it to 100 ms, so the first wheel notch after a long idle pause
+can take up to about 0.4 s to follow.</li>
 <li><strong>A feature is unavailable after installation or a language change.</strong> Restart
 NVDA when prompted after installing or enabling the add-on; changing NVDA's interface language
 also requires a restart. If the add-on is disabled in the Add-on Store, enable it and restart
 NVDA.</li>
+<li><strong>A reading shortcut does nothing.</strong> Visual Tools gestures are NVDA gestures, but
+other software can intercept the physical keys before NVDA receives them. For example, AMD Radeon
+Software ReLive uses Ctrl+Shift+R (and other Ctrl+Shift+letter shortcuts) by default, Microsoft
+Teams may claim Ctrl+Shift+Space, and other NVDA add-ons can use the same NVDA+control+shift
+chords. Check whether NVDA sees the chord in NVDA input help mode, then clear or change the
+conflicting shortcut in the other application, or reassign the Visual Tools command in NVDA menu
+→ Preferences → Input Gestures → Visual Tools.</li>
 </ul>
 
 <h2 id="limitations">Limitations</h2>
@@ -543,9 +858,10 @@ NVDA.</li>
 <li>Full-screen view only; fixed, docked, and lens views are not implemented. The Cycle magnifier
 view command announces this limitation and suggests disabling the Visual Tools magnifier to use
 other built-in views.</li>
-<li>The magnifier follows the primary display in this version. Outlines may be misplaced on
-secondary displays with different display scaling; using the same scaling on all displays is
-recommended.</li>
+<li>The magnifier follows the primary display in this version. When a tracked position moves to
+another display, the magnifier announces once that it shows the primary display only. Outlines may
+be misplaced on secondary displays with different display scaling; using the same scaling on all
+displays is recommended.</li>
 <li>Portable NVDA copies without UIAccess cannot remap mouse input for the magnifier; clicks may
 be inaccurate. An installed NVDA copy is recommended.</li>
 <li>Smooth edges and font enhancement are not provided; the highlighter draws crisp outlines
@@ -558,33 +874,59 @@ application surfaces) may not show outlines.</li>
 <li>Math target and math navigation outlines require NVDA 2026.3 or later; on NVDA 2026.1 and
 2026.2 the Math target has no effect. Math outlines follow the browse-mode caret and update
 immediately when navigating within the math expression.</li>
-<li>Windows Magnifier detection is best-effort (window check and/or magnification transform probe
-according to the Conflict check setting); if a conflicting magnifier is detected, the add-on
-refuses to start rather than risk a conflict.</li>
-<li>Other magnifier add-ons are not specifically coordinated. Only the Windows Magnifier window
-and/or an active magnification transform are checked, according to the Conflict check setting. If
-two magnifier add-ons conflict or share gestures, disable one or reassign gestures in Input
-Gestures.</li>
+<li>Windows Magnifier detection is best-effort and uses the Windows Magnifier window check,
+both before starting and about every five seconds while the add-on magnifier runs. If a conflict
+is detected, the add-on refuses to start — or stops safely with an announcement when it is already
+running — rather than risk two magnifiers fighting over the shared transform. Reading the
+magnification transform itself is not possible without disturbing the shared magnification
+session, so the former transform probe was removed.</li>
+<li>Other magnifier add-ons are not specifically coordinated; only the Windows Magnifier window is
+checked. If two magnifier add-ons conflict or share gestures, disable one or reassign gestures in
+Input Gestures.</li>
 <li>The default pan gestures include the Alt key; as with other Alt shortcuts, they may close an
 open application menu. Choose different gestures in Input Gestures if needed.</li>
-<li>Outlines are re-checked by polling about ten times per second; extremely fast or animated
+<li>Outlines are re-checked by polling about ten times per second while content is moving; when
+nothing changes, the polling interval automatically decays up to 400 ms. Extremely fast or animated
 movement can briefly lag behind.</li>
 <li>Screen Curtain: the magnifier cannot start while Screen Curtain is active. If Screen Curtain
 turns on while the magnifier is running, the magnifier stops without resetting the shared
 magnification state and restarts automatically after Screen Curtain is turned off (if it is still
 enabled). Highlight overlays are hidden while Screen Curtain is active and return when it is
 turned off. Both features pause on the secure desktop and resume afterwards.</li>
+<li>Reading: Read from Here relies on NVDA's generic text and speech APIs. Sources that expose no
+readable text (images, canvases, inaccessible applications) are reported as unavailable; there is
+no OCR fallback. Spoken progress depends on the synthesizer delivering reliable index and
+completion callbacks; without them automatic reading is refused. A hostile or hung application
+provider can still block NVDA's main thread because public TextInfo calls are cooperative.
+Read from Here and Ticker keep focus in the application; Document Reader is an ordinary framed
+window that takes focus on open. Ticker is visual-only, needs a measurable word for the selected
+font, and pauses with a static message if no readable run can be rendered. Document Reader
+structure depends on what the source exposes through getTextWithFields; unsupported links, embedded
+objects, and structure degrade to plain text or paragraphs, and unsupported automatic speech falls
+back to static Manual mode without inventing timing. A snapshot cap is enforced; use Continue after
+snapshot to read further.</li>
+<li>Reading magnifier follow (both the Read from Here outline and the fixed Ticker strip) is
+primary-display only. On a secondary display reading and the strip continue, but the magnifier does
+not follow the reading target.</li>
 </ul>
 
 <h2 id="privacy">Privacy and security</h2>
 <ul>
-<li>No network access, telemetry, auto-update, or screen capture to disk.</li>
+<li>No network access, telemetry, auto-update, OCR, or screen capture to disk.</li>
 <li>Outline windows are click-through, never take focus, and are hidden or destroyed when the
-provider stops. The magnifier pauses on the secure desktop, and highlight overlays are suspended
-there.</li>
+provider stops. Read from Here uses the same click-through, no-activate overlay, and Ticker uses a
+plain click-through strip with no controls; neither takes focus. Document Reader is a clearly titled
+ordinary framed window with standard controls. The magnifier pauses on the secure desktop, and
+highlight overlays are suspended there. Reading also suspends on the
+secure desktop and when Screen Curtain becomes active.</li>
+<li>Password and protected text is refused before extraction. Extracted and spoken reading text
+stays in process memory only and is released on stop; it is never written to configuration or
+add-on logs. Diagnostics contain only state, mode, speech status, error identifiers, and
+counts.</li>
 <li>Configuration is parsed defensively; malformed values fall back to defaults.</li>
-<li>The add-on does not store or transmit screen content; diagnostics keep only an error
-message.</li>
+<li>The add-on does not store or transmit screen content; the magnifier diagnostics keep only a
+static error message. Note that NVDA core itself may log spoken strings at IO verbosity when any
+add-on or NVDA speaks; do not enable IO-level logging while reading sensitive content.</li>
 </ul>
 <p>Please report suspected security vulnerabilities privately as described in the project's
 <a href="https://github.com/jirkakarban/nvda_visual_tools/blob/master/SECURITY.md">SECURITY.md</a>.
@@ -593,8 +935,10 @@ Do not include screen content or other private information in reports.</p>
 <h2 id="uninstall">Uninstalling and restoring built-in behavior</h2>
 <p>To remove the add-on, open NVDA menu → Tools → Add-on Store, go to the <em>Installed
 add-ons</em> tab, select Visual Tools, choose <em>Remove</em> from the actions menu, and
-restart NVDA when prompted. Removal restores the built-in magnifier and Visual Highlight settings
-from the snapshot taken when the add-on took over, and removes the add-on's stored settings.</p>
+restart NVDA when prompted. Removal stops any active reading session, releases reading speech,
+magnifier and renderer resources, destroys outline windows, restores the built-in magnifier and
+Visual Highlight settings from the snapshot taken when the add-on took over, and removes the
+add-on's stored settings (including reading preferences).</p>
 <p>To turn off the add-on features without removing the add-on, uncheck their enable checkboxes.
 To turn both features off and immediately restore NVDA's built-in magnifier and Visual Highlight,
 use <em>Restore built-in magnifier and highlight</em> in Settings → Visual Tools; this also saves

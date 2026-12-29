@@ -140,11 +140,11 @@ class HighlightWindow(_CustomWindow if _CustomWindow is not None else _Unavailab
 	def update(self, items):
 		"""Replace the outline list and request an asynchronous repaint.
 
-		Called on NVDA's main thread while the overlay window lives on the highlighter thread.
-		The item-list assignment is atomic under the GIL. RedrawWindow is intentionally called
-		without RDW_UPDATENOW so it only invalidates the window and returns immediately; the
-		window thread repaints when it processes WM_PAINT, avoiding a cross-thread wait on
-		NVDA's main thread.
+		Called through the render lease queue, which executes on the render service thread
+		while NVDA's main thread only submits immutable snapshots. The item-list assignment
+		is atomic under the GIL. RedrawWindow is intentionally called without RDW_UPDATENOW
+		so it only invalidates the window and returns immediately; the render thread
+		repaints when it processes WM_PAINT, avoiding any cross-thread wait.
 		"""
 		self._items = list(items)
 		try:
@@ -158,6 +158,21 @@ class HighlightWindow(_CustomWindow if _CustomWindow is not None else _Unavailab
 		except Exception:
 			log.debugWarning("Visual Tools: overlay redraw request failed", exc_info=True)
 
+	def _validateUpdateRegion(self):
+		"""Validate the update region when painting cannot run.
+
+		Every early failure in _paint happens before BeginPaint, so without an explicit
+		ValidateRect the update region stays invalid and Windows would deliver WM_PAINT in a
+		tight loop (one pegged core and log spam) for as long as the window is visible.
+		"""
+		try:
+			ctypes.windll.user32.ValidateRect(self.handle, None)
+		except Exception:
+			log.debugWarning(
+				"Visual Tools: could not validate the highlight window update region",
+				exc_info=True,
+			)
+
 	def clear(self):
 		self.update([])
 
@@ -170,6 +185,8 @@ class HighlightWindow(_CustomWindow if _CustomWindow is not None else _Unavailab
 
 	def _colorArgb(self, color):
 		try:
+			if not isinstance(color, str) or len(color) != 7 or not color.startswith("#"):
+				raise ValueError("invalid color")
 			rgb = int(color[1:], 16) & 0xFFFFFF
 		except Exception:
 			rgb = 0x000000
@@ -182,6 +199,32 @@ class HighlightWindow(_CustomWindow if _CustomWindow is not None else _Unavailab
 
 	def _paint(self):
 		if winUser is None or winGDI is None:
+			self._validateUpdateRegion()
+			return
+		try:
+			from .renderService import ensureGdiPlusForPaint
+
+			if not ensureGdiPlusForPaint():
+				self._validateUpdateRegion()
+				return
+		except ImportError:
+			ensureAvailable = getattr(nvdaCompat, "gdiPlusAvailable", None)
+			tokenActive = getattr(nvdaCompat, "gdiPlusTokenActive", None)
+			initialize = getattr(nvdaCompat, "gdiPlusInitialize", None)
+			if callable(ensureAvailable) and callable(tokenActive) and callable(initialize):
+				try:
+					if not ensureAvailable():
+						self._validateUpdateRegion()
+						return
+					if not tokenActive():
+						initialize()
+				except Exception:
+					log.debugWarning("Visual Tools: highlight paint failed", exc_info=True)
+					self._validateUpdateRegion()
+					return
+		except Exception:
+			log.debugWarning("Visual Tools: highlight paint failed", exc_info=True)
+			self._validateUpdateRegion()
 			return
 		try:
 			with winUser.paint(self.handle) as hdc:
@@ -239,7 +282,5 @@ class HighlightWindow(_CustomWindow if _CustomWindow is not None else _Unavailab
 			# Re-assert topmost after each paint. Another window can take the top z-order while the
 			# content moves, which would hide a freshly drawn outline (NVDA's highlighter does this too).
 			self.ensureTopmost()
-		elif msg == WM_DESTROY:
-			ctypes.windll.user32.PostQuitMessage(0)
 		elif msg == WM_DISPLAYCHANGE:
 			self._updateLocation()

@@ -1,0 +1,152 @@
+# M10 — Combined reading hardening and feature release report
+
+> **Status (2026-12-27):** M10 automated hardening, audits, and packaging are complete on
+> `feature/assistive_reading`; the manual environment matrix, Add-on Store submission, tag/push,
+> and release review remain pending. This report records the automated M10 scope; historical
+> M7–M9 evidence remains in `M7_READING_REPORT.md`, `M8_TICKER_REPORT.md`, and
+> `M9_READER_REPORT.md`.
+>
+> **Post-review hardening (2026-12-28):** a four-part code review (reading, magnifier, core/UI,
+> test coverage) drove a follow-up hardening pass — event-driven magnifier tracking (200 ms
+> safety poll + slow-query backoff), adaptive highlighter polling (100→400 ms idle decay),
+> debounced keystroke settings saves, off-primary-display announcement, magnifier reset-failure
+> escalation, mid-session highlighter render-fault recovery, input-transform degradation, a
+> WM_PAINT-storm guard, and a full swallowed-exception logging sweep (no content in any log
+> message). Product decisions applied: Document Reader keeps reading its saved copy when the
+> source changes but announces it once; the dead transform conflict probe was removed (it
+> requires `MagInitialize`, which would disturb the shared magnification session) and conflict
+> detection now always uses the Windows Magnifier window check, re-scanned about every five
+> seconds while running and skipping the Magnification API's own in-process host window;
+> uninstall preserves suppression snapshots of profiles whose restore failed. Final tree
+> evidence (2026-12-28, NVDA 2026.3.3): **423 unit/static/release tests pass**;
+> `tools\verify\run.ps1` **27/27 PASS** including the four new live scenarios (synth switch
+> mid-utterance, removal while reading, live Ticker/Reader settings; logs:
+> `%TEMP%\opencode\vt-verify-run-20261228-014427\`); all **32 reading/ticker/reader scenarios
+> pass** (logs: `%TEMP%\opencode\vt-final-verification-3\`); 279 translated messages
+> (`msgfmt --check` pass); bundle rebuilt `nvdaVisualTools-1.0.0.nvda-addon` (193,616 bytes,
+> 38 entries, SHA-256 `1fbc78cfc636c96b21a9513aa31465680dc4fd871d4de5a5bdddc490b120c802`).
+
+## 1. Environment
+
+| Item | Value |
+|---|---|
+| Windows | Windows 11 26H2 (10.0.26300.10251) AMD64 |
+| NVDA | 2026.3.3 installed (`C:\Program Files\NVDA`, build 58941) |
+| Python | 3.13.17 |
+| Display | 1920×1080 primary display at 125% scaling (single monitor) |
+| Bundle | `addon/manifest.ini` version `1.0.0`; `minimumNVDAVersion = 2026.1.0`, `lastTestedNVDAVersion = 2026.2.0` (newest published `nvdaAPIVersions.json` API value; full automated verification ran on 2026.3.3) |
+
+## 2. Automated M10 tasks
+
+| Task | Status | Evidence |
+|---|---|---|
+| M10-T1 combined matrix (automated slice) | **pass** | `tools\verify\run.ps1` (unit/static/release + live v1/panel/logaudit checks) plus all isolated M7 Read from Here, M8 Ticker, and M9 Document Reader live scenarios below (12 + 7 + 9 scenarios); combined switches include B automatic and Manual, rollback, speech fallback/events, Continue, source close, curtain, magnifier, leases, and privacy. Manual environment rows remain in §4. |
+| M10-T2 security/privacy audit | **pass** | `docs/SECURITY_AUDIT.md` audit #4: forbidden-construct scan, protected-source refusal, static identifier logging, UI/resource review, and live A/C/B log audit with zero add-on/config markers. |
+| M10-T3 performance/reliability | **pass (automated scope)** | Final-code functional regression results in §3; historical per-mode 30-minute soak evidence and CPU/memory metrics in §3.3 and M7–M9 reports; fault-injection/no-retry-loop unit suites pass. Manual/long-duration environment gate remains in §4. |
+| M10-T4 en/cs catalogs and help | **pass** | Catalog parity/coverage tests, `msgfmt --check --statistics` (278 translated messages, 0 fuzzy entries), hardcoded-UI-string scan, EN/CS help structure+required-content/catalog tests, live EN/CS panel probes. |
+| M10-T5 packaging/maintenance | **pass (automated scope)** | `UPSTREAM.md` updated, catalog/build checks pass, clean bundle rebuilt and inspected with `tools\build.ps1`, `tests/test_bundle.py` content/exclusion checks, and isolated uninstall/restore check pass. Real Add-on Manager GUI uninstall and Store metadata remain manual. |
+| M10-T6 release review/tag/store | **pending** | Requires explicit user approval and external Add-on Store submission. |
+
+## 3. Executed automated verification (2026-12-27, NVDA 2026.3.3)
+
+### 3.1 Unit/static/release tests and full v1 live verification
+
+- `python -m unittest discover -s tests`: **351 tests pass** (`unit/static/release tests`,
+  including the new live-fixture DPI-awareness release check).
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1`: **23/23 PASS,
+  0 failed** on the final tree (logs: `%TEMP%\opencode\vt-verify-run-20261227-231551\`). This
+  includes the live log audit, all M1/M3/lifecycle/uninstall/conflict scenarios, and EN/CS panel
+  probes. The `m3-follow` fixture needed the DPI-awareness fix described in §3.4; after that fix
+  the complete suite was re-run clean and `m3-follow` reports `dx=150 dy=100`.
+- `live-logaudit`: PASS — 55 add-on log lines, 0 document markers in add-on log lines, 0 markers in
+  add-on config, 5 positive-control marker lines in NVDA core IO speech; A/C/B all consumed the
+  unique markers.
+
+### 3.2 M7/M8/M9 functional reading harnesses
+
+All functional scenarios were re-run with isolated NVDA configurations on installed NVDA
+2026.3.3 (logs under `%TEMP%\opencode\m10-reading-functional\`):
+
+- **Read from Here (`tools\reading\run.ps1`) — 12/12 PASS:** `smoke`, `finish`,
+  `follow-caret`, `protected`, `speech-unavailable`, `curtain`, `magnifier`, `leases`,
+  `privacy`, `espeak`, `sapi5`, `speech-events`.
+- **Ticker (`tools\ticker\run.ps1`) — 7/7 PASS:** `smoke`, `continue`, `curtain`, `magnifier`,
+  `leases`, `privacy`, `source-close`. (`curtain` passed on re-run after the test-only frozen
+  position timing fix described in §3.4; the other six passed in the main run.)
+- **Document Reader (`tools\reader\run.ps1`) — 9/9 PASS:** `auto`, `manual`, `fallback`,
+  `events`, `switch`, `manual-switch`, `magnifier`, `source-close`, `privacy`.
+
+No add-on WARNING/ERROR/CRITICAL entries occurred in these passing scenarios; privacy scenarios
+also verified zero unique marker leakage and a core IO positive control.
+
+### 3.3 Historical 30-minute per-mode soak evidence (M7–M9)
+
+The full 30-minute per-mode soaks were executed on NVDA 2026.3.2 in the milestone reports;
+the final M10 code was additionally exercised by the complete functional harness suite above.
+
+| Mode | Run | Result highlights |
+|---|---|---|
+| A Read from Here | M7 1800 s soak | 1801.1 s, 58 heartbeats, 114 sessions/starts, 1023 chunks, 4436 word boundaries, 0 errors, 0 interruptions; private usage 126.35→129.50 MB (+3.15 MB), clean leases/windows/GDI+/suppression teardown. |
+| C Ticker | M8 1800 s visual soak | 1800.6 s, 59 heartbeats, 59 sessions, 16,562 visual word anchors, 59 pauses/58 resumes, 57 C↔A↔C round trips, 2 allowed source/focus interruptions, 0 unexpected errors; private +3.88 MB; ≈7.4% of one core average including NVDA baseline; clean teardown/focus. |
+| B Document Reader | M9 1800 s speech/window soak | 1800.7 s, 59 heartbeats, 92 sessions (69 Automatic, 23 Manual), 69 pauses/resumes, 30 B↔C↔B switches, 2662 word boundaries, 0 errors/interruptions; private +43.61 MB (below the 50 MB guard), ≈16.3% of one core average including NVDA baseline; 0 live `ReaderWindow` objects after GC, clean teardown. |
+
+Fault-injection/no-retry-loop behavior is covered by the accumulated unit suites
+(`tests/test_renderService.py`, `tests/test_magnifierController.py`, `tests/test_reading_core.py`,
+`tests/test_reading_presenter.py`, `tests/test_ticker.py`, `tests/test_reader.py`) and the live
+lease/curtain/fallback/source-close scenarios.
+
+### 3.4 Live fixture DPI awareness and probe timing fixes
+
+On the 125% scaling test machine, PowerShell/WinForms test fixtures were DPI-virtualized while
+NVDA's `EditTextInfo` point queries and screenshot coordinates are physical. This made the M7
+`boundingRects` outline path raise `LookupError` (`Point with client coordinates x=-1, y=-1 ...`)
+and made `m3-follow` compare logical button coordinates against physical outline pixels, even
+though the add-on's production code was correct. Added `SetProcessDPIAware()` before form creation
+to the shared test fixtures (`tools/reading`, `tools/ticker`, `tools/reader`, `tools/logaudit`,
+and `tools/m3/button.ps1`) and to `tools/m3/run.ps1`; the log-audit fixture was also widened so
+its three unique markers remain on one physical line after DPI/font scaling for Read from Here
+marker-consumption checks. M7 Read from Here outline scenarios and `m3-follow` then passed on
+NVDA 2026.3.3. Production source code was unchanged by this fix.
+
+A test-only timing race in `tools/ticker/ticker_probe` was also fixed during M10 re-verification:
+the curtain scenario captured the ticker word before the 250 ms Screen Curtain poll, so the
+visual clock could legitimately cross one word before suspension at 240 WPM. The probe now
+captures the frozen word/chunk after suspension; `ticker/curtain` passes on re-run.
+
+### 3.5 Packaging inspection
+
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Version 1.0.0`:
+  **PASS** — built `nvdaVisualTools-1.0.0.nvda-addon`, **184,314 bytes**, **38 entries**
+  (SHA-256 `7d8d1d2b8f6323923dc902b3d629d3986274841f13f122940b4ff52645a60ca0`).
+- Bundle inspection: contains `manifest.ini`, `installTasks.py`, `COPYING.txt`,
+  `globalPlugins/`, `visionEnhancementProviders/`, `locale/cs/manifest.ini`,
+  `locale/cs/LC_MESSAGES/nvda.mo`, and both `doc/en/readme.html` + `doc/cs/readme.html`; no
+  `.po`, `.pot`, `.pyc`, backup, tests, tools, or docs-repo artifacts.
+- `tests/test_bundle.py` (inside the 351-test suite) builds into a temporary path and verifies
+  required runtime files, excludes development/generated files, manifest/compiled-catalog match,
+  and version-mismatch rejection; `tools\m0\uninstall-check.ps1` passes in the live suite.
+- `msgfmt --check --statistics addon\locale\cs\LC_MESSAGES\nvda.po`: **PASS** — 278 translated
+  messages, 0 fuzzy entries; POT/PO have 278 matching entries covering all extracted source
+  strings; EN/CS help pages have identical section IDs (17) and required content.
+
+## 4. Remaining manual/release gates (not automatable here)
+
+- **M10-T1 manual environment matrix:** real Microsoft Word/UIA/Edge/Chrome/VS Code/Java
+  structured-document applications; physical 150/200% DPI and mixed-DPI dual-monitor/negative
+  coordinates; portable NVDA input-transform degradation; real UAC/secure-desktop interaction;
+  Add-on Store/manager GUI uninstall; real Input Gestures dialog remapping and third-party
+  conflict walkthrough; native Czech proofreading.
+- **M10-T2/M10-T3 release confirmation:** review of the automated audit evidence and any
+  physical-environment privacy/performance observations.
+- **M10-T5 final compatibility metadata / release version:** confirm whether a new feature-release
+  version number is desired (manifest currently `1.0.0` release candidate) and only raise
+  `lastTestedNVDAVersion` when the published API-version list supports it and the manual matrix
+  evidence is complete.
+- **M10-T6:** explicit user approval before commit/tag/push and Add-on Store submission/review
+  follow-up.
+
+## 5. Automated scope conclusion
+
+All M10 tasks that can be executed and verified automatically on the available Windows/NVDA test
+machine passed. The release remains a **release candidate** pending the manual environment matrix,
+translator/store review, and explicit user approval to tag/push/submit.

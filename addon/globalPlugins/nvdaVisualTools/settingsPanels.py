@@ -19,7 +19,7 @@ from gui import guiHelper  # noqa: E402
 from gui.settingsDialogs import SettingsPanel  # noqa: E402
 from logHandler import log  # noqa: E402
 
-from . import objectTypes, shared  # noqa: E402
+from . import objectTypes, readingSettingsPanel, shared  # noqa: E402
 
 FILTER_KEYS = ("normal", "grayscale", "inverted")
 FILTER_LABELS = {
@@ -39,12 +39,6 @@ STYLE_LABELS = {
 	"dot": pgettext("outline style", "Dot"),
 	"dash-dot": pgettext("outline style", "Dash-dot"),
 	"dash-dot-dot": pgettext("outline style", "Dash-dot-dot"),
-}
-CONFLICT_KEYS = ("window", "transform", "all")
-CONFLICT_LABELS = {
-	"window": pgettext("magnifier conflict check", "Window check"),
-	"transform": pgettext("magnifier conflict check", "Transform check"),
-	"all": pgettext("magnifier conflict check", "All checks"),
 }
 TARGET_KEYS = ("",) + objectTypes.CONTEXTS
 TARGET_LABELS = {
@@ -131,7 +125,8 @@ def _addColorRow(parent, helper, label, value):
 
 class VisualToolsSettingsPanel(SettingsPanel):
 	title = _("Visual Tools")
-	panelDescription = _("Magnifier settings for the Visual Tools add-on")
+	# Translators: Description shown in NVDA Settings for the Visual Tools category.
+	panelDescription = _("Magnifier and reading settings for the Visual Tools add-on")
 
 	def makeSettings(self, sizer):
 		self._coordinator = shared.getCoordinator()
@@ -231,16 +226,6 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			max=60000,
 			initial=settings.overviewIdleMs if settings else 5000,
 		)
-		self.conflictChoice = advancedHelper.addLabeledControl(
-			_("Conflict check"),
-			wx.Choice,
-			choices=[CONFLICT_LABELS[key] for key in CONFLICT_KEYS],
-		)
-		self.conflictChoice.SetSelection(
-			CONFLICT_KEYS.index(settings.conflictCheck)
-			if settings and settings.conflictCheck in CONFLICT_KEYS
-			else CONFLICT_KEYS.index("all"),
-		)
 		self.announceCheck = advancedHelper.addItem(
 			wx.CheckBox(advancedBoxControl, label=_("Announce tracking failures")),
 		)
@@ -251,6 +236,14 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			wx.Button(self, label=_("Restore built-in magnifier and highlight")),
 		)
 		self.restoreButton.Bind(wx.EVT_BUTTON, self._onRestore)
+
+		self.readingSection = readingSettingsPanel.ReadingSettingsSection(
+			self,
+			sizer,
+			coordinator=self._coordinator,
+			colorRowFactory=_addColorRow,
+			outerHelper=sHelper,
+		)
 
 		# Translators: Points users to the provider panel.
 		pointer = sHelper.addItem(
@@ -314,11 +307,16 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		return {
 			"none": _("None"),
 			"window": _("Windows Magnifier detected"),
-			"transform": _("Another magnifier transform detected"),
 			"unknown": _("Could not determine"),
 		}.get(status, _("Could not determine"))
 
 	def _refreshDiagnostics(self):
+		section = getattr(self, "readingSection", None)
+		if section is not None:
+			try:
+				section.refreshDiagnostics()
+			except Exception:
+				log.debugWarning("Visual Tools: could not refresh reading diagnostics", exc_info=True)
 		if not self._coordinator:
 			self.diagnostics.SetLabel(_("Add-on is not initialized."))
 			return
@@ -334,9 +332,23 @@ class VisualToolsSettingsPanel(SettingsPanel):
 		)
 
 	def isValid(self):
+		section = getattr(self, "readingSection", None)
+		if section is not None and not section.isValid():
+			return False
 		return True
 
 	def onSave(self):
+		section = getattr(self, "readingSection", None)
+		if section is not None:
+			try:
+				saved = section.onSave()
+			except Exception:
+				log.error("Visual Tools: could not save reading settings", exc_info=True)
+				saved = False
+			if saved is False:
+				# Translators: Announced when reading preferences could not be saved/applied.
+				ui.message(_("The reading settings could not be applied."))
+				return
 		if not self._coordinator:
 			return
 		settings = self._coordinator.settings
@@ -379,10 +391,9 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			("nvdaVisualTools", "magnifier", "overviewIdleMs"),
 			self.overviewSpin.GetValue(),
 		)
-		shared.writeValue(
-			("nvdaVisualTools", "magnifier", "conflictCheck"),
-			CONFLICT_KEYS[self.conflictChoice.GetSelection()],
-		)
+		# The conflict check always uses the Windows Magnifier window scan (the legacy
+		# transform probe could not work without disturbing the shared magnification
+		# session), so there is no conflict-check row to save anymore.
 		shared.writeValue(
 			("nvdaVisualTools", "magnifier", "announceTrackingFailure"),
 			self.announceCheck.GetValue(),
@@ -441,10 +452,9 @@ class HighlighterSettingsPanel(SettingsPanel):
 			wx.Choice,
 			choices=[STYLE_LABELS[key] for key in STYLE_KEYS],
 		)
+		defaultStyle = shared.readValue(base + ("defaultStyle",), "solid")
 		self.styleChoice.SetSelection(
-			STYLE_KEYS.index(shared.readValue(base + ("defaultStyle",), "solid"))
-			if shared.readValue(base + ("defaultStyle",), "solid") in STYLE_KEYS
-			else 0,
+			STYLE_KEYS.index(defaultStyle) if defaultStyle in STYLE_KEYS else 0,
 		)
 		self.marginSpin = styleHelper.addLabeledControl(
 			pgettext("outline style", "Margin (px)"),

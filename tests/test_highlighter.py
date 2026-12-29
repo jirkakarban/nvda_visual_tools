@@ -259,6 +259,8 @@ def _make_provider():
 	provider._lastClipRefresh = 0.0
 	provider._suspended = False
 	provider._curtainHidden = False
+	provider._idlePollStreak = 0
+	provider._renderFaultReported = False
 	return provider
 
 
@@ -542,66 +544,118 @@ class CaretSuppressionTests(unittest.TestCase):
 		)
 
 
-class StartupTests(unittest.TestCase):
+class AdaptivePollTests(unittest.TestCase):
+	def test_poll_interval_decays_when_idle_and_resets_on_event(self):
+		provider = _make_provider()
+		provider._idlePollStreak = 0
+		self.assertEqual(provider._pollIntervalMs(), module.REFRESH_INTERVAL_MS)
+		provider._idlePollStreak = module.IDLE_POLL_DECAY_SHORT
+		self.assertEqual(provider._pollIntervalMs(), module.REFRESH_INTERVAL_MS * 2)
+		provider._idlePollStreak = module.IDLE_POLL_DECAY_LONG
+		self.assertEqual(provider._pollIntervalMs(), module.IDLE_REFRESH_INTERVAL_MS)
+		# Any NVDA event resets the poll to full speed.
+		provider.handleFocusChange(None)
+		self.assertEqual(provider._idlePollStreak, 0)
+		self.assertEqual(provider._pollIntervalMs(), module.REFRESH_INTERVAL_MS)
+
+	def test_poll_without_movement_grows_the_idle_streak(self):
+		provider = _make_provider()
+		provider._windowShown = True
+		self.assertEqual(provider._idlePollStreak, 0)
+		provider._poll()
+		self.assertEqual(provider._idlePollStreak, 1)
+
+	def test_poll_faulted_lease_triggers_coordinator_recovery_once(self):
+		provider = _make_provider()
+		recovered = []
+
+		class FakeCoordinator:
+			def onHighlighterRenderFault(self):
+				recovered.append(True)
+
+		module.shared.getCoordinator = lambda: FakeCoordinator()
+		try:
+			provider._lease = SimpleNamespace(errorType="gdiplus_fault")
+			provider._poll()
+			self.assertEqual(recovered, [True])
+			self.assertTrue(provider._failed)
+			self.assertTrue(provider._renderFaultReported)
+			# The escalation is one-shot; further polls stay cheap.
+			provider._poll()
+			self.assertEqual(recovered, [True])
+		finally:
+			del module.shared.getCoordinator
+
+	def test_show_window_only_sets_flag_when_window_accepts(self):
+		class RejectingWindow:
+			def show(self):
+				return False
+
+		provider = _make_provider()
+		provider._window = RejectingWindow()
+		provider._windowShown = False
+		provider._showWindow()
+		self.assertFalse(provider._windowShown)
+
+
+class StartupSourceTests(unittest.TestCase):
 	def test_startup_does_not_block_on_event_wait(self):
 		source = (
 			ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
 		).read_text(encoding="utf-8")
 		self.assertNotIn("self._ready.wait(", source)
 		self.assertNotIn("thread.join(", source)
+		self.assertNotIn("_gdiPlusTokenOwner", source)
+		self.assertNotIn("gdiPlusTerminate", source)
 		self.assertIn("isShutdownComplete", source)
 
-	def test_shutdown_completion_is_published_after_gdiplus_release(self):
+	def test_shutdown_completion_follows_render_lease_release(self):
 		provider = object.__new__(module.VisionEnhancementProvider)
-		oldOwner = module._gdiPlusTokenOwner
-		oldTerminate = getattr(nvdaCompatStub, "gdiPlusTerminate", None)
-		order = []
-
-		def fakeTerminate():
-			order.append(("terminate", provider._threadDone))
-
 		provider._window = None
+		provider._lease = None
 		provider._threadDone = False
 		provider._failed = False
-		provider._terminated = True
-		provider._ownsGdiPlus = True
-		module._gdiPlusTokenOwner = provider
-		nvdaCompatStub.gdiPlusTerminate = fakeTerminate
-		try:
-			provider._run()
-		finally:
-			module._gdiPlusTokenOwner = oldOwner
-			if oldTerminate is None:
-				del nvdaCompatStub.gdiPlusTerminate
-			else:
-				nvdaCompatStub.gdiPlusTerminate = oldTerminate
-		self.assertEqual(order, [("terminate", False)])
-		self.assertTrue(provider._threadDone)
-		self.assertFalse(provider._ownsGdiPlus)
+		provider._terminated = False
+		provider._windowShown = False
+		provider._pollTimer = None
+		provider._mathAnchor = None
+		provider._lastFocusObject = None
+		provider._resolvedFocusHwnd = None
+		provider._resolvedFocusObject = None
+		provider._items = {}
+		provider._visibleRects = {}
+		provider._clipRects = {}
+		provider._windowHidden = {}
+		provider._targets = {}
 
-	def test_gdiplus_release_skips_terminate_after_ownership_handoff(self):
-		oldOwner = module._gdiPlusTokenOwner
-		oldTerminate = getattr(nvdaCompatStub, "gdiPlusTerminate", None)
-		calls = []
-		nvdaCompatStub.gdiPlusTerminate = lambda: calls.append(1)
-		first = object.__new__(module.VisionEnhancementProvider)
-		second = object.__new__(module.VisionEnhancementProvider)
-		first._ownsGdiPlus = True
-		second._ownsGdiPlus = True
-		module._gdiPlusTokenOwner = second
-		try:
-			first._releaseGdiPlus()
-			self.assertEqual(calls, [])
-			self.assertFalse(first._ownsGdiPlus)
-			second._releaseGdiPlus()
-			self.assertEqual(calls, [1])
-			self.assertFalse(second._ownsGdiPlus)
-		finally:
-			module._gdiPlusTokenOwner = oldOwner
-			if oldTerminate is None:
-				del nvdaCompatStub.gdiPlusTerminate
-			else:
-				nvdaCompatStub.gdiPlusTerminate = oldTerminate
+		class FakeLease:
+			def __init__(self):
+				self.released = 0
+				self.isReleased = False
+
+			def hide(self):
+				pass
+
+			def release(self):
+				self.released += 1
+				self.isReleased = True
+
+		lease = FakeLease()
+		provider._lease = lease
+		provider._window = lease
+		self.assertFalse(provider.isShutdownComplete)
+		provider.terminate()
+		self.assertEqual(lease.released, 1)
+		self.assertTrue(provider.isShutdownComplete)
+		# A second terminate is harmless and does not release the lease twice.
+		provider.terminate()
+		self.assertEqual(lease.released, 1)
+
+	def test_render_lease_error_is_reported_as_startup_failure(self):
+		provider = object.__new__(module.VisionEnhancementProvider)
+		provider._failed = False
+		provider._lease = SimpleNamespace(errorType="window_create_failed")
+		self.assertTrue(provider.startupFailed)
 
 
 if __name__ == "__main__":

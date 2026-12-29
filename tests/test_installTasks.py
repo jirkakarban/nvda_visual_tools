@@ -17,6 +17,7 @@ def _load_install_tasks(config):
 	logHandler.log = types.SimpleNamespace(
 		info=lambda *args, **kwargs: None,
 		error=lambda *args, **kwargs: None,
+		warning=lambda *args, **kwargs: None,
 		debugWarning=lambda *args, **kwargs: None,
 	)
 	saved = {}
@@ -94,6 +95,36 @@ class _ConfigManagerLike:
 
 
 class UninstallTests(unittest.TestCase):
+	def test_live_coordinator_shutdown_for_removal_runs_before_config_restore(self):
+		config = _config()
+		config.conf["magnifier"]["enabled"] = False
+		tasks = _load_install_tasks(config)
+		calls = []
+		shared = types.ModuleType("shared")
+		shared.getCoordinator = lambda: types.SimpleNamespace(
+			shutdownForRemoval=lambda: calls.append(("shutdown", config.conf["magnifier"]["enabled"])),
+		)
+		pkg = types.ModuleType("globalPlugins")
+		pkg.__path__ = []
+		addonPkg = types.ModuleType("globalPlugins.nvdaVisualTools")
+		addonPkg.__path__ = []
+		addonPkg.shared = shared
+		pkg.nvdaVisualTools = addonPkg
+		saved = {name: sys.modules.get(name) for name in ("globalPlugins", "globalPlugins.nvdaVisualTools")}
+		sys.modules["globalPlugins"] = pkg
+		sys.modules["globalPlugins.nvdaVisualTools"] = addonPkg
+		try:
+			tasks.onUninstall()
+		finally:
+			for name, old in saved.items():
+				if old is None:
+					sys.modules.pop(name, None)
+				else:
+					sys.modules[name] = old
+		self.assertEqual(calls, [("shutdown", False)])
+		self.assertIs(config.conf["magnifier"]["enabled"], True)
+		self.assertNotIn("nvdaVisualTools", config.conf)
+
 	def test_only_suppressed_feature_is_restored(self):
 		config = _config()
 		tasks = _load_install_tasks(config)
@@ -281,6 +312,41 @@ class UninstallTests(unittest.TestCase):
 		tasks.onUninstall()
 		self.assertIs(manager["magnifier"]["enabled"], True)
 		self.assertNotIn("nvdaVisualTools", manager.profiles[0])
+
+	def test_failed_profile_restore_keeps_coordinator_snapshots(self):
+		class FailingMagnifierSection(dict):
+			def __setitem__(self, key, value):
+				raise RuntimeError("config write refused")
+
+		config = types.ModuleType("config")
+		manager = _ConfigManagerLike(
+			{
+				"magnifier": FailingMagnifierSection(enabled=False),
+				"vision": {"NVDAHighlighter": {"enabled": True}},
+				"nvdaVisualTools": {
+					"coordinator": {
+						"suppressMagnifier": True,
+						"suppressHighlighter": False,
+						"builtInMagnifierSnapshot": True,
+						"builtInHighlighterSnapshot": False,
+					},
+					"magnifier": {"zoomLevel": 200},
+				},
+			},
+		)
+		config.conf = manager
+		tasks = _load_install_tasks(config)
+		tasks.onUninstall()
+		profile = manager.profiles[0]
+		# The restore failed, so the suppression snapshots survive for a reinstall repair
+		# instead of being deleted with the rest of the add-on section.
+		self.assertIn("nvdaVisualTools", profile)
+		self.assertIn("coordinator", profile["nvdaVisualTools"])
+		self.assertIs(profile["nvdaVisualTools"]["coordinator"]["builtInMagnifierSnapshot"], True)
+		self.assertIs(profile["nvdaVisualTools"]["coordinator"]["suppressMagnifier"], True)
+		# Everything outside the coordinator snapshot section is still removed.
+		self.assertNotIn("magnifier", profile["nvdaVisualTools"])
+		self.assertNotIn("nvdaVisualTools", manager.spec)
 
 
 if __name__ == "__main__":

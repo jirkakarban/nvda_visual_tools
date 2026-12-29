@@ -101,10 +101,11 @@ filter=normal`), no traceback attributable to the add-on. **Pass.**
 text, control values, clipboard, speech) to NVDA's log or to its configuration.
 
 **Method.** (1) Every logging call in the shipped tree (`addon/`) was inventoried and classified;
-(2) `tools/logaudit/run.ps1` stages the add-on in an isolated config, starts NVDA at the most
-verbose level (`-l 10`, "debug, unredacted"), shows a dedicated WinForms fixture window whose title
-and body contain unique markers (`SECRETMARK_*`), changes focus, and then checks the log and config
-for the markers.
+(2) `tools/logaudit/run.ps1` stages the add-on and a test-only probe in an isolated config, starts
+NVDA at the most verbose level (`-l 10`, "debug, unredacted"), shows a dedicated WinForms text
+fixture whose title and body contain unique markers (`SECRETMARK_*`) for Read from Here, Ticker, and
+Document Reader, drives all three reading modes over those markers, changes focus, and then checks
+the log and config for the markers. The probe report contains only booleans and numeric counts.
 
 **Inventory (what the add-on logs).**
 
@@ -197,3 +198,57 @@ rule filters (`appName`, `windowClassName`) and feature settings — never scree
   absent optional keys such as `rules` no longer emit a misleading invalid-config warning; and
   restore under an active Screen Curtain skips the doomed built-in magnifier start without a
   warning while still restoring its config value.
+
+## Audit #4 — reading feature release (M10, 2026-12-27)
+
+**Scope:** all shipped Python under `addon/` after M7–M9 reading implementation, the full-screen
+Ticker/Document Reader variants, shortcut audit changes, and post-review reliability fixes. This is
+the M10-T2 release gate for `SECURITY_AUDIT.md`; tools/tests/docs are repo-only.
+
+**Static checks (executed on NVDA 2026.3.3 workspace):**
+
+- Forbidden-construct scan (`tests/test_release.py` + independent regex scan): **no matches** for
+  dynamic execution/deserialization, network, subprocess, process-memory/remote-thread, registry,
+  DLL-loading, input-synthesis, hooks, or HTTP constructs. No private `_magnifier` import exists in
+  the shipped tree or reading modules.
+- No clipboard, OCR/screen-capture-to-disk, file/network, or active-session persistence code in
+  `addon/globalPlugins/nvdaVisualTools/reading/`; `tests/test_reading_core.py` and
+  `tests/test_release.py` pass 350 tests covering protected-source refusal before extraction,
+  malformed settings/font fallback, mapping failure rollback, stale callback/session gates,
+  snapshot/retry/timer caps, and no document/session fields in config.
+- Logging inventory for reading and panel code contains only static identifiers, state/mode/
+  error IDs, numeric counts/rectangles, and guarded `debugWarning(..., exc_info=True)` diagnostics
+  for local UI/GDI operations; source/speech exceptions are converted to static error IDs without
+  logging exception text or tracebacks. Magnifier/highlighter provider logging retains the
+  audit #3 rule (no object names, document text, speech, or paths).
+- UI surface review: Read from Here is outline-only; Ticker is an opaque layered
+  `WS_POPUP | WS_DISABLED` click-through/no-activate/no-focus tool window with no controls;
+  Document Reader is an ordinary titled `wx.Frame` with labelled accessible read-only text and
+  transport controls. All hide/suspend on secure desktop/Screen Curtain via existing fail-closed
+  paths; no screen content is logged or persisted.
+- Resource bounds rechecked: 250,000-character snapshot cap with non-mutating retained-endpoint
+  Continue, bounded chunks/segments, ticker look-ahead ≤64 words/1024 characters, timer cadence
+  20–60 ms, fonts 8–200 pt from installed wx families, output rules ≤200, cooperative size
+  validation and bounded retry/recovery caps. The residual main-thread public-TextInfo provider
+  hang/allocation risk remains documented per design §6.1/§9.6 and is not claimed as a hard
+  timeout proof.
+
+**Live privacy audit (`tools/logaudit/run.ps1`, NVDA 2026.3.3, IO-level `-l 10`):**
+
+- Fixture focused: `True` (positive control); unique markers in title/body and A/C/B text.
+- Add-on log lines: **55**; marker occurrences in add-on log lines: **0**; marker occurrences in
+  add-on configuration: **0**.
+- Positive control: NVDA core logged **5** marker-bearing speech lines at IO verbosity (core
+  behavior outside the add-on; default INFO level excludes it).
+- Probe drove Read from Here, Ticker, and Document Reader; each consumed all unique markers and
+  produced its required boundaries/visual words/snapshot chunks; result JSON contains only
+  booleans/counts/static IDs and no markers. Result: **logaudit PASS** (also included as
+  `live-logaudit` in the full verification run).
+- Live protected-source refusal (`tools/reading/run.ps1 -Scenario protected`) and full M7–M9
+  reading harness suites are recorded in `M10_RELEASE_REPORT.md`; no add-on WARNING/ERROR/CRITICAL
+  entries occurred in the passing scenarios.
+
+**Result:** static, configuration/font validation, protected-source, UI-spoofing, resource-cap,
+and live log/config privacy checks **pass** for the M10 automated scope. Manual environment rows
+(real third-party apps, UAC/secure desktop, physical DPI/multi-monitor, real Add-on Manager
+uninstall, native Czech proofreading) remain in `M10_RELEASE_REPORT.md`.

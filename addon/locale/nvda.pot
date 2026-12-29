@@ -9,7 +9,7 @@ msgstr ""
 "Project-Id-Version: nvdaVisualTools 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/jirkakarban/nvda_visual_tools/"
 "issues\n"
-"POT-Creation-Date: 2026-12-14 23:05+0100\n"
+"POT-Creation-Date: 2026-12-22 01:04+0100\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,22 +17,418 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=INTEGER; plural=EXPRESSION;\n"
 
+msgid "Visual Tools Reading"
+msgstr ""
+
+#. Translators: The built-in magnifier was re-enabled while the add-on magnifier is active.
+msgid "Built-in magnifier disabled because Visual Tools magnifier is active."
+msgstr ""
+
+#. Translators: The built-in visual highlight was re-enabled while add-on highlighting is active.
+msgid ""
+"Built-in Visual Highlight disabled because Visual Tools highlighting is "
+"active."
+msgstr ""
+
+#. Translators: The built-in magnifier could not be restored.
+msgid "The built-in magnifier could not be restored."
+msgstr ""
+
+#. Translators: The built-in visual highlight could not be restored.
+msgid "The built-in Visual Highlight could not be restored."
+msgstr ""
+
+#. Translators: Announced when the Visual Tools magnifier is disabled.
 msgid "Visual Tools magnifier disabled"
 msgstr ""
 
+#. Translators: Announced when the magnifier fails unexpectedly.
+#. Translators: The magnifier could not apply its initial view.
 msgid "The magnifier could not start."
 msgstr ""
 
+#. Translators: Announced when the Visual Tools magnifier starts.
 msgid "Visual Tools magnifier enabled"
 msgstr ""
 
+#. Translators: The add-on highlighter did not start; the built-in was restored.
 msgid ""
 "Visual Tools highlighting could not start; built-in Visual Highlight "
 "restored."
 msgstr ""
 
+#. Translators: Announced when the user restores the built-in magnifier and highlighter.
 msgid "Built-in magnifier and highlight restored."
+msgstr ""
+
+#. Translators: Name of the Visual Tools outline highlighting provider.
+msgid "Visual Tools Highlight"
+msgstr ""
+
+msgctxt "reading highlight granularity"
+msgid "Word"
+msgstr ""
+
+msgctxt "reading highlight granularity"
+msgid "Sentence"
+msgstr ""
+
+msgctxt "reading highlight granularity"
+msgid "None"
+msgstr ""
+
+msgctxt "reading source caret mode"
+msgid "Virtual reading"
+msgstr ""
+
+msgctxt "reading source caret mode"
+msgid "Follow source caret"
+msgstr ""
+
+msgctxt "ticker position"
+msgid "Top"
+msgstr ""
+
+msgctxt "ticker position"
+msgid "Bottom"
+msgstr ""
+
+msgctxt "ticker position"
+msgid "Center"
+msgstr ""
+
+msgctxt "ticker monitor"
+msgid "Source monitor"
+msgstr ""
+
+msgctxt "ticker monitor"
+msgid "Primary monitor"
+msgstr ""
+
+msgid "Reading"
+msgstr ""
+
+msgid "Follow the reading position with the magnifier"
+msgstr ""
+
+msgid "Source caret mode"
+msgstr ""
+
+msgid "Return to the reading position when stopping"
+msgstr ""
+
+msgid "Maximum snapshot characters"
+msgstr ""
+
+msgid "Reading speech rate (percent)"
+msgstr ""
+
+msgid "Read from Here"
+msgstr ""
+
+msgid "Reading highlight granularity"
+msgstr ""
+
+msgid "Reading highlight color (#RRGGBB)"
+msgstr ""
+
+msgid "Reading highlight width (px)"
+msgstr ""
+
+msgid "Ticker"
+msgstr ""
+
+msgid "Ticker position"
+msgstr ""
+
+msgid "Ticker monitor"
+msgstr ""
+
+msgid "Full-screen Ticker (centered line on a solid background)"
+msgstr ""
+
+msgid "Ticker speed (words per minute)"
+msgstr ""
+
+msgid "Ticker update interval (ms)"
+msgstr ""
+
+msgid "Ticker font"
+msgstr ""
+
+msgid "Ticker font size (pt)"
+msgstr ""
+
+msgid "Ticker foreground color (#RRGGBB)"
+msgstr ""
+
+msgid "Ticker background color (#RRGGBB)"
+msgstr ""
+
+msgid "Document Reader"
+msgstr ""
+
+msgid "Full-screen Document Reader"
+msgstr ""
+
+msgid "Read Document Reader aloud when speech is available"
+msgstr ""
+
+msgid "Auto-scroll Document Reader during automatic reading"
+msgstr ""
+
+msgid "Document Reader font"
+msgstr ""
+
+msgid "Document Reader font size (pt)"
+msgstr ""
+
+msgid "Document Reader foreground color (#RRGGBB)"
+msgstr ""
+
+msgid "Document Reader background color (#RRGGBB)"
+msgstr ""
+
+msgid "Document Reader highlight color (#RRGGBB)"
+msgstr ""
+
+msgid "Reading diagnostics"
+msgstr ""
+
+#. Translators: Announced when a reading command is called without a controller.
+msgid "Reading is not available."
+msgstr ""
+
+msgid "Reading diagnostics are unavailable."
+msgstr ""
+
+msgid "Stopped"
+msgstr ""
+
+msgid "Starting"
+msgstr ""
+
+msgid "Playing"
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+msgid "Switching"
+msgstr ""
+
+msgid "Suspended"
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgctxt "reading mode"
+msgid "Read from Here"
+msgstr ""
+
+msgctxt "reading mode"
+msgid "Ticker"
+msgstr ""
+
+msgctxt "reading mode"
+msgid "Document Reader"
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "none"
+msgstr ""
+
+#, python-brace-format
+msgid ""
+"State: {state}\n"
+"Mode: {mode}\n"
+"Speech: {speech}\n"
+"Last error: {error}"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "None"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "OK"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Not applicable"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Disabled"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech mode off"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech mode beeps"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech on demand"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech paused"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Silent synthesizer"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "No synthesizer"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Unsupported speech notifications"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Speech error"
+msgstr ""
+
+msgctxt "reading diagnostic speech"
+msgid "Unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "None"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Source changed"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Source invalid"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Source unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Position could not be mapped"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Position is stale"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Snapshot endpoint is stale"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "No readable text"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Invalid snapshot"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Protected text"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Text cannot be rendered"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Speech unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Presenter unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Reader window unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Window creation failed"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Document Reader unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Invalid settings"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Ticker layout unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Visual display unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Visual update failed"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Visual show failed"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Graphics fault"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Graphics unavailable"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Renderer stopped"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Speech canceled"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Text chunk is too large"
+msgstr ""
+
+msgctxt "reading diagnostic error"
+msgid "Mode unavailable"
+msgstr ""
+
+#. Translators: Shown when the reading highlight color field is invalid.
+msgid "Reading highlight color must use #RRGGBB format."
+msgstr ""
+
+#. Translators: Shown when a ticker color field is invalid.
+msgid "Ticker colors must use #RRGGBB format."
+msgstr ""
+
+#. Translators: Shown when a Document Reader color field is invalid.
+msgid "Document Reader colors must use #RRGGBB format."
+msgstr ""
+
+#. Translators: Title of the invalid reading color message.
+msgid "Invalid color"
 msgstr ""
 
 msgctxt "color filter"
@@ -75,18 +471,6 @@ msgctxt "outline style"
 msgid "Dash-dot-dot"
 msgstr ""
 
-msgctxt "magnifier conflict check"
-msgid "Window check"
-msgstr ""
-
-msgctxt "magnifier conflict check"
-msgid "Transform check"
-msgstr ""
-
-msgctxt "magnifier conflict check"
-msgid "All checks"
-msgstr ""
-
 msgctxt "highlight target"
 msgid "Any"
 msgstr ""
@@ -111,16 +495,25 @@ msgctxt "highlight target"
 msgid "Math"
 msgstr ""
 
+#. Translators: Accessible name of the color preview swatch next to a color field.
+#. SetLabel (not SetName) updates the native window text that MSAA/NVDA exposes.
 msgid "Selected color"
+msgstr ""
+
+msgid ""
+"Pure magenta #FF00FF is reserved for transparency. Outlines using it are "
+"drawn slightly shifted."
 msgstr ""
 
 msgid "Choose…"
 msgstr ""
 
+#. Translators: Script category shown in NVDA's Input Gestures dialog.
 msgid "Visual Tools"
 msgstr ""
 
-msgid "Magnifier settings for the Visual Tools add-on"
+#. Translators: Description shown in NVDA Settings for the Visual Tools category.
+msgid "Magnifier and reading settings for the Visual Tools add-on"
 msgstr ""
 
 msgid "Magnifier"
@@ -171,9 +564,6 @@ msgstr ""
 msgid "Overview idle time (ms)"
 msgstr ""
 
-msgid "Conflict check"
-msgstr ""
-
 msgid "Announce tracking failures"
 msgstr ""
 
@@ -185,16 +575,30 @@ msgid ""
 "Highlight."
 msgstr ""
 
+msgid "Only the full-screen magnifier view is available in Visual Tools."
+msgstr ""
+
 msgid "Diagnostics"
+msgstr ""
+
+msgid "The magnifier settings could not be applied."
+msgstr ""
+
+msgid "Windows Magnifier detected"
+msgstr ""
+
+msgid "Could not determine"
 msgstr ""
 
 msgid "Add-on is not initialized."
 msgstr ""
 
+#. Translators: Magnifier diagnostics; {active}, {error} and {conflict} are status values.
 #, python-brace-format
 msgid ""
 "Active: {active}\n"
-"Last error: {error}"
+"Last error: {error}\n"
+"Conflict check: {conflict}"
 msgstr ""
 
 msgid "yes"
@@ -203,10 +607,8 @@ msgstr ""
 msgid "no"
 msgstr ""
 
-msgid "none"
-msgstr ""
-
-msgid "Visual Tools Highlight"
+#. Translators: Announced when reading preferences could not be saved/applied.
+msgid "The reading settings could not be applied."
 msgstr ""
 
 msgid "Outline highlighting for focus, navigator, browse mode, and math"
@@ -224,9 +626,11 @@ msgstr ""
 msgid "Width (px)"
 msgstr ""
 
+msgctxt "outline style"
 msgid "Style"
 msgstr ""
 
+msgctxt "outline style"
 msgid "Margin (px)"
 msgstr ""
 
@@ -251,24 +655,24 @@ msgstr ""
 msgid "&Remove"
 msgstr ""
 
+msgctxt "outline rule"
 msgid "Any"
 msgstr ""
 
-# Translators: Shown when the rule editor reaches its safety limit.
+msgid "The highlighter settings could not be applied."
+msgstr ""
+
 #, python-brace-format
 msgid "The maximum number of outline rules is {count}."
 msgid_plural "The maximum number of outline rules is {count}."
 msgstr[0] ""
 msgstr[1] ""
 
-
+#. Translators: Title of the rule-limit message.
 msgid "Outline rule limit"
 msgstr ""
 
 msgid "The outline color must be in #RRGGBB format."
-msgstr ""
-
-msgid "Invalid color"
 msgstr ""
 
 msgid "Outline rule"
@@ -289,9 +693,16 @@ msgstr ""
 msgid "Priority"
 msgstr ""
 
+msgctxt "outline rule"
 msgid "Enabled"
 msgstr ""
 
+msgid "This reading command is not available."
+msgstr ""
+
+#. Translators: Announced when a magnifier command fails unexpectedly.
+#. Translators: Announced for an unavailable magnifier command.
+#. Translators: Announced when a built-in magnifier command has no equivalent.
 msgid "This magnifier command is not available."
 msgstr ""
 
@@ -307,7 +718,9 @@ msgstr ""
 msgid "navigator object"
 msgstr ""
 
-msgid "Only the full-screen magnifier view is available in Visual Tools."
+msgid ""
+"Visual Tools supports the full-screen view only; disable the Visual Tools "
+"magnifier to use other built-in views."
 msgstr ""
 
 msgid "Toggles the Visual Tools magnifier"
@@ -364,24 +777,107 @@ msgstr ""
 msgid "Cycles the magnifier view (full-screen only in this version)"
 msgstr ""
 
+msgid "Starts or stops Read from Here"
+msgstr ""
+
+msgid "Starts or stops Ticker"
+msgstr ""
+
+msgid "Starts or stops Document Reader"
+msgstr ""
+
+msgid "Pauses or resumes reading"
+msgstr ""
+
+msgid "Stops reading"
+msgstr ""
+
+msgid "Moves to the next reading sentence"
+msgstr ""
+
+msgid "Moves to the previous reading sentence"
+msgstr ""
+
+msgid "Moves to the next reading paragraph"
+msgstr ""
+
+msgid "Moves to the previous reading paragraph"
+msgstr ""
+
+msgid "Increases the reading speech rate"
+msgstr ""
+
+msgid "Decreases the reading speech rate"
+msgstr ""
+
+msgid "Follows the reading position with the magnifier"
+msgstr ""
+
+msgid "Returns to the current reading position in the source"
+msgstr ""
+
+msgid "Continue after snapshot"
+msgstr ""
+
+#. Translators: The magnifier cannot start while the screen curtain is active.
 msgid "Cannot start the magnifier while the screen curtain is active."
 msgstr ""
 
+#. Translators: Another magnifier (Windows Magnifier) is running.
+#. Translators: The magnifier could not start because another magnifier may be running.
 msgid ""
 "Cannot start the magnifier. Another magnifier application may already be "
 "running."
 msgstr ""
 
+#. Translators: The magnifier stopped after repeated errors.
 msgid "The magnifier stopped because of repeated errors."
 msgstr ""
 
+#. Translators: The magnifier stopped because its update timer could not be scheduled.
+msgid "The magnifier stopped because its update timer failed."
+msgstr ""
+
+#. Translators: The magnifier stopped because Windows Magnifier was started
+#. while it was running.
+msgid "The magnifier stopped because Windows Magnifier was started."
+msgstr ""
+
+#. Translators: The source document changed while Document Reader reads
+#. its saved copy.
+msgid "The source changed; reading continues from the saved copy."
+msgstr ""
+
+#. Translators: The magnifier stopped, but the normal view could not be fully restored.
+msgid ""
+"The magnifier stopped, but the normal view could not be fully restored. "
+"If the screen stays magnified, restart NVDA."
+msgstr ""
+
+#. Translators: The tracked position is on another display; the magnifier
+#. cannot follow it.
+msgid ""
+"The tracked position is on another display; "
+"the magnifier shows the primary display only."
+msgstr ""
+
+#. Translators: The add-on highlighter stopped because of a rendering error;
+#. the built-in was restored.
+msgid ""
+"Visual Tools highlighting stopped because of a rendering error; "
+"built-in Visual Highlight restored."
+msgstr ""
+
+#. Translators: Announced once when all enabled tracking sources are unavailable.
 msgid "Magnifier tracking unavailable"
 msgstr ""
 
+#. Translators: Announced when changing the magnification level, e.g. "250 percent".
 #, python-brace-format
 msgid "{zoom} percent"
 msgstr ""
 
+#. Translators: Announced when toggling a tracking source, e.g. "Follow mouse on".
 #, python-brace-format
 msgid "Follow {target} {state}"
 msgstr ""
@@ -392,83 +888,126 @@ msgstr ""
 msgid "off"
 msgstr ""
 
+#. Translators: The Windows magnification API is unavailable.
 msgid "The magnification API is not available on this system."
 msgstr ""
 
+#. Translators: Announced when the entire-screen overview starts.
 msgid "Entire screen overview"
 msgstr ""
 
+#. Translators: Announced when returning from the entire-screen overview.
 msgid "Back to normal view"
 msgstr ""
 
-# Translators: The built-in magnifier was re-enabled while the add-on magnifier is active.
-msgid "Built-in magnifier disabled because Visual Tools magnifier is active."
+msgid "Speech is not available for reading right now."
 msgstr ""
 
-# Translators: The built-in visual highlight was re-enabled while add-on highlighting is active.
-msgid "Built-in Visual Highlight disabled because Visual Tools highlighting is active."
+msgid "No readable text is available at the current position."
 msgstr ""
 
-# Translators: The built-in magnifier could not be restored.
-msgid "The built-in magnifier could not be restored."
+msgid "The reading position could not be mapped."
 msgstr ""
 
-# Translators: The built-in visual highlight could not be restored.
-msgid "The built-in Visual Highlight could not be restored."
+msgid "Document Reader settings are invalid."
 msgstr ""
 
-# Translators: Conflict check status when it could not be determined.
-msgid "Could not determine"
+msgid "Document Reader is unavailable."
 msgstr ""
 
-# Translators: Label for the highlight outline style in the highlighter panel and rule dialog.
-msgctxt "outline style"
-msgid "Style"
+msgid "Manual reading."
 msgstr ""
 
-# Translators: Label for the highlight outline margin in the highlighter panel and rule dialog.
-msgctxt "outline style"
-msgid "Margin (px)"
+msgid "The reading position is no longer available."
 msgstr ""
 
-# Translators: Shown in the rule list when no role or application filter is set.
-msgctxt "outline rule"
-msgid "Any"
+msgid "Reading paused because the source changed."
 msgstr ""
 
-# Translators: Announced when applying magnifier settings fails unexpectedly.
-msgid "The magnifier settings could not be applied."
+msgid "The reading position is no longer available. Start reading again."
 msgstr ""
 
-# Translators: Conflict check status when no conflicting magnifier was detected.
-msgid "None"
+msgid "The reading position is no longer available. Stop reading, then start again."
 msgstr ""
 
-# Translators: Conflict check status when the Windows Magnifier window is detected.
-msgid "Windows Magnifier detected"
+msgid "End of snapshot. Use Continue after snapshot to read further."
 msgstr ""
 
-# Translators: Conflict check status when a non-neutral magnifier transform is detected.
-msgid "Another magnifier transform detected"
+#. Translators: Ticker cannot render readable text for this position.
+msgid "Ticker is unavailable for this text."
 msgstr ""
 
-# Translators: Magnifier diagnostics; {active}, {error} and {conflict} are status values.
-msgid "Active: {active}\nLast error: {error}\nConflict check: {conflict}"
+msgid "Reading could not resume."
 msgstr ""
 
-# Translators: Announced when applying highlighter settings fails unexpectedly.
-msgid "The highlighter settings could not be applied."
+msgid "This reading mode is not available yet."
 msgstr ""
 
-# Translators: Label for the enabled checkbox in the outline rule dialog.
-msgctxt "outline rule"
-msgid "Enabled"
+msgid "Reading finished."
 msgstr ""
 
-# Translators: Announced when the user requests another magnifier view while the add-on magnifier is active.
-msgid "Visual Tools supports the full-screen view only; disable the Visual Tools magnifier to use other built-in views."
+#, python-brace-format
+msgid "Ticker speed {speed} words per minute"
 msgstr ""
 
-# Translators: Warning shown in the color field when the outline color equals the reserved transparency key.
-msgid "Pure magenta #FF00FF is reserved for transparency. Outlines using it are drawn slightly shifted."
+#, python-brace-format
+msgid "Speech rate {rate} percent"
+msgstr ""
+
+msgid "Following reading position."
+msgstr ""
+
+msgid "Returned to the reading position."
+msgstr ""
+
+msgid "No further snapshot is available to continue."
+msgstr ""
+
+msgid "Reading outline is unavailable for this text."
+msgstr ""
+
+#. Translators: Ticker magnifier follow limitation on a secondary display.
+msgid "Magnifier reading follow is available on the primary display only."
+msgstr ""
+
+msgid "Reader text"
+msgstr ""
+
+msgid "Manual"
+msgstr ""
+
+msgid "Reading status"
+msgstr ""
+
+msgid "Play/Pause"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Previous"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Slower"
+msgstr ""
+
+msgid "Faster"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Automatic"
+msgstr ""
+
+msgid "Visual Tools Document Reader"
+msgstr ""
+
+msgid "Visual Tools Reading Highlight"
+msgstr ""
+
+msgid "Visual Tools Ticker"
 msgstr ""

@@ -73,6 +73,92 @@ def _readValue(shared, path, default=None):
 		return default
 
 
+def _readingSectionSummary(section):
+	if section is None:
+		return {"present": False}
+	return {
+		"present": True,
+		"controls": {
+			name: hasattr(section, name)
+			for name in (
+				"followCheck",
+				"caretModeChoice",
+				"returnCheck",
+				"maxSnapshotSpin",
+				"rateSpin",
+				"granularityChoice",
+				"highlightColorText",
+				"highlightWidthSpin",
+				"tickerPositionChoice",
+				"tickerFullscreenCheck",
+				"tickerMonitorChoice",
+				"tickerWpmSpin",
+				"tickerIntervalSpin",
+				"tickerFontChoice",
+				"tickerFontSizeSpin",
+				"tickerForegroundColorText",
+				"tickerBackgroundColorText",
+				"readerSpeechCheck",
+				"readerAutoScrollCheck",
+				"readerFullscreenCheck",
+				"readerFontChoice",
+				"readerFontSizeSpin",
+				"readerForegroundColorText",
+				"readerBackgroundColorText",
+				"readerHighlightColorText",
+				"diagnostics",
+			)
+		},
+		"diagnosticsLabel": section.diagnostics.GetLabel() if hasattr(section, "diagnostics") else "",
+		"diagnosticsName": section.diagnostics.GetName() if hasattr(section, "diagnostics") else "",
+		"granularityChoices": section.granularityChoice.GetStrings()
+		if hasattr(section, "granularityChoice")
+		else [],
+		"caretModeChoices": section.caretModeChoice.GetStrings()
+		if hasattr(section, "caretModeChoice")
+		else [],
+		"tickerPositionChoices": section.tickerPositionChoice.GetStrings()
+		if hasattr(section, "tickerPositionChoice")
+		else [],
+		"tickerMonitorChoices": section.tickerMonitorChoice.GetStrings()
+		if hasattr(section, "tickerMonitorChoice")
+		else [],
+		"tickerFontChoice": section.tickerFontChoice.GetStringSelection()
+		if hasattr(section, "tickerFontChoice")
+		else "",
+		"tickerFontCount": section.tickerFontChoice.GetCount()
+		if hasattr(section, "tickerFontChoice")
+		else 0,
+		"rateRange": [section.rateSpin.GetMin(), section.rateSpin.GetMax()]
+		if hasattr(section, "rateSpin")
+		else [],
+		"maxSnapshotRange": [section.maxSnapshotSpin.GetMin(), section.maxSnapshotSpin.GetMax()]
+		if hasattr(section, "maxSnapshotSpin")
+		else [],
+		"highlightWidthRange": [section.highlightWidthSpin.GetMin(), section.highlightWidthSpin.GetMax()]
+		if hasattr(section, "highlightWidthSpin")
+		else [],
+		"tickerWpmRange": [section.tickerWpmSpin.GetMin(), section.tickerWpmSpin.GetMax()]
+		if hasattr(section, "tickerWpmSpin")
+		else [],
+		"tickerIntervalRange": [section.tickerIntervalSpin.GetMin(), section.tickerIntervalSpin.GetMax()]
+		if hasattr(section, "tickerIntervalSpin")
+		else [],
+		"tickerFontSizeRange": [section.tickerFontSizeSpin.GetMin(), section.tickerFontSizeSpin.GetMax()]
+		if hasattr(section, "tickerFontSizeSpin")
+		else [],
+		"readerFontChoice": section.readerFontChoice.GetStringSelection()
+		if hasattr(section, "readerFontChoice")
+		else "",
+		"readerFontCount": section.readerFontChoice.GetCount()
+		if hasattr(section, "readerFontChoice")
+		else 0,
+		"readerFontSizeRange": [section.readerFontSizeSpin.GetMin(), section.readerFontSizeSpin.GetMax()]
+		if hasattr(section, "readerFontSizeSpin")
+		else [],
+	}
+
+
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
 		super().__init__()
@@ -123,12 +209,15 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 						"modeRadio",
 						"intervalSpin",
 						"overviewSpin",
-						"conflictChoice",
 						"announceCheck",
 						"restoreButton",
+						"readingSection",
 						"diagnostics",
 					)
 				},
+				"readingSection": _readingSectionSummary(
+					getattr(visualPanel, "readingSection", None),
+				),
 				"diagnosticsLabel": visualPanel.diagnostics.GetLabel() if hasattr(visualPanel, "diagnostics") else "",
 				"diagnosticsName": visualPanel.diagnostics.GetName() if hasattr(visualPanel, "diagnostics") else "",
 				"zoomRange": [
@@ -138,7 +227,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"zoomValue": visualPanel.zoomSpin.GetValue() if hasattr(visualPanel, "zoomSpin") else None,
 				"filterChoices": visualPanel.filterChoice.GetStrings() if hasattr(visualPanel, "filterChoice") else [],
 				"modeChoices": visualPanel.modeRadio.GetStrings() if hasattr(visualPanel, "modeRadio") else [],
-				"conflictChoices": visualPanel.conflictChoice.GetStrings() if hasattr(visualPanel, "conflictChoice") else [],
 			}
 
 			highlighterPanel, highlighterMadeInInit = _buildPanel(

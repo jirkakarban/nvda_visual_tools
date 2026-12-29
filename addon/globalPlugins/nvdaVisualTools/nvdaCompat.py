@@ -20,6 +20,13 @@ screenCurtainModule = None
 preHandleWindowMessage = None
 WindowMessage = None
 CustomWindow = None
+api = None
+textInfos = None
+controlTypes = None
+speech = None
+speechCommands = None
+speechExtensions = None
+synthDriverHandler = None
 _screenCurtainUnavailableWarned = False
 
 try:
@@ -72,6 +79,43 @@ try:
 except Exception:
 	log.debugWarning("Visual Tools: winAPI.messageWindow unavailable", exc_info=True)
 
+# Accepted reading-layer public imports (M6-T1). Reading modules consume these module
+# references through nvdaCompat so refactor-prone NVDA APIs stay isolated.
+try:
+	import api  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: api unavailable", exc_info=True)
+
+try:
+	import textInfos  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: textInfos unavailable", exc_info=True)
+
+try:
+	import controlTypes  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: controlTypes unavailable", exc_info=True)
+
+try:
+	import speech  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: speech unavailable", exc_info=True)
+
+try:
+	import speech.commands as speechCommands  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: speech.commands unavailable", exc_info=True)
+
+try:
+	import speech.extensions as speechExtensions  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: speech.extensions unavailable", exc_info=True)
+
+try:
+	import synthDriverHandler  # noqa: PLC0415
+except Exception:
+	log.debugWarning("Visual Tools: synthDriverHandler unavailable", exc_info=True)
+
 
 #: NVDA 2026.1's winBindings.magnification only wraps the color-effect functions.
 #: Windows has exposed the full-screen transform APIs since Vista, so bind the missing
@@ -82,20 +126,9 @@ try:
 except Exception:
 	_magnificationDll = None
 
-_dllMagGetFullscreenTransform = None
 _dllMagSetFullscreenTransform = None
 _dllMagSetInputTransform = None
 if _magnificationDll is not None:
-	try:
-		_dllMagGetFullscreenTransform = _magnificationDll.MagGetFullscreenTransform
-		_dllMagGetFullscreenTransform.argtypes = [
-			ctypes.POINTER(ctypes.c_float),
-			ctypes.POINTER(ctypes.c_int),
-			ctypes.POINTER(ctypes.c_int),
-		]
-		_dllMagGetFullscreenTransform.restype = ctypes.c_int
-	except Exception:
-		_dllMagGetFullscreenTransform = None
 	try:
 		_dllMagSetFullscreenTransform = _magnificationDll.MagSetFullscreenTransform
 		_dllMagSetFullscreenTransform.argtypes = [ctypes.c_float, ctypes.c_int, ctypes.c_int]
@@ -234,25 +267,10 @@ def objectFromFocusedWindow(hwnd):
 		return None
 
 
-#: Optional read-only transform probe. A non-neutral result is a best-effort conflict
-#: signal. A failure is inconclusive.
-def magnifierTransform():
-	"""Return (level, xOffset, yOffset) for an active full-screen magnifier, or None."""
-	if _dllMagGetFullscreenTransform is None:
-		return None
-	try:
-		level = ctypes.c_float()
-		xOffset = ctypes.c_int()
-		yOffset = ctypes.c_int()
-		if not _dllMagGetFullscreenTransform(
-			ctypes.byref(level),
-			ctypes.byref(xOffset),
-			ctypes.byref(yOffset),
-		):
-			return None
-		return level.value, xOffset.value, yOffset.value
-	except Exception:
-		return None
+#: The former raw-DLL full-screen transform probe was removed: MagGetFullscreenTransform
+#: fails unless MagInitialize ran on the calling thread, and calling it from a probe would
+#: disturb the process-global magnification session shared with Screen Curtain. Conflict
+#: detection uses the Windows Magnifier window scan only.
 
 
 #: GDI+ SmoothingModeNone. Not exported by winBindings.gdiplus on 2026.3.1; declare the documented

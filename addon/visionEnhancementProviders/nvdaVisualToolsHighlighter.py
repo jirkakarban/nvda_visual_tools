@@ -2,10 +2,7 @@
 # NVDA Visual Tools outline highlighter provider.
 # Public-API implementation of per-object-type outlines (DESIGN.md 6). Replaces the M0 stub in M3.
 
-import ctypes
-import threading
 import time
-from ctypes.wintypes import MSG
 
 import addonHandler
 
@@ -28,6 +25,14 @@ winUser = nvdaCompat.winUser
 #: post_coreCycle because the latter only runs on wx idle events and can lag by over a second.
 REFRESH_INTERVAL_MS = 100
 
+#: Idle decay for the position poll: when several consecutive polls detect no movement and no
+#: NVDA event arrived, the interval grows (200 ms, then IDLE_REFRESH_INTERVAL_MS) to cut the
+#: idle re-query cost. Any movement, event, or window/curtain transition resets it to
+#: REFRESH_INTERVAL_MS, so active scrolling is always followed at full speed.
+IDLE_REFRESH_INTERVAL_MS = 400
+IDLE_POLL_DECAY_SHORT = 2
+IDLE_POLL_DECAY_LONG = 5
+
 #: How often the viewport/ancestor clip is re-evaluated even when a rectangle has not moved.
 #: Moving rectangles are re-clipped immediately; this slower pass catches container resizes or
 #: window moves that change the visible region while the object itself stays put.
@@ -41,11 +46,8 @@ CONTEXT_KINDS = {
 	Context.BROWSEMODE: "browse",
 }
 
-#: NVDA's winGDI GDI+ token is process-global and not refcounted. Track which add-on
-#: provider currently owns the token so a fast disable/re-enable handoff cannot let the
-#: shutting-down thread terminate GDI+ underneath the new instance.
-_gdiPlusLock = threading.Lock()
-_gdiPlusTokenOwner = None
+#: M7-T4: object outlines use the add-on shared render service. The service owns one lazy
+#: render thread, never terminates the shared GDI+ token, and keeps all windows/HDCs on its thread.
 
 
 def _rectInside(inner, outer):
@@ -146,12 +148,15 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 	def __init__(self):
 		log.info("Visual Tools: starting highlighter provider")
 		self._window = None
+		self._lease = None
 		self._thread = None
 		self._threadDone = True
 		self._failed = False
 		self._terminated = False
 		self._windowShown = False
 		self._lastPollErrorLog = 0.0
+		self._idlePollStreak = 0
+		self._renderFaultReported = False
 		self._extensionPoints = None
 		self._items = {}
 		self._visibleRects = {}
@@ -171,29 +176,32 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		self._curtainHidden = False
 		self._loadSettings()
 		if winUser is None or not nvdaCompat.gdiPlusAvailable():
-			self._ownsGdiPlus = False
 			raise RuntimeError("Visual Tools highlighter dependencies are unavailable")
-		self._acquireGdiPlus()
-		self._thread = threading.Thread(
-			name="nvdaVisualToolsHighlighter",
-			target=self._run,
-			daemon=True,
-		)
-		self._threadDone = False
 		try:
-			self._thread.start()
+			from globalPlugins.nvdaVisualTools import renderService
+
+			self._lease = renderService.sharedRenderService().acquireLease(
+				"object",
+				highlightWindow.HighlightWindow,
+			)
 		except Exception:
-			self._thread = None
-			self._threadDone = True
-			self._releaseGdiPlus()
-			raise
+			self._lease = None
+			raise RuntimeError("Visual Tools highlighter render service is unavailable")
+		self._window = self._lease
+		self._threadDone = False
 
 	@property
 	def startupFailed(self):
+		lease = getattr(self, "_lease", None)
+		if lease is not None and getattr(lease, "errorType", None):
+			return True
 		return bool(getattr(self, "_failed", False))
 
 	@property
 	def isShutdownComplete(self):
+		lease = getattr(self, "_lease", None)
+		if lease is not None:
+			return bool(lease.isReleased)
 		return bool(getattr(self, "_threadDone", True))
 
 	def _loadSettings(self):
@@ -439,68 +447,9 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			return None, None, target, windowHidden
 		return _intersectRects(rect, clip), clip, target, False
 
-	def _run(self):
-		window = None
-		try:
-			if self._terminated:
-				return
-			window = highlightWindow.HighlightWindow()
-			self._window = window
-			if self._terminated:
-				return
-			message = MSG()
-			while winUser.getMessage(ctypes.byref(message), None, 0, 0) > 0:
-				winUser.translateMessage(ctypes.byref(message))
-				winUser.dispatchMessage(ctypes.byref(message))
-		except Exception:
-			self._failed = True
-			log.exception("Visual Tools: highlighter thread failed")
-		finally:
-			if window is not None:
-				try:
-					window.destroy()
-				except Exception:
-					log.debugWarning("Visual Tools: could not destroy highlight window", exc_info=True)
-			self._window = None
-			# Release GDI+ before publishing shutdown completion so the coordinator can
-			# never start the built-in highlighter while this instance still owns the token.
-			self._releaseGdiPlus()
-			self._threadDone = True
-
-	def _acquireGdiPlus(self):
-		global _gdiPlusTokenOwner
-		with _gdiPlusLock:
-			self._ownsGdiPlus = False
-			if nvdaCompat.gdiPlusTokenActive():
-				if _gdiPlusTokenOwner is not None:
-					# Take ownership from a previous add-on instance whose thread is still
-					# shutting down; its deferred release will detect the handoff and skip
-					# terminating the shared token.
-					_gdiPlusTokenOwner = self
-					self._ownsGdiPlus = True
-				return
-			try:
-				nvdaCompat.gdiPlusInitialize()
-			except Exception:
-				raise
-			self._ownsGdiPlus = True
-			_gdiPlusTokenOwner = self
-
-	def _releaseGdiPlus(self):
-		global _gdiPlusTokenOwner
-		with _gdiPlusLock:
-			if not getattr(self, "_ownsGdiPlus", False):
-				return
-			self._ownsGdiPlus = False
-			if _gdiPlusTokenOwner is not self:
-				return
-			_gdiPlusTokenOwner = None
-			try:
-				nvdaCompat.gdiPlusTerminate()
-			except Exception:
-				log.debugWarning("Visual Tools: gdiPlusTerminate failed", exc_info=True)
-
 	def terminate(self):
+		if self._terminated:
+			return
 		log.info("Visual Tools: terminating highlighter provider")
 		self._terminated = True
 		self._suspended = False
@@ -512,18 +461,15 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			except Exception:
 				log.debugWarning("Visual Tools: could not stop highlighter poll timer", exc_info=True)
 			self._pollTimer = None
-		thread = self._thread
-		if thread is not None and thread.is_alive():
-			# Cooperative, non-blocking teardown: the window thread exits its message loop,
-			# destroys the window and releases any GDI+ token it owns before setting
-			# _threadDone. Coordinator defers starting the built-in highlighter until
-			# isShutdownComplete is true, avoiding both main-thread waits and GDI+ overlap.
+		lease = getattr(self, "_lease", None)
+		if lease is not None:
 			try:
-				ctypes.windll.user32.PostThreadMessageW(thread.ident, winUser.WM_QUIT, 0, 0)
+				lease.release()
 			except Exception:
-				log.error("Visual Tools: could not request highlighter thread shutdown", exc_info=True)
+				log.debugWarning("Visual Tools: could not release highlighter render lease", exc_info=True)
 		else:
-			self._releaseGdiPlus()
+			self._threadDone = True
+		self._window = None
 		self._thread = None
 		self._mathAnchor = None
 		self._lastFocusObject = None
@@ -553,10 +499,18 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		if self._pollTimer is not None or self._terminated:
 			return
 		try:
-			self._pollTimer = core.callLater(REFRESH_INTERVAL_MS, self._poll)
+			self._pollTimer = core.callLater(self._pollIntervalMs(), self._poll)
 		except Exception:
 			self._pollTimer = None
 			log.debugWarning("Visual Tools: could not schedule position polling", exc_info=True)
+
+	def _pollIntervalMs(self):
+		"""Current poll interval: full speed while following movement, decayed when idle."""
+		if self._idlePollStreak >= IDLE_POLL_DECAY_LONG:
+			return IDLE_REFRESH_INTERVAL_MS
+		if self._idlePollStreak >= IDLE_POLL_DECAY_SHORT:
+			return REFRESH_INTERVAL_MS * 2
+		return REFRESH_INTERVAL_MS
 
 	def _hideWindow(self):
 		if self._window is not None and self._windowShown:
@@ -569,8 +523,8 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 	def _showWindow(self):
 		if self._window is not None and not self._windowShown:
 			try:
-				self._window.show()
-				self._windowShown = True
+				if self._window.show():
+					self._windowShown = True
 			except Exception:
 				log.debugWarning("Visual Tools: could not show highlight overlay", exc_info=True)
 
@@ -599,11 +553,35 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		"""Re-query the active rectangles on the main thread so scrolling is followed.
 
 		NVDA's built-in highlighter only repaints the cached rectangles, so outlines lag behind
-		scrolled content. Polling at a fixed interval keeps the cost bounded (0.25% total CPU
-		vs a 0.09–0.18% baseline).
+		scrolled content. Polling keeps the cost bounded (0.25% total CPU at full speed vs a
+		0.09–0.18% baseline), and the idle decay in _pollIntervalMs cuts it further while
+		nothing is moving.
 		"""
 		self._pollTimer = None
 		if self._terminated:
+			return
+		lease = getattr(self, "_lease", None)
+		leaseError = getattr(lease, "errorType", None) if lease is not None else None
+		if leaseError is not None:
+			self._failed = True
+			if not self._renderFaultReported:
+				self._renderFaultReported = True
+				log.warning(
+					"Visual Tools: highlighter render lease faulted mid-session (%s)",
+					leaseError,
+				)
+				# Without recovery the built-in Visual Highlight stays suppressed, leaving the
+				# user with no outlining at all until NVDA restarts.
+				coordinator = shared.getCoordinator()
+				if coordinator is not None:
+					try:
+						coordinator.onHighlighterRenderFault()
+					except Exception:
+						log.error("Visual Tools: highlighter render fault recovery failed", exc_info=True)
+					if self._terminated:
+						return
+			self._idlePollStreak += 1
+			self._schedulePoll()
 			return
 		if self._window is None:
 			if not self._threadDone:
@@ -616,6 +594,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 				self._hideWindow()
 			elif self._curtainHidden or not self._windowShown:
 				self._curtainHidden = False
+				self._idlePollStreak = 0
 				self._showWindow()
 				self._render()
 			if not self._suspended and not curtain and self._items:
@@ -623,12 +602,17 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 				clipDue = now - self._lastClipRefresh >= VIEWPORT_REFRESH_INTERVAL
 				if clipDue:
 					self._lastClipRefresh = now
-				self._refreshPositions(clipDue=clipDue)
+				changed = self._refreshPositions(clipDue=clipDue)
+				self._idlePollStreak = 0 if changed else self._idlePollStreak + 1
+			elif not self._suspended and not curtain:
+				# No active rectangles: nothing to follow, let the poll decay.
+				self._idlePollStreak += 1
 		except Exception:
 			now = time.monotonic()
 			if now - self._lastPollErrorLog >= 30.0:
 				self._lastPollErrorLog = now
 				log.debugWarning("Visual Tools: highlight position refresh failed", exc_info=True)
+			self._idlePollStreak += 1
 		self._schedulePoll()
 
 	def _hasVisibleClientArea(self, target):
@@ -738,6 +722,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		if changed:
 			log.debug("Visual Tools: highlight positions followed content movement")
 			self._render()
+		return changed
 
 	def _caretRect(self):
 		try:
@@ -765,6 +750,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			return rect
 
 	def handleFocusChange(self, obj):
+		self._idlePollStreak = 0
 		self._resolvedFocusHwnd = None
 		self._resolvedFocusObject = None
 		self._updateContext(Context.FOCUS, obj)
@@ -784,6 +770,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			self._setItem(Context.NAVIGATOR, None, None)
 
 	def handleReviewMove(self, context=Context.REVIEW):
+		self._idlePollStreak = 0
 		if context == Context.REVIEW or not self._suppressCaretOutlineInEditableFields:
 			self._updateContext(Context.REVIEW)
 			self._updateContext(Context.NAVIGATOR)
@@ -795,10 +782,12 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			self._setItem(Context.NAVIGATOR, None, None)
 
 	def handleBrowseModeMove(self, obj):
+		self._idlePollStreak = 0
 		self._mathAnchor = None
 		self._updateContext(Context.BROWSEMODE, obj)
 
 	def handleMathNavigation(self, rect):
+		self._idlePollStreak = 0
 		if rect is None:
 			self._mathAnchor = None
 			self._updateContext(Context.BROWSEMODE)

@@ -91,6 +91,88 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		finally:
 			super().terminate()
 
+	# --- reading routing/events ------------------------------------------------------------
+
+	def _readingAction(self, methodName, *args, **kwargs):
+		controller = getattr(self.coordinator, "reading", None)
+		if controller is None:
+			log.warning("Visual Tools: reading command %s ignored: controller unavailable", methodName)
+			# Translators: Announced when a reading command is called without a controller.
+			ui.message(_("Reading is not available."))
+			return None
+		try:
+			method = getattr(controller, methodName, None)
+			if not callable(method):
+				log.warning("Visual Tools: reading command %s is not available", methodName)
+				ui.message(_("This reading command is not available."))
+				return None
+			result = method(*args, **kwargs)
+			try:
+				state = controller.diagnostics()
+				log.info(
+					"Visual Tools: reading command %s result=%s mode=%s state=%s error=%s paused=%s speech=%s",
+					methodName,
+					result,
+					state.get("mode"),
+					state.get("state"),
+					state.get("errorId"),
+					state.get("pausedReason"),
+					state.get("speechReason"),
+				)
+			except Exception:
+				log.info("Visual Tools: reading command %s result=%s", methodName, result)
+			return result
+		except Exception:
+			log.error("Visual Tools: reading command failed", exc_info=True)
+			ui.message(_("This reading command is not available."))
+			return None
+
+	def _forwardReadingEvent(self, methodName, *args):
+		controller = getattr(self.coordinator, "reading", None)
+		if controller is None or not controller.isActive:
+			return
+		try:
+			method = getattr(controller, methodName, None)
+			if callable(method):
+				method(*args)
+		except Exception:
+			log.debugWarning("Visual Tools: reading source event failed", exc_info=True)
+
+	def _notifyTrackingSource(self, source):
+		"""Forward an NVDA object event to the magnifier for event-driven tracking."""
+		try:
+			if self.coordinator is not None:
+				self.coordinator.onTrackingEvent(source)
+		except Exception:
+			log.debugWarning("Visual Tools: magnifier tracking event failed", exc_info=True)
+
+	def event_foreground(self, obj, nextHandler):
+		try:
+			self._forwardReadingEvent("on_foreground_change", obj)
+			self._notifyTrackingSource("focus")
+		finally:
+			nextHandler()
+
+	def event_gainFocus(self, obj, nextHandler):
+		try:
+			self._forwardReadingEvent("on_focus_change", obj)
+			self._notifyTrackingSource("focus")
+		finally:
+			nextHandler()
+
+	def event_caret(self, obj, nextHandler):
+		try:
+			self._forwardReadingEvent("on_caret_event", obj)
+			self._notifyTrackingSource("focus")
+		finally:
+			nextHandler()
+
+	def event_documentLoadComplete(self, obj, nextHandler):
+		try:
+			self._forwardReadingEvent("on_document_reload", obj)
+		finally:
+			nextHandler()
+
 	# --- routing ---------------------------------------------------------------------------
 
 	def _route(self, action, gesture):
@@ -316,3 +398,106 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	)
 	def script_cycleMagnifierView(self, gesture):
 		self._route("viewCycle", gesture)
+
+	@script(
+		description=_("Starts or stops Read from Here"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+h",
+	)
+	def script_toggleReadingInPlace(self, gesture):
+		self._readingAction("toggle_in_place")
+
+	@script(
+		description=_("Starts or stops Ticker"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+b",
+	)
+	def script_toggleReadingTicker(self, gesture):
+		self._readingAction("toggle_ticker")
+
+	@script(
+		description=_("Starts or stops Document Reader"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+v",
+	)
+	def script_toggleReadingDocumentReader(self, gesture):
+		self._readingAction("toggle_reader")
+
+	@script(
+		description=_("Pauses or resumes reading"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+enter",
+	)
+	def script_toggleReadingPause(self, gesture):
+		self._readingAction("toggle_pause")
+
+	@script(
+		description=_("Stops reading"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+		gesture="kb:NVDA+control+shift+x",
+	)
+	def script_stopReading(self, gesture):
+		self._readingAction("stop", "user")
+
+	@script(
+		description=_("Moves to the next reading sentence"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_nextReadingSentence(self, gesture):
+		self._readingAction("next_sentence")
+
+	@script(
+		description=_("Moves to the previous reading sentence"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_previousReadingSentence(self, gesture):
+		self._readingAction("previous_sentence")
+
+	@script(
+		description=_("Moves to the next reading paragraph"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_nextReadingParagraph(self, gesture):
+		self._readingAction("next_paragraph")
+
+	@script(
+		description=_("Moves to the previous reading paragraph"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_previousReadingParagraph(self, gesture):
+		self._readingAction("previous_paragraph")
+
+	@script(
+		description=_("Increases the reading speech rate"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_increaseReadingRate(self, gesture):
+		self._readingAction("change_rate", 10)
+
+	@script(
+		description=_("Decreases the reading speech rate"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_decreaseReadingRate(self, gesture):
+		self._readingAction("change_rate", -10)
+
+	@script(
+		description=_("Follows the reading position with the magnifier"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_followReadingPosition(self, gesture):
+		self._readingAction("follow_reading_position")
+
+	@script(
+		description=_("Returns to the current reading position in the source"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_returnToReadingPosition(self, gesture):
+		self._readingAction("return_to_source")
+
+	@script(
+		description=_("Continue after snapshot"),
+		category=shared.SCRCAT_VISUAL_TOOLS,
+	)
+	def script_continueReadingAfterSnapshot(self, gesture):
+		self._readingAction("continue_after_snapshot")

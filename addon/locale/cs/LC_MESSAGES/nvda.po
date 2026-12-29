@@ -5,7 +5,7 @@ msgstr ""
 "Project-Id-Version: nvdaVisualTools 1.0.0\n"
 "Report-Msgid-Bugs-To: https://github.com/jirkakarban/nvda_visual_tools/"
 "issues\n"
-"POT-Creation-Date: 2026-12-14 23:01+0100\n"
+"POT-Creation-Date: 2026-12-22 01:04+0100\n"
 "PO-Revision-Date: 2026-12-14 00:00+0100\n"
 "Last-Translator: Jiri Karban <jirka.karban@gmail.com>\n"
 "Language-Team: Czech\n"
@@ -15,16 +15,49 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=3; plural=(n==1) ? 0 : (n>=2 && n<=4) ? 1 : 2;\n"
 
+msgid "Visual Tools Reading"
+msgstr "Čtení Vizuálních nástrojů"
+
+# Translators: The built-in magnifier was re-enabled while the add-on magnifier is active.
+#. Translators: The built-in magnifier was re-enabled while the add-on magnifier is active.
+msgid "Built-in magnifier disabled because Visual Tools magnifier is active."
+msgstr ""
+"Vestavěná lupa byla vypnuta, protože je aktivní lupa Vizuálních nástrojů."
+
+# Translators: The built-in visual highlight was re-enabled while add-on highlighting is active.
+#. Translators: The built-in visual highlight was re-enabled while add-on highlighting is active.
+msgid ""
+"Built-in Visual Highlight disabled because Visual Tools highlighting is "
+"active."
+msgstr ""
+"Vestavěné zvýraznění na obrazovce bylo vypnuto, protože je aktivní "
+"zvýrazňování Vizuálních nástrojů."
+
+# Translators: The built-in magnifier could not be restored.
+#. Translators: The built-in magnifier could not be restored.
+msgid "The built-in magnifier could not be restored."
+msgstr "Vestavěnou lupu se nepodařilo obnovit."
+
+# Translators: The built-in visual highlight could not be restored.
+#. Translators: The built-in visual highlight could not be restored.
+msgid "The built-in Visual Highlight could not be restored."
+msgstr "Vestavěné zvýraznění na obrazovce se nepodařilo obnovit."
+
+#. Translators: Announced when the Visual Tools magnifier is disabled.
 msgid "Visual Tools magnifier disabled"
 msgstr "Lupa Vizuálních nástrojů vypnuta"
 
+#. Translators: Announced when the magnifier fails unexpectedly.
+#. Translators: The magnifier could not apply its initial view.
 msgid "The magnifier could not start."
 msgstr "Lupu se nepodařilo spustit."
 
 # Announcements.
+#. Translators: Announced when the Visual Tools magnifier starts.
 msgid "Visual Tools magnifier enabled"
 msgstr "Lupa Vizuálních nástrojů zapnuta"
 
+#. Translators: The add-on highlighter did not start; the built-in was restored.
 msgid ""
 "Visual Tools highlighting could not start; built-in Visual Highlight "
 "restored."
@@ -32,8 +65,383 @@ msgstr ""
 "Zvýrazňování vizuálních nástrojů se nepodařilo spustit; vestavěné zvýraznění "
 "na obrazovce bylo obnoveno."
 
+#. Translators: Announced when the user restores the built-in magnifier and highlighter.
 msgid "Built-in magnifier and highlight restored."
 msgstr "Vestavěná lupa a zvýraznění na obrazovce byly obnoveny."
+
+# Name of the outline highlighting provider.
+#. Translators: Name of the Visual Tools outline highlighting provider.
+msgid "Visual Tools Highlight"
+msgstr "Zvýraznění vizuálních nástrojů"
+
+msgctxt "reading highlight granularity"
+msgid "Word"
+msgstr "Slovo"
+
+msgctxt "reading highlight granularity"
+msgid "Sentence"
+msgstr "Věta"
+
+msgctxt "reading highlight granularity"
+msgid "None"
+msgstr "Žádné"
+
+msgctxt "reading source caret mode"
+msgid "Virtual reading"
+msgstr "Virtuální čtení"
+
+msgctxt "reading source caret mode"
+msgid "Follow source caret"
+msgstr "Sledovat kurzor zdroje"
+
+msgctxt "ticker position"
+msgid "Top"
+msgstr "Nahoře"
+
+msgctxt "ticker position"
+msgid "Bottom"
+msgstr "Dole"
+
+msgctxt "ticker position"
+msgid "Center"
+msgstr "Uprostřed"
+
+msgctxt "ticker monitor"
+msgid "Source monitor"
+msgstr "Monitor zdroje"
+
+msgctxt "ticker monitor"
+msgid "Primary monitor"
+msgstr "Hlavní monitor"
+
+msgid "Reading"
+msgstr "Čtení"
+
+msgid "Follow the reading position with the magnifier"
+msgstr "Sledovat pozici čtení lupou"
+
+msgid "Source caret mode"
+msgstr "Režim kurzoru zdroje"
+
+msgid "Return to the reading position when stopping"
+msgstr "Po zastavení se vrátit na pozici čtení"
+
+msgid "Maximum snapshot characters"
+msgstr "Maximální počet znaků snímku"
+
+msgid "Reading speech rate (percent)"
+msgstr "Rychlost řeči při čtení (procenta)"
+
+msgid "Read from Here"
+msgstr "Číst odtud"
+
+msgid "Reading highlight granularity"
+msgstr "Granularita zvýraznění čtení"
+
+msgid "Reading highlight color (#RRGGBB)"
+msgstr "Barva zvýraznění čtení (#RRGGBB)"
+
+msgid "Reading highlight width (px)"
+msgstr "Šířka zvýraznění čtení (px)"
+
+msgid "Ticker"
+msgstr "Běžící řádek"
+
+msgid "Ticker position"
+msgstr "Umístění běžícího řádku"
+
+msgid "Ticker monitor"
+msgstr "Monitor běžícího řádku"
+
+msgid "Full-screen Ticker (centered line on a solid background)"
+msgstr "Běžící řádek na celou obrazovku (řádek uprostřed na jednolitém pozadí)"
+
+msgid "Ticker speed (words per minute)"
+msgstr "Rychlost běžícího řádku (slova za minutu)"
+
+msgid "Ticker update interval (ms)"
+msgstr "Interval aktualizace běžícího řádku (ms)"
+
+msgid "Ticker font"
+msgstr "Písmo běžícího řádku"
+
+msgid "Ticker font size (pt)"
+msgstr "Velikost písma běžícího řádku (pt)"
+
+msgid "Ticker foreground color (#RRGGBB)"
+msgstr "Barva textu běžícího řádku (#RRGGBB)"
+
+msgid "Ticker background color (#RRGGBB)"
+msgstr "Barva pozadí běžícího řádku (#RRGGBB)"
+
+msgid "Document Reader"
+msgstr "Čtečka dokumentů"
+
+msgid "Full-screen Document Reader"
+msgstr "Čtečka dokumentů na celou obrazovku"
+
+msgid "Read Document Reader aloud when speech is available"
+msgstr "Číst Čtečku dokumentů nahlas, když je řeč dostupná"
+
+msgid "Auto-scroll Document Reader during automatic reading"
+msgstr "Automaticky posouvat Čtečku dokumentů při automatickém čtení"
+
+msgid "Document Reader font"
+msgstr "Písmo Čtečky dokumentů"
+
+msgid "Document Reader font size (pt)"
+msgstr "Velikost písma Čtečky dokumentů (pt)"
+
+msgid "Document Reader foreground color (#RRGGBB)"
+msgstr "Barva textu Čtečky dokumentů (#RRGGBB)"
+
+msgid "Document Reader background color (#RRGGBB)"
+msgstr "Barva pozadí Čtečky dokumentů (#RRGGBB)"
+
+msgid "Document Reader highlight color (#RRGGBB)"
+msgstr "Barva zvýraznění Čtečky dokumentů (#RRGGBB)"
+
+msgid "Reading diagnostics"
+msgstr "Diagnostika čtení"
+
+#. Translators: Announced when a reading command is called without a controller.
+msgid "Reading is not available."
+msgstr "Čtení není dostupné."
+
+msgid "Reading diagnostics are unavailable."
+msgstr "Diagnostika čtení není dostupná."
+
+msgid "Stopped"
+msgstr "Zastaveno"
+
+msgid "Starting"
+msgstr "Spouští se"
+
+msgid "Playing"
+msgstr "Přehrává se"
+
+msgid "Paused"
+msgstr "Pozastaveno"
+
+msgid "Switching"
+msgstr "Přepíná se"
+
+msgid "Suspended"
+msgstr "Přerušeno"
+
+# Translators: Conflict check status when no conflicting magnifier was detected.
+msgid "None"
+msgstr "Žádný"
+
+msgctxt "reading mode"
+msgid "Read from Here"
+msgstr "Číst odtud"
+
+msgctxt "reading mode"
+msgid "Ticker"
+msgstr "Běžící řádek"
+
+msgctxt "reading mode"
+msgid "Document Reader"
+msgstr "Čtečka dokumentů"
+
+msgid "Unknown"
+msgstr "Neznámé"
+
+msgid "none"
+msgstr "žádná"
+
+#, python-brace-format
+msgid ""
+"State: {state}\n"
+"Mode: {mode}\n"
+"Speech: {speech}\n"
+"Last error: {error}"
+msgstr ""
+"Stav: {state}\n"
+"Režim: {mode}\n"
+"Řeč: {speech}\n"
+"Poslední chyba: {error}"
+
+msgctxt "reading diagnostic speech"
+msgid "None"
+msgstr "Žádná"
+
+msgctxt "reading diagnostic speech"
+msgid "OK"
+msgstr "V pořádku"
+
+msgctxt "reading diagnostic speech"
+msgid "Not applicable"
+msgstr "Neuplatňuje se"
+
+msgctxt "reading diagnostic speech"
+msgid "Disabled"
+msgstr "Vypnuto"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech mode off"
+msgstr "Režim řeči vypnut"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech mode beeps"
+msgstr "Režim řeči pípnutí"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech on demand"
+msgstr "Řeč na vyžádání"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech paused"
+msgstr "Řeč pozastavena"
+
+msgctxt "reading diagnostic speech"
+msgid "Silent synthesizer"
+msgstr "Tichý syntetizér"
+
+msgctxt "reading diagnostic speech"
+msgid "No synthesizer"
+msgstr "Žádný syntetizér"
+
+msgctxt "reading diagnostic speech"
+msgid "Unsupported speech notifications"
+msgstr "Nepodporovaná oznámení řeči"
+
+msgctxt "reading diagnostic speech"
+msgid "Speech error"
+msgstr "Chyba řeči"
+
+msgctxt "reading diagnostic speech"
+msgid "Unavailable"
+msgstr "Nedostupné"
+
+msgctxt "reading diagnostic error"
+msgid "None"
+msgstr "Žádná"
+
+msgctxt "reading diagnostic error"
+msgid "Source changed"
+msgstr "Zdroj se změnil"
+
+msgctxt "reading diagnostic error"
+msgid "Source invalid"
+msgstr "Zdroj je neplatný"
+
+msgctxt "reading diagnostic error"
+msgid "Source unavailable"
+msgstr "Zdroj není dostupný"
+
+msgctxt "reading diagnostic error"
+msgid "Position could not be mapped"
+msgstr "Pozici nebylo možné namapovat"
+
+msgctxt "reading diagnostic error"
+msgid "Position is stale"
+msgstr "Pozice je zastaralá"
+
+msgctxt "reading diagnostic error"
+msgid "Snapshot endpoint is stale"
+msgstr "Koncový bod snímku je zastaralý"
+
+msgctxt "reading diagnostic error"
+msgid "No readable text"
+msgstr "Žádný čitelný text"
+
+msgctxt "reading diagnostic error"
+msgid "Invalid snapshot"
+msgstr "Neplatný snímek"
+
+msgctxt "reading diagnostic error"
+msgid "Protected text"
+msgstr "Chráněný text"
+
+msgctxt "reading diagnostic error"
+msgid "Unavailable"
+msgstr "Nedostupné"
+
+msgctxt "reading diagnostic error"
+msgid "Text cannot be rendered"
+msgstr "Text nelze vykreslit"
+
+msgctxt "reading diagnostic error"
+msgid "Speech unavailable"
+msgstr "Řeč není dostupná"
+
+msgctxt "reading diagnostic error"
+msgid "Presenter unavailable"
+msgstr "Prezentační prvek není dostupný"
+
+msgctxt "reading diagnostic error"
+msgid "Reader window unavailable"
+msgstr "Okno čtečky není dostupné"
+
+msgctxt "reading diagnostic error"
+msgid "Window creation failed"
+msgstr "Vytvoření okna selhalo"
+
+msgctxt "reading diagnostic error"
+msgid "Document Reader unavailable"
+msgstr "Čtečka dokumentů není dostupná"
+
+msgctxt "reading diagnostic error"
+msgid "Invalid settings"
+msgstr "Neplatná nastavení"
+
+msgctxt "reading diagnostic error"
+msgid "Ticker layout unavailable"
+msgstr "Rozvržení běžícího řádku není dostupné"
+
+msgctxt "reading diagnostic error"
+msgid "Visual display unavailable"
+msgstr "Vizuální zobrazení není dostupné"
+
+msgctxt "reading diagnostic error"
+msgid "Visual update failed"
+msgstr "Aktualizace vizuálu selhala"
+
+msgctxt "reading diagnostic error"
+msgid "Visual show failed"
+msgstr "Zobrazení vizuálu selhalo"
+
+msgctxt "reading diagnostic error"
+msgid "Graphics fault"
+msgstr "Porucha grafiky"
+
+msgctxt "reading diagnostic error"
+msgid "Graphics unavailable"
+msgstr "Grafika není dostupná"
+
+msgctxt "reading diagnostic error"
+msgid "Renderer stopped"
+msgstr "Vykreslovací služba zastavena"
+
+msgctxt "reading diagnostic error"
+msgid "Speech canceled"
+msgstr "Řeč zrušena"
+
+msgctxt "reading diagnostic error"
+msgid "Text chunk is too large"
+msgstr "Textový blok je příliš velký"
+
+msgctxt "reading diagnostic error"
+msgid "Mode unavailable"
+msgstr "Režim není dostupný"
+
+#. Translators: Shown when the reading highlight color field is invalid.
+msgid "Reading highlight color must use #RRGGBB format."
+msgstr "Barva zvýraznění čtení musí mít formát #RRGGBB."
+
+#. Translators: Shown when a ticker color field is invalid.
+msgid "Ticker colors must use #RRGGBB format."
+msgstr "Barvy běžícího řádku musí být ve formátu #RRGGBB."
+
+#. Translators: Shown when a Document Reader color field is invalid.
+msgid "Document Reader colors must use #RRGGBB format."
+msgstr "Barvy Čtečky dokumentů musí být ve formátu #RRGGBB."
+
+#. Translators: Title of the invalid reading color message.
+msgid "Invalid color"
+msgstr "Neplatná barva"
 
 msgctxt "color filter"
 msgid "Normal"
@@ -75,18 +483,6 @@ msgctxt "outline style"
 msgid "Dash-dot-dot"
 msgstr "Čerchovaná se dvěma tečkami"
 
-msgctxt "magnifier conflict check"
-msgid "Window check"
-msgstr "Kontrola okna"
-
-msgctxt "magnifier conflict check"
-msgid "Transform check"
-msgstr "Kontrola transformace"
-
-msgctxt "magnifier conflict check"
-msgid "All checks"
-msgstr "Všechny kontroly"
-
 msgctxt "highlight target"
 msgid "Any"
 msgstr "Jakýkoli"
@@ -117,20 +513,31 @@ msgid "Math"
 msgstr "Matematika"
 
 # Translators: Accessible name of the color preview swatch next to a color field.
+#. Translators: Accessible name of the color preview swatch next to a color field.
+#. SetLabel (not SetName) updates the native window text that MSAA/NVDA exposes.
 msgid "Selected color"
 msgstr "Vybraná barva"
+
+# Translators: Warning shown in the color field when the outline color equals the reserved transparency key.
+msgid ""
+"Pure magenta #FF00FF is reserved for transparency. Outlines using it are "
+"drawn slightly shifted."
+msgstr ""
+"Čistá purpurová #FF00FF je vyhrazena pro průhlednost. Obrysy s touto barvou "
+"se vykreslí mírně posunuté."
 
 # Translators: Button that opens the standard Windows color picker.
 msgid "Choose…"
 msgstr "Vybrat…"
 
 # Script category shown in NVDA's Input Gestures dialog.
+#. Translators: Script category shown in NVDA's Input Gestures dialog.
 msgid "Visual Tools"
 msgstr "Vizuální nástroje"
 
-# Settings panels.
-msgid "Magnifier settings for the Visual Tools add-on"
-msgstr "Nastavení lupy doplňku Vizuální nástroje"
+#. Translators: Description shown in NVDA Settings for the Visual Tools category.
+msgid "Magnifier and reading settings for the Visual Tools add-on"
+msgstr "Nastavení lupy a čtení doplňku Vizuální nástroje"
 
 msgid "Magnifier"
 msgstr "Lupa"
@@ -180,9 +587,6 @@ msgstr "Interval aktualizace (ms)"
 msgid "Overview idle time (ms)"
 msgstr "Doba nečinnosti přehledu (ms)"
 
-msgid "Conflict check"
-msgstr "Kontrola konfliktu"
-
 msgid "Announce tracking failures"
 msgstr "Ohlašovat chyby sledování"
 
@@ -196,19 +600,39 @@ msgstr ""
 "Zvýrazňování obrysů se nastavuje v Nastavení → Vizuální → Zvýraznění "
 "vizuálních nástrojů."
 
+msgid "Only the full-screen magnifier view is available in Visual Tools."
+msgstr ""
+"Ve Vizuálních nástrojích je dostupné pouze zobrazení na celou obrazovku."
+
 msgid "Diagnostics"
 msgstr "Diagnostika"
+
+# Translators: Announced when applying magnifier settings fails unexpectedly.
+msgid "The magnifier settings could not be applied."
+msgstr "Nastavení lupy se nepodařilo použít."
+
+# Translators: Conflict check status when the Windows Magnifier window is detected.
+msgid "Windows Magnifier detected"
+msgstr "Zjištěna lupa Windows"
+
+# Translators: Conflict check status when it could not be determined.
+msgid "Could not determine"
+msgstr "Nelze zjistit"
 
 msgid "Add-on is not initialized."
 msgstr "Doplněk není inicializován."
 
+# Translators: Magnifier diagnostics; {active}, {error} and {conflict} are status values.
+#. Translators: Magnifier diagnostics; {active}, {error} and {conflict} are status values.
 #, python-brace-format
 msgid ""
 "Active: {active}\n"
-"Last error: {error}"
+"Last error: {error}\n"
+"Conflict check: {conflict}"
 msgstr ""
 "Aktivní: {active}\n"
-"Poslední chyba: {error}"
+"Poslední chyba: {error}\n"
+"Kontrola konfliktu: {conflict}"
 
 msgid "yes"
 msgstr "ano"
@@ -216,12 +640,9 @@ msgstr "ano"
 msgid "no"
 msgstr "ne"
 
-msgid "none"
-msgstr "žádná"
-
-# Name of the outline highlighting provider.
-msgid "Visual Tools Highlight"
-msgstr "Zvýraznění vizuálních nástrojů"
+#. Translators: Announced when reading preferences could not be saved/applied.
+msgid "The reading settings could not be applied."
+msgstr "Nastavení čtení se nepodařilo použít."
 
 msgid "Outline highlighting for focus, navigator, browse mode, and math"
 msgstr ""
@@ -240,9 +661,13 @@ msgstr "Barva (#RRGGBB)"
 msgid "Width (px)"
 msgstr "Šířka (px)"
 
+# Translators: Label for the highlight outline style in the highlighter panel and rule dialog.
+msgctxt "outline style"
 msgid "Style"
 msgstr "Styl"
 
+# Translators: Label for the highlight outline margin in the highlighter panel and rule dialog.
+msgctxt "outline style"
 msgid "Margin (px)"
 msgstr "Okraj (px)"
 
@@ -268,8 +693,14 @@ msgstr "&Upravit"
 msgid "&Remove"
 msgstr "&Odebrat"
 
+# Translators: Shown in the rule list when no role or application filter is set.
+msgctxt "outline rule"
 msgid "Any"
-msgstr "Jakýkoli"
+msgstr "Jakákoli"
+
+# Translators: Announced when applying highlighter settings fails unexpectedly.
+msgid "The highlighter settings could not be applied."
+msgstr "Nastavení zvýrazňování se nepodařilo použít."
 
 # Translators: Shown when the rule editor reaches its safety limit.
 #, python-brace-format
@@ -279,14 +710,12 @@ msgstr[0] "Maximální počet pravidel obrysů je {count}."
 msgstr[1] "Maximální počet pravidel obrysů je {count}."
 msgstr[2] "Maximální počet pravidel obrysů je {count}."
 
+#. Translators: Title of the rule-limit message.
 msgid "Outline rule limit"
 msgstr "Limit pravidel obrysů"
 
 msgid "The outline color must be in #RRGGBB format."
 msgstr "Barva obrysu musí být ve formátu #RRGGBB."
-
-msgid "Invalid color"
-msgstr "Neplatná barva"
 
 msgid "Outline rule"
 msgstr "Pravidlo obrysu"
@@ -307,9 +736,17 @@ msgstr "Třída okna"
 msgid "Priority"
 msgstr "Priorita"
 
+# Translators: Label for the enabled checkbox in the outline rule dialog.
+msgctxt "outline rule"
 msgid "Enabled"
 msgstr "Povoleno"
 
+msgid "This reading command is not available."
+msgstr "Tento příkaz čtení není dostupný."
+
+#. Translators: Announced when a magnifier command fails unexpectedly.
+#. Translators: Announced for an unavailable magnifier command.
+#. Translators: Announced when a built-in magnifier command has no equivalent.
 msgid "This magnifier command is not available."
 msgstr "Tento příkaz lupy není dostupný."
 
@@ -325,9 +762,13 @@ msgstr "čtecí kurzor"
 msgid "navigator object"
 msgstr "prohlížený objekt"
 
-msgid "Only the full-screen magnifier view is available in Visual Tools."
+# Translators: Announced when the user requests another magnifier view while the add-on magnifier is active.
+msgid ""
+"Visual Tools supports the full-screen view only; disable the Visual Tools "
+"magnifier to use other built-in views."
 msgstr ""
-"Ve Vizuálních nástrojích je dostupné pouze zobrazení na celou obrazovku."
+"Vizuální nástroje podporují pouze zobrazení na celou obrazovku; chcete-li "
+"používat jiná vestavěná zobrazení, vypněte lupu Vizuálních nástrojů."
 
 # Script descriptions (Input Gestures dialog).
 msgid "Toggles the Visual Tools magnifier"
@@ -384,26 +825,115 @@ msgstr "Přepíná sledování prohlíženého objektu lupou"
 msgid "Cycles the magnifier view (full-screen only in this version)"
 msgstr "Přepíná zobrazení lupy (v této verzi pouze na celou obrazovku)"
 
+msgid "Starts or stops Read from Here"
+msgstr "Spustí nebo zastaví Číst odtud"
+
+msgid "Starts or stops Ticker"
+msgstr "Spustí nebo zastaví Běžící řádek"
+
+msgid "Starts or stops Document Reader"
+msgstr "Spustí nebo zastaví Čtečku dokumentů"
+
+msgid "Pauses or resumes reading"
+msgstr "Pozastaví nebo obnoví čtení"
+
+msgid "Stops reading"
+msgstr "Zastaví čtení"
+
+msgid "Moves to the next reading sentence"
+msgstr "Přejde na další větu čtení"
+
+msgid "Moves to the previous reading sentence"
+msgstr "Přejde na předchozí větu čtení"
+
+msgid "Moves to the next reading paragraph"
+msgstr "Přejde na další odstavec čtení"
+
+msgid "Moves to the previous reading paragraph"
+msgstr "Přejde na předchozí odstavec čtení"
+
+msgid "Increases the reading speech rate"
+msgstr "Zvýší rychlost řeči při čtení"
+
+msgid "Decreases the reading speech rate"
+msgstr "Sníží rychlost řeči při čtení"
+
+msgid "Follows the reading position with the magnifier"
+msgstr "Sleduje pozici čtení lupou"
+
+msgid "Returns to the current reading position in the source"
+msgstr "Vrátí se na aktuální pozici čtení ve zdroji"
+
+msgid "Continue after snapshot"
+msgstr "Pokračovat po snímku"
+
+#. Translators: The magnifier cannot start while the screen curtain is active.
 msgid "Cannot start the magnifier while the screen curtain is active."
 msgstr "Lupu nelze spustit, dokud je aktivní clona obrazovky."
 
+#. Translators: Another magnifier (Windows Magnifier) is running.
+#. Translators: The magnifier could not start because another magnifier may be running.
 msgid ""
 "Cannot start the magnifier. Another magnifier application may already be "
 "running."
 msgstr "Lupu nelze spustit. Možná je již spuštěna jiná zvětšovací aplikace."
 
+#. Translators: The magnifier stopped after repeated errors.
 msgid "The magnifier stopped because of repeated errors."
 msgstr "Lupa byla zastavena kvůli opakovaným chybám."
 
+#. Translators: The magnifier stopped because its update timer could not be scheduled.
+msgid "The magnifier stopped because its update timer failed."
+msgstr "Lupa byla zastavena, protože se nepodařilo spustit její časovač aktualizace."
+
+#. Translators: The magnifier stopped because Windows Magnifier was started
+#. while it was running.
+msgid "The magnifier stopped because Windows Magnifier was started."
+msgstr "Lupa byla zastavena, protože se spustila lupa Windows."
+
+#. Translators: The source document changed while Document Reader reads
+#. its saved copy.
+msgid "The source changed; reading continues from the saved copy."
+msgstr "Zdroj se změnil; čtení pokračuje z uložené kopie."
+
+#. Translators: The magnifier stopped, but the normal view could not be fully restored.
+msgid ""
+"The magnifier stopped, but the normal view could not be fully restored. "
+"If the screen stays magnified, restart NVDA."
+msgstr ""
+"Lupa byla zastavena, ale normální zobrazení se nepodařilo zcela obnovit. "
+"Pokud obraz zůstane zvětšený, restartujte NVDA."
+
+#. Translators: The tracked position is on another display; the magnifier
+#. cannot follow it.
+msgid ""
+"The tracked position is on another display; "
+"the magnifier shows the primary display only."
+msgstr ""
+"Sledovaná pozice je na jiné obrazovce; "
+"lupa zobrazuje pouze hlavní obrazovku."
+
+#. Translators: The add-on highlighter stopped because of a rendering error;
+#. the built-in was restored.
+msgid ""
+"Visual Tools highlighting stopped because of a rendering error; "
+"built-in Visual Highlight restored."
+msgstr ""
+"Zvýrazňování Visual Tools se zastavilo kvůli chybě vykreslování; "
+"bylo obnoveno vestavěné zvýraznění."
+
+#. Translators: Announced once when all enabled tracking sources are unavailable.
 msgid "Magnifier tracking unavailable"
 msgstr "Sledování lupy není dostupné"
 
 # Announces the magnification level, e.g. "250 percent". Keep {zoom}.
+#. Translators: Announced when changing the magnification level, e.g. "250 percent".
 #, python-brace-format
 msgid "{zoom} percent"
 msgstr "{zoom} procent"
 
 # Announces a tracking toggle, e.g. "Follow mouse on". Keep {target} and {state}.
+#. Translators: Announced when toggling a tracking source, e.g. "Follow mouse on".
 #, python-brace-format
 msgid "Follow {target} {state}"
 msgstr "Sledovat {target}: {state}"
@@ -414,83 +944,151 @@ msgstr "zapnuto"
 msgid "off"
 msgstr "vypnuto"
 
+#. Translators: The Windows magnification API is unavailable.
 msgid "The magnification API is not available on this system."
 msgstr "Rozhraní pro zvětšování není v tomto systému dostupné."
 
+#. Translators: Announced when the entire-screen overview starts.
 msgid "Entire screen overview"
 msgstr "Přehled celé obrazovky"
 
+#. Translators: Announced when returning from the entire-screen overview.
 msgid "Back to normal view"
 msgstr "Zpět na normální zobrazení"
 
-# Translators: The built-in magnifier was re-enabled while the add-on magnifier is active.
-msgid "Built-in magnifier disabled because Visual Tools magnifier is active."
-msgstr "Vestavěná lupa byla vypnuta, protože je aktivní lupa Vizuálních nástrojů."
+msgid "Speech is not available for reading right now."
+msgstr "Řeč není právě teď pro čtení dostupná."
 
-# Translators: The built-in visual highlight was re-enabled while add-on highlighting is active.
-msgid "Built-in Visual Highlight disabled because Visual Tools highlighting is active."
-msgstr "Vestavěné zvýraznění na obrazovce bylo vypnuto, protože je aktivní zvýrazňování Vizuálních nástrojů."
+msgid "No readable text is available at the current position."
+msgstr "Na aktuální pozici není dostupný žádný čitelný text."
 
-# Translators: The built-in magnifier could not be restored.
-msgid "The built-in magnifier could not be restored."
-msgstr "Vestavěnou lupu se nepodařilo obnovit."
+msgid "The reading position could not be mapped."
+msgstr "Pozici čtení se nepodařilo namapovat."
 
-# Translators: The built-in visual highlight could not be restored.
-msgid "The built-in Visual Highlight could not be restored."
-msgstr "Vestavěné zvýraznění na obrazovce se nepodařilo obnovit."
+msgid "Document Reader settings are invalid."
+msgstr "Nastavení Čtečky dokumentů je neplatné."
 
-# Translators: Conflict check status when it could not be determined.
-msgid "Could not determine"
-msgstr "Nelze zjistit"
+msgid "Document Reader is unavailable."
+msgstr "Čtečka dokumentů není dostupná."
 
-# Translators: Label for the highlight outline style in the highlighter panel and rule dialog.
-msgctxt "outline style"
-msgid "Style"
-msgstr "Styl"
+msgid "Manual reading."
+msgstr "Ruční čtení."
 
-# Translators: Label for the highlight outline margin in the highlighter panel and rule dialog.
-msgctxt "outline style"
-msgid "Margin (px)"
-msgstr "Okraj (px)"
+msgid "The reading position is no longer available."
+msgstr "Pozice čtení již není dostupná."
 
-# Translators: Shown in the rule list when no role or application filter is set.
-msgctxt "outline rule"
-msgid "Any"
-msgstr "Jakákoli"
+msgid "Reading paused because the source changed."
+msgstr "Čtení bylo pozastaveno, protože se změnil zdroj."
 
-# Translators: Announced when applying magnifier settings fails unexpectedly.
-msgid "The magnifier settings could not be applied."
-msgstr "Nastavení lupy se nepodařilo použít."
+msgid "The reading position is no longer available. Start reading again."
+msgstr "Pozice čtení již není dostupná. Spusťte čtení znovu."
 
-# Translators: Conflict check status when no conflicting magnifier was detected.
-msgid "None"
-msgstr "Žádný"
+msgid "The reading position is no longer available. Stop reading, then start again."
+msgstr "Pozice čtení již není dostupná. Zastavte čtení a spusťte ho znovu."
 
-# Translators: Conflict check status when the Windows Magnifier window is detected.
-msgid "Windows Magnifier detected"
-msgstr "Zjištěna lupa Windows"
+msgid "End of snapshot. Use Continue after snapshot to read further."
+msgstr "Konec snímku. Pro další čtení použijte Pokračovat po snímku."
 
-# Translators: Conflict check status when a non-neutral magnifier transform is detected.
-msgid "Another magnifier transform detected"
-msgstr "Zjištěna transformace jiné lupy"
+#. Translators: Ticker cannot render readable text for this position.
+msgid "Ticker is unavailable for this text."
+msgstr "Běžící řádek není pro tento text dostupný."
 
-# Translators: Magnifier diagnostics; {active}, {error} and {conflict} are status values.
-msgid "Active: {active}\nLast error: {error}\nConflict check: {conflict}"
-msgstr "Aktivní: {active}\nPoslední chyba: {error}\nKontrola konfliktu: {conflict}"
+msgid "Reading could not resume."
+msgstr "Čtení se nepodařilo obnovit."
 
-# Translators: Announced when applying highlighter settings fails unexpectedly.
-msgid "The highlighter settings could not be applied."
-msgstr "Nastavení zvýrazňování se nepodařilo použít."
+msgid "This reading mode is not available yet."
+msgstr "Tento režim čtení zatím není dostupný."
 
-# Translators: Label for the enabled checkbox in the outline rule dialog.
-msgctxt "outline rule"
-msgid "Enabled"
-msgstr "Povoleno"
+msgid "Reading finished."
+msgstr "Čtení dokončeno."
 
-# Translators: Announced when the user requests another magnifier view while the add-on magnifier is active.
-msgid "Visual Tools supports the full-screen view only; disable the Visual Tools magnifier to use other built-in views."
-msgstr "Vizuální nástroje podporují pouze zobrazení na celou obrazovku; chcete-li používat jiná vestavěná zobrazení, vypněte lupu Vizuálních nástrojů."
+#, python-brace-format
+msgid "Ticker speed {speed} words per minute"
+msgstr "Rychlost běžícího řádku {speed} slov za minutu"
 
-# Translators: Warning shown in the color field when the outline color equals the reserved transparency key.
-msgid "Pure magenta #FF00FF is reserved for transparency. Outlines using it are drawn slightly shifted."
-msgstr "Čistá purpurová #FF00FF je vyhrazena pro průhlednost. Obrysy s touto barvou se vykreslí mírně posunuté."
+#, python-brace-format
+msgid "Speech rate {rate} percent"
+msgstr "Rychlost řeči {rate} procent"
+
+msgid "Following reading position."
+msgstr "Sleduji pozici čtení."
+
+msgid "Returned to the reading position."
+msgstr "Vráceno na pozici čtení."
+
+msgid "No further snapshot is available to continue."
+msgstr "K pokračování není k dispozici žádný další snímek."
+
+msgid "Reading outline is unavailable for this text."
+msgstr "Obrys čtení není pro tento text dostupný."
+
+#. Translators: Ticker magnifier follow limitation on a secondary display.
+msgid "Magnifier reading follow is available on the primary display only."
+msgstr "Sledování čtení lupou je dostupné pouze na primárním displeji."
+
+msgid "Reader text"
+msgstr "Text čtečky"
+
+msgid "Manual"
+msgstr "Ruční"
+
+msgid "Reading status"
+msgstr "Stav čtení"
+
+msgid "Play/Pause"
+msgstr "Přehrát/Pozastavit"
+
+msgid "Stop"
+msgstr "Zastavit"
+
+msgid "Previous"
+msgstr "Předchozí"
+
+msgid "Next"
+msgstr "Další"
+
+msgid "Slower"
+msgstr "Pomaleji"
+
+msgid "Faster"
+msgstr "Rychleji"
+
+msgid "Close"
+msgstr "Zavřít"
+
+msgid "Automatic"
+msgstr "Automatické"
+
+msgid "Visual Tools Document Reader"
+msgstr "Čtečka dokumentů Vizuálních nástrojů"
+
+msgid "Visual Tools Reading Highlight"
+msgstr "Zvýraznění čtení Vizuálních nástrojů"
+
+# Script category shown in NVDA's Input Gestures dialog.
+msgid "Visual Tools Ticker"
+msgstr "Běžící řádek Vizuálních nástrojů"
+
+# Settings panels.
+#~ msgid "Magnifier settings for the Visual Tools add-on"
+#~ msgstr "Nastavení lupy doplňku Vizuální nástroje"
+
+#, python-brace-format
+#~ msgid ""
+#~ "Active: {active}\n"
+#~ "Last error: {error}"
+#~ msgstr ""
+#~ "Aktivní: {active}\n"
+#~ "Poslední chyba: {error}"
+
+#~ msgid "Style"
+#~ msgstr "Styl"
+
+#~ msgid "Margin (px)"
+#~ msgstr "Okraj (px)"
+
+#~ msgid "Any"
+#~ msgstr "Jakýkoli"
+
+#~ msgid "Enabled"
+#~ msgstr "Povoleno"

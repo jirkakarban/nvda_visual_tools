@@ -1,0 +1,1063 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Settings panel behavior tests with an isolated wx/NVDA stub environment (M10).
+
+The real settingsPanels.py, readingSettingsPanel.py, shared.py, objectTypes.py, and
+reading/settings.py are loaded under a fake ``vt_spkg`` package with stubbed wx, gui,
+ui, config, controlTypes, addonHandler, and logHandler modules. The stub modules are
+restored after loading; the synthetic vt_spkg package deliberately stays registered for
+the whole test run because reading/settings.py performs ``from .. import shared`` at
+call time (inside load/save_reading_settings).
+"""
+
+import builtins
+import enum
+import importlib.util
+import sys
+import types
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+ROOT = Path(__file__).resolve().parent.parent
+ADDON_DIR = ROOT / "addon/globalPlugins/nvdaVisualTools"
+
+WX_ID_OK = 5100
+WX_ID_CANCEL = 5101
+
+_WX_CONSTANTS = {
+	"VERTICAL": 1,
+	"HORIZONTAL": 2,
+	"EXPAND": 4,
+	"ALL": 8,
+	"LEFT": 16,
+	"RIGHT": 32,
+	"ALIGN_CENTER_VERTICAL": 128,
+	"BORDER_SIMPLE": 64,
+	"LB_SINGLE": 1,
+	"EVT_BUTTON": 100,
+	"EVT_CHECKBOX": 101,
+	"EVT_TEXT": 102,
+	"ID_OK": WX_ID_OK,
+	"ID_CANCEL": WX_ID_CANCEL,
+	"NOT_FOUND": -1,
+	"OK": 4,
+	"CANCEL": 8,
+	"ICON_WARNING": 512,
+	"ICON_ERROR": 1024,
+	"SYS_COLOUR_BTNFACE": 15,
+}
+
+_createdWidgets = []
+
+
+class FakeWidget:
+	"""Base for all wx control stubs: records bindings, labels, and enable/disable."""
+
+	def __init__(self, parent=None, *args, **kwargs):
+		self.parent = parent
+		self.bindings = {}
+		self.enabled = True
+		self.enableCalls = 0
+		self.disableCalls = 0
+		_createdWidgets.append(self)
+
+	def Bind(self, event, handler, id=None):
+		self.bindings[event] = handler
+
+	def Enable(self, flag=True):
+		self.enableCalls += 1
+		self.enabled = bool(flag)
+
+	def Disable(self):
+		self.disableCalls += 1
+		self.enabled = False
+
+	def IsEnabled(self):
+		return self.enabled
+
+
+class FakeCheckBox(FakeWidget):
+	def __init__(self, parent=None, label=""):
+		super().__init__(parent)
+		self.label = label
+		self.value = False
+
+	def SetValue(self, value):
+		self.value = bool(value)
+
+	def GetValue(self):
+		return self.value
+
+
+class FakeSpinCtrl(FakeWidget):
+	def __init__(self, parent=None, min=0, max=100, initial=0):
+		super().__init__(parent)
+		self.minimum = min
+		self.maximum = max
+		self.value = initial
+
+	def GetValue(self):
+		return self.value
+
+	def SetValue(self, value):
+		self.value = value
+
+
+class FakeChoice(FakeWidget):
+	def __init__(self, parent=None, choices=()):
+		super().__init__(parent)
+		self.choices = list(choices)
+		self.selection = 0
+
+	def SetSelection(self, index):
+		self.selection = index
+
+	def GetSelection(self):
+		return self.selection
+
+	def GetString(self, index):
+		return self.choices[index]
+
+
+class FakeListBox(FakeWidget):
+	def __init__(self, parent=None, style=0):
+		super().__init__(parent)
+		self.style = style
+		self.items = []
+		self.selection = None
+		self.name = ""
+
+	def SetName(self, name):
+		self.name = name
+
+	def Clear(self):
+		self.items = []
+		self.selection = None
+
+	def Append(self, item):
+		self.items.append(item)
+
+	def SetSelection(self, index):
+		self.selection = index
+
+	def GetSelection(self):
+		return self.selection
+
+
+class FakeStaticText(FakeWidget):
+	def __init__(self, parent=None, label=""):
+		super().__init__(parent)
+		self.label = label
+		self.name = ""
+		self.wrapWidth = None
+
+	def SetLabel(self, label):
+		self.label = label
+
+	def SetName(self, name):
+		self.name = name
+
+	def Wrap(self, width):
+		self.wrapWidth = width
+
+
+class FakeTextCtrl(FakeWidget):
+	def __init__(self, parent=None, value="", style=0):
+		super().__init__(parent)
+		self.value = value
+
+	def GetValue(self):
+		return self.value
+
+	def SetValue(self, value):
+		self.value = value
+
+
+class FakeButton(FakeWidget):
+	def __init__(self, parent=None, label=""):
+		super().__init__(parent)
+		self.label = label
+
+
+class FakePanel(FakeWidget):
+	def __init__(self, parent=None, size=None, style=0):
+		super().__init__(parent)
+		self.size = size
+		self.style = style
+		self.label = ""
+		self.background = None
+
+	def SetLabel(self, label):
+		self.label = label
+
+	def SetBackgroundColour(self, colour):
+		self.background = colour
+
+	def Refresh(self):
+		pass
+
+
+class FakeRadioBox(FakeWidget):
+	def __init__(self, parent=None, label="", choices=(), majorDimension=0):
+		super().__init__(parent)
+		self.label = label
+		self.choices = list(choices)
+		self.selection = 0
+
+	def SetSelection(self, index):
+		self.selection = index
+
+	def GetSelection(self):
+		return self.selection
+
+
+class FakeSizer:
+	def __init__(self, orientation=0):
+		self.orientation = orientation
+		self.items = []
+
+	def Add(self, item, proportion=None, flag=0, border=0):
+		self.items.append(item)
+		return item
+
+	def AddSpacer(self, size):
+		self.items.append(("spacer", size))
+
+
+class FakeBoxSizer(FakeSizer):
+	pass
+
+
+class FakeStaticBoxSizer(FakeSizer):
+	def __init__(self, orientation=0, parent=None, label=""):
+		super().__init__(orientation)
+		self.parent = parent
+		self.label = label
+		self.staticBox = FakeWidget(parent)
+
+	def GetStaticBox(self):
+		return self.staticBox
+
+
+class FakeColour:
+	def __init__(self, red=0, green=0, blue=0):
+		self.red = red
+		self.green = green
+		self.blue = blue
+
+	def Red(self):
+		return self.red
+
+	def Green(self):
+		return self.green
+
+	def Blue(self):
+		return self.blue
+
+	def __eq__(self, other):
+		return (
+			isinstance(other, FakeColour)
+			and (self.red, self.green, self.blue) == (other.red, other.green, other.blue)
+		)
+
+	def __repr__(self):
+		return "FakeColour(%r, %r, %r)" % (self.red, self.green, self.blue)
+
+
+class FakeColourData:
+	def __init__(self):
+		self.chooseFull = False
+		self.colour = None
+
+	def SetChooseFull(self, flag):
+		self.chooseFull = bool(flag)
+
+	def SetColour(self, colour):
+		self.colour = colour
+
+	def GetColour(self):
+		return self.colour
+
+
+class FakeColourDialog(FakeWidget):
+	def __init__(self, parent=None, data=None):
+		super().__init__(parent)
+		self.data = data
+		self.destroyed = False
+		self.modalResult = WX_ID_CANCEL
+
+	def ShowModal(self):
+		return self.modalResult
+
+	def GetColourData(self):
+		return self.data
+
+	def Destroy(self):
+		self.destroyed = True
+
+
+class FakeDialog(FakeWidget):
+	def __init__(self, parent=None, title=""):
+		super().__init__(parent)
+		self.title = title
+		self.sizer = None
+		self.modalResults = []
+		self.modalResult = WX_ID_CANCEL
+		self.destroyed = False
+
+	def CreateButtonSizer(self, flags):
+		return SimpleNamespace(flags=flags)
+
+	def SetSizerAndFit(self, sizer):
+		self.sizer = sizer
+
+	def ShowModal(self):
+		return self.modalResult
+
+	def EndModal(self, result):
+		self.modalResults.append(result)
+
+	def Destroy(self):
+		self.destroyed = True
+
+
+SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL = 12
+
+
+class FakeBoxSizerHelper:
+	def __init__(self, parent, sizer=None):
+		self.parent = parent
+		self.sizer = sizer
+		self.items = []
+		self.labeled = []
+
+	def addItem(self, item, flag=0, border=0, proportion=None):
+		self.items.append(item)
+		return item
+
+	def addLabeledControl(self, label, controlClass, **kwargs):
+		control = controlClass(self.parent, **kwargs)
+		self.items.append(control)
+		self.labeled.append((label, control))
+		return control
+
+
+class FakeConf:
+	"""Dict-backed config.conf stand-in with a counting/raisable save()."""
+
+	def __init__(self):
+		self.spec = {}
+		self.data = {}
+		self.saveCalls = 0
+		self.saveError = None
+
+	def __getitem__(self, key):
+		return self.data[key]
+
+	def __setitem__(self, key, value):
+		self.data[key] = value
+
+	def save(self):
+		self.saveCalls += 1
+		if self.saveError is not None:
+			raise self.saveError
+
+
+class FakeRole(enum.Enum):
+	BUTTON = 1
+	EDITABLETEXT = 2
+	SPINBUTTON = 3
+	LINK = 4
+
+	@property
+	def displayString(self):
+		return "role:%s" % self.name
+
+
+class FakeSettingsPanel:
+	"""Minimal gui.settingsDialogs.SettingsPanel stand-in (no-op hook methods)."""
+
+	def __init__(self, parent):
+		self.parent = parent
+
+	def GetClientSize(self):
+		return SimpleNamespace(width=600)
+
+	def Destroy(self):
+		pass
+
+	def onDiscard(self):
+		pass
+
+
+def _loadSettingsModules():
+	"""Load the real panel modules with stubbed NVDA/wx dependencies."""
+	stubNames = (
+		"addonHandler",
+		"config",
+		"controlTypes",
+		"gui",
+		"gui.guiHelper",
+		"gui.settingsDialogs",
+		"logHandler",
+		"ui",
+		"wx",
+	)
+	saved = {name: sys.modules.get(name) for name in stubNames}
+
+	addonHandlerStub = types.ModuleType("addonHandler")
+	addonHandlerStub.initTranslation = lambda: None
+
+	logHandlerStub = types.ModuleType("logHandler")
+	logHandlerStub.log = SimpleNamespace(
+		debug=lambda *args, **kwargs: None,
+		debugWarning=lambda *args, **kwargs: None,
+		info=lambda *args, **kwargs: None,
+		warning=lambda *args, **kwargs: None,
+		error=lambda *args, **kwargs: None,
+		exception=lambda *args, **kwargs: None,
+	)
+
+	wxStub = types.ModuleType("wx")
+	for name, value in _WX_CONSTANTS.items():
+		setattr(wxStub, name, value)
+	wxStub.CheckBox = FakeCheckBox
+	wxStub.SpinCtrl = FakeSpinCtrl
+	wxStub.Choice = FakeChoice
+	wxStub.ListBox = FakeListBox
+	wxStub.StaticText = FakeStaticText
+	wxStub.TextCtrl = FakeTextCtrl
+	wxStub.Button = FakeButton
+	wxStub.Panel = FakePanel
+	wxStub.RadioBox = FakeRadioBox
+	wxStub.BoxSizer = FakeBoxSizer
+	wxStub.StaticBoxSizer = FakeStaticBoxSizer
+	wxStub.Colour = FakeColour
+	wxStub.ColourData = FakeColourData
+	wxStub.ColourDialog = FakeColourDialog
+	wxStub.Dialog = FakeDialog
+	wxStub.FontEnumerator = None
+	wxStub.SystemSettings = SimpleNamespace(GetColour=lambda constant: FakeColour(240, 240, 240))
+	wxStub.CallAfter = lambda callback: callback()
+
+	guiHelperStub = types.ModuleType("gui.guiHelper")
+	guiHelperStub.BoxSizerHelper = FakeBoxSizerHelper
+	guiHelperStub.SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL = SPACE_BETWEEN_ASSOCIATED_CONTROL_HORIZONTAL
+
+	guiStub = types.ModuleType("gui")
+	guiStub.guiHelper = guiHelperStub
+	guiStub.messageBoxes = []
+
+	def _messageBox(message, title="", style=0, parent=None):
+		guiStub.messageBoxes.append((message, title))
+
+	guiStub.messageBox = _messageBox
+
+	settingsDialogsStub = types.ModuleType("gui.settingsDialogs")
+	settingsDialogsStub.SettingsPanel = FakeSettingsPanel
+	guiStub.settingsDialogs = settingsDialogsStub
+
+	uiStub = types.ModuleType("ui")
+	uiStub.messages = []
+	uiStub.message = lambda text: uiStub.messages.append(text)
+
+	configStub = types.ModuleType("config")
+	configStub.conf = FakeConf()
+
+	controlTypesStub = types.ModuleType("controlTypes")
+	controlTypesStub.Role = FakeRole
+
+	for name, module in (
+		("addonHandler", addonHandlerStub),
+		("config", configStub),
+		("controlTypes", controlTypesStub),
+		("gui", guiStub),
+		("gui.guiHelper", guiHelperStub),
+		("gui.settingsDialogs", settingsDialogsStub),
+		("logHandler", logHandlerStub),
+		("ui", uiStub),
+		("wx", wxStub),
+	):
+		sys.modules[name] = module
+
+	oldBuiltins = {name: getattr(builtins, name, None) for name in ("_", "ngettext", "pgettext")}
+	builtins._ = lambda value: value
+	builtins.ngettext = lambda singular, plural, count: singular if count == 1 else plural
+	builtins.pgettext = lambda context, value: value
+	try:
+		package = types.ModuleType("vt_spkg")
+		package.__path__ = []
+		readingPackage = types.ModuleType("vt_spkg.reading")
+		readingPackage.__path__ = [str(ADDON_DIR / "reading")]
+		sys.modules["vt_spkg"] = package
+		sys.modules["vt_spkg.reading"] = readingPackage
+		package.reading = readingPackage
+
+		def _load(name, path):
+			spec = importlib.util.spec_from_file_location(name, path)
+			module = importlib.util.module_from_spec(spec)
+			sys.modules[name] = module
+			spec.loader.exec_module(module)
+			return module
+
+		sharedModule = _load("vt_spkg.shared", ADDON_DIR / "shared.py")
+		package.shared = sharedModule
+		objectTypesModule = _load("vt_spkg.objectTypes", ADDON_DIR / "objectTypes.py")
+		package.objectTypes = objectTypesModule
+		readingSettingsModule = _load("vt_spkg.reading.settings", ADDON_DIR / "reading/settings.py")
+		readingPackage.settings = readingSettingsModule
+		readingSettingsPanelModule = _load(
+			"vt_spkg.readingSettingsPanel",
+			ADDON_DIR / "readingSettingsPanel.py",
+		)
+		package.readingSettingsPanel = readingSettingsPanelModule
+		settingsPanelsModule = _load("vt_spkg.settingsPanels", ADDON_DIR / "settingsPanels.py")
+		package.settingsPanels = settingsPanelsModule
+		return SimpleNamespace(
+			wx=wxStub,
+			gui=guiStub,
+			ui=uiStub,
+			config=configStub,
+			shared=sharedModule,
+			objectTypes=objectTypesModule,
+			readingSettingsPanel=readingSettingsPanelModule,
+			settingsPanels=settingsPanelsModule,
+		)
+	finally:
+		for name, old in oldBuiltins.items():
+			if old is None:
+				delattr(builtins, name)
+			else:
+				setattr(builtins, name, old)
+		for name, old in saved.items():
+			if old is None:
+				sys.modules.pop(name, None)
+			else:
+				sys.modules[name] = old
+		# NOTE: the vt_spkg* entries stay registered on purpose: reading/settings.py
+		# resolves `from .. import shared` at call time whenever reading settings load.
+
+
+MODS = _loadSettingsModules()
+sp = MODS.settingsPanels
+sharedMod = MODS.shared
+objectTypesMod = MODS.objectTypes
+readingSettingsPanelMod = MODS.readingSettingsPanel
+wxStub = MODS.wx
+guiStub = MODS.gui
+uiStub = MODS.ui
+conf = MODS.config.conf
+
+
+class FakeSettings:
+	def __init__(self, **overrides):
+		self.enabled = False
+		self.zoomLevel = 200
+		self.zoomStep = 50
+		self.colorFilter = "normal"
+		self.followMouse = True
+		self.followFocus = True
+		self.followReview = True
+		self.followNavigator = True
+		self.preferCaret = True
+		self.trackingMode = "center"
+		self.panStepPercent = 10
+		self.updateIntervalMs = 30
+		self.overviewIdleMs = 5000
+		self.announceTrackingFailure = True
+		self.lastError = ""
+		for key, value in overrides.items():
+			setattr(self, key, value)
+
+
+class FakeMagnifier:
+	def __init__(self):
+		self.isActive = False
+		self.applyCalls = 0
+		self.conflictStatusResult = "none"
+
+	def applySettings(self):
+		self.applyCalls += 1
+
+	def conflictStatus(self):
+		return self.conflictStatusResult
+
+
+class FakeCoordinator:
+	def __init__(self, settings=None, magnifier=None, reading=None):
+		self.settings = settings if settings is not None else FakeSettings()
+		self.magnifier = magnifier if magnifier is not None else FakeMagnifier()
+		self.reading = reading
+		self.calls = []
+
+	def setMagnifierEnabled(self, enabled):
+		self.calls.append(("setMagnifierEnabled", bool(enabled)))
+
+	def setHighlighterEnabled(self, enabled, providerControl):
+		self.calls.append(("setHighlighterEnabled", bool(enabled), providerControl))
+
+	def restoreBuiltInFeatures(self):
+		self.calls.append(("restoreBuiltInFeatures",))
+
+
+class FakeProviderInstance:
+	def __init__(self):
+		self.refreshCalls = 0
+
+	def refreshSettings(self):
+		self.refreshCalls += 1
+
+
+class FakeProviderControl:
+	def __init__(self, instance=None):
+		self.instance = instance
+
+	def getProviderInstance(self):
+		return self.instance
+
+
+def _resetWidgets():
+	del _createdWidgets[:]
+
+
+def _resetConf(vision=None, nvda=None):
+	conf.data.clear()
+	conf.spec.clear()
+	conf.saveCalls = 0
+	conf.saveError = None
+	if vision is not None:
+		conf.data["vision"] = vision
+	if nvda is not None:
+		conf.data["nvdaVisualTools"] = nvda
+
+
+def _ruleDict(**overrides):
+	rule = {
+		"priority": 10,
+		"context": "focus",
+		"role": "BUTTON",
+		"appName": "notepad",
+		"windowClassName": "Edit",
+		"color": "#00FF00",
+		"width": 2,
+		"style": "dash",
+		"margin": 1,
+		"enabled": True,
+	}
+	rule.update(overrides)
+	return rule
+
+
+class SettingsPanelsTestCase(unittest.TestCase):
+	def setUp(self):
+		self.oldBuiltins = {name: getattr(builtins, name, None) for name in ("_", "ngettext", "pgettext")}
+		builtins._ = lambda value: value
+		builtins.ngettext = lambda singular, plural, count: singular if count == 1 else plural
+		builtins.pgettext = lambda context, value: value
+		_resetWidgets()
+		guiStub.messageBoxes.clear()
+		uiStub.messages.clear()
+		_resetConf()
+		sharedMod.setCoordinator(None)
+		self.coordinator = FakeCoordinator()
+		sharedMod.setCoordinator(self.coordinator)
+
+	def tearDown(self):
+		for name, old in self.oldBuiltins.items():
+			if old is None:
+				delattr(builtins, name)
+			else:
+				setattr(builtins, name, old)
+		sharedMod.setCoordinator(None)
+
+
+class AddColorRowTests(SettingsPanelsTestCase):
+	def _addRow(self, value):
+		_resetWidgets()
+		parent = FakeWidget()
+		helper = FakeBoxSizerHelper(parent)
+		textCtrl = sp._addColorRow(parent, helper, "Color (#RRGGBB)", value)
+		swatch = [widget for widget in _createdWidgets if isinstance(widget, FakePanel)][-1]
+		warning = [widget for widget in _createdWidgets if isinstance(widget, FakeStaticText)][-1]
+		return textCtrl, swatch, warning
+
+	def test_swatch_has_accessible_name_and_shows_the_selected_color(self):
+		textCtrl, swatch, warning = self._addRow("#00FF00")
+		self.assertEqual(swatch.label, "Selected color")
+		self.assertEqual(swatch.background, FakeColour(0x00, 0xFF, 0x00))
+		self.assertEqual(warning.label, "")
+
+	def test_key_color_shows_the_reserved_transparency_warning(self):
+		for keyColor in ("#FF00FF", "#ff00ff"):
+			textCtrl, swatch, warning = self._addRow(keyColor)
+			self.assertIn("reserved for transparency", warning.label)
+			self.assertIn("#FF00FF", warning.label)
+			self.assertEqual(swatch.background, FakeColour(255, 0, 255))
+
+	def test_warning_appears_only_for_the_key_color(self):
+		for value in ("#FF0000", "#ff00f0", "not-a-color", ""):
+			textCtrl, swatch, warning = self._addRow(value)
+			self.assertEqual(warning.label, "")
+		# An invalid color paints the neutral swatch instead of a color.
+		textCtrl, swatch, warning = self._addRow("not-a-color")
+		self.assertEqual(swatch.background, FakeColour(240, 240, 240))
+
+	def test_warning_toggles_live_as_the_text_changes(self):
+		textCtrl, swatch, warning = self._addRow("#FF0000")
+		handler = textCtrl.bindings[wxStub.EVT_TEXT]
+		textCtrl.SetValue("#FF00FF")
+		handler(None)
+		self.assertIn("reserved for transparency", warning.label)
+		textCtrl.SetValue("#123456")
+		handler(None)
+		self.assertEqual(warning.label, "")
+		# Invalid text clears the swatch color but never shows the warning.
+		textCtrl.SetValue("junk")
+		handler(None)
+		self.assertEqual(warning.label, "")
+		self.assertEqual(swatch.background, FakeColour(240, 240, 240))
+
+
+class HighlighterPanelTests(SettingsPanelsTestCase):
+	def setUp(self):
+		super().setUp()
+		self.providerControl = FakeProviderControl()
+		self.parent = FakeWidget()
+		self.sizer = FakeBoxSizer(wxStub.VERTICAL)
+
+	def _makePanel(self):
+		panel = sp.HighlighterSettingsPanel(self.parent, self.providerControl)
+		panel.makeSettings(self.sizer)
+		return panel
+
+	def test_make_settings_builds_default_outline_and_rule_controls(self):
+		panel = self._makePanel()
+		self.assertFalse(panel._rulesLoadFailed)
+		self.assertEqual(panel.colorText.value, "#FF0000")
+		self.assertEqual(panel.widthSpin.value, 3)
+		self.assertEqual(panel.styleChoice.selection, 0)
+		self.assertEqual(panel.marginSpin.value, 5)
+		self.assertTrue(panel.suppressCaretCheck.value)
+		self.assertFalse(panel.enabledCheck.value)
+		self.assertEqual(panel.ruleList.name, "Outline rules")
+		self.assertEqual(len(panel._ruleButtons), 3)
+		self.assertEqual(
+			[button.label for button in panel._ruleButtons],
+			["&Add", "&Edit", "&Remove"],
+		)
+
+	def test_valid_rules_populate_and_enable_the_rule_list(self):
+		_resetConf(
+			vision={
+				"nvdaVisualToolsHighlighter": {
+					"defaultColor": "#123456",
+					"rules": {"rule1": _ruleDict()},
+				},
+			},
+		)
+		panel = self._makePanel()
+		self.assertFalse(panel._rulesLoadFailed)
+		self.assertEqual(len(panel.ruleList.items), 1)
+		self.assertTrue(panel.ruleList.enabled)
+		self.assertEqual(panel.ruleList.selection, 0)
+		self.assertIn("System focus", panel.ruleList.items[0])
+		self.assertIn("#00FF00", panel.ruleList.items[0])
+		self.assertEqual(panel.colorText.value, "#123456")
+
+	def test_rules_section_that_is_not_a_mapping_disables_rule_controls(self):
+		_resetConf(
+			vision={"nvdaVisualToolsHighlighter": {"rules": "corrupt-not-a-mapping"}},
+		)
+		panel = self._makePanel()
+		self.assertTrue(panel._rulesLoadFailed)
+		self.assertEqual(panel._rules, [])
+		self.assertFalse(panel.ruleList.enabled)
+		self.assertGreaterEqual(panel.ruleList.disableCalls, 1)
+		for button in panel._ruleButtons:
+			self.assertFalse(button.enabled)
+			self.assertGreaterEqual(button.disableCalls, 1)
+
+	def test_unparseable_rule_disables_rule_controls(self):
+		_resetConf(
+			vision={
+				"nvdaVisualToolsHighlighter": {
+					"rules": {"rule1": _ruleDict(role="NOT_A_REAL_ROLE")},
+				},
+			},
+		)
+		panel = self._makePanel()
+		self.assertTrue(panel._rulesLoadFailed)
+		self.assertFalse(panel.ruleList.enabled)
+
+	def test_on_save_writes_defaults_rules_and_refreshes_the_provider(self):
+		_resetConf(
+			vision={
+				"nvdaVisualToolsHighlighter": {
+					"rules": {
+						"rule1": _ruleDict(),
+						"rule2": _ruleDict(context="", role="", appName="", style="solid"),
+					},
+				},
+			},
+		)
+		instance = FakeProviderInstance()
+		self.providerControl.instance = instance
+		panel = self._makePanel()
+		self.assertTrue(panel.enabledCheck.value)
+		panel.colorText.SetValue("#0000FF")
+		panel.widthSpin.SetValue(7)
+		panel.onSave()
+		section = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertEqual(section["defaultColor"], "#0000FF")
+		self.assertEqual(section["defaultWidth"], 7)
+		self.assertEqual(section["schemaVersion"], 1)
+		self.assertEqual(set(section["rules"]), {"rule1", "rule2"})
+		self.assertEqual(section["rules"]["rule1"]["color"], "#00FF00")
+		self.assertEqual(section["rules"]["rule2"]["context"], "")
+		self.assertEqual(conf.saveCalls, 1)
+		self.assertEqual(instance.refreshCalls, 1)
+		# The checkbox matched the running provider; no enable toggle was requested.
+		self.assertEqual(self.coordinator.calls, [])
+
+	def test_on_save_enable_request_routes_through_the_coordinator(self):
+		instance = FakeProviderInstance()
+		self.providerControl.instance = instance
+		panel = self._makePanel()
+		self.assertTrue(panel.enabledCheck.value)
+		panel.enabledCheck.SetValue(False)
+		panel.onSave()
+		self.assertIn(("setHighlighterEnabled", False, self.providerControl), self.coordinator.calls)
+		# The checkbox reflects the real provider state even after a failed toggle.
+		self.assertTrue(panel.enabledCheck.value)
+
+	def test_on_save_does_not_overwrite_stored_rules_when_loading_failed(self):
+		_resetConf(
+			vision={
+				"nvdaVisualToolsHighlighter": {
+					"rules": "corrupt-not-a-mapping",
+					"defaultColor": "#FF0000",
+				},
+			},
+		)
+		panel = self._makePanel()
+		self.assertTrue(panel._rulesLoadFailed)
+		panel.colorText.SetValue("#00AA55")
+		panel.onSave()
+		section = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertEqual(section["rules"], "corrupt-not-a-mapping")
+		self.assertEqual(section["defaultColor"], "#00AA55")
+		self.assertEqual(conf.saveCalls, 1)
+
+	def test_on_save_creates_a_missing_provider_section(self):
+		# NVDA always provides the "vision" section; only the provider key may be absent.
+		_resetConf(vision={})
+		panel = self._makePanel()
+		panel.onSave()
+		section = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertEqual(section["schemaVersion"], 1)
+		self.assertEqual(section["defaultColor"], "#FF0000")
+		self.assertEqual(section["rules"], {})
+		self.assertEqual(conf.saveCalls, 1)
+
+	def test_cancel_discards_without_writing_highlighter_settings(self):
+		_resetConf(vision={"nvdaVisualToolsHighlighter": {"defaultColor": "#FF0000"}})
+		panel = self._makePanel()
+		panel.colorText.SetValue("#0000FF")
+		# HighlighterSettingsPanel inherits the base no-op onDiscard: cancelling the
+		# dialog must not persist any pending edit.
+		panel.onDiscard()
+		section = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertEqual(section["defaultColor"], "#FF0000")
+		self.assertEqual(conf.saveCalls, 0)
+
+	def test_is_valid_rejects_an_invalid_color_with_a_message_box(self):
+		panel = self._makePanel()
+		panel.colorText.SetValue("oops")
+		self.assertFalse(panel.isValid())
+		self.assertEqual(len(guiStub.messageBoxes), 1)
+		message, title = guiStub.messageBoxes[0]
+		self.assertIn("#RRGGBB", message)
+		self.assertEqual(title, "Invalid color")
+		panel.colorText.SetValue("#00FF00")
+		self.assertTrue(panel.isValid())
+		self.assertEqual(len(guiStub.messageBoxes), 1)
+
+
+class RuleDialogTests(SettingsPanelsTestCase):
+	def _makeDialog(self, rule=None):
+		_resetWidgets()
+		return sp.RuleDialog(FakeWidget(), rule=rule)
+
+	def test_blank_rule_uses_default_values(self):
+		dialog = self._makeDialog()
+		self.assertEqual(dialog.targetChoice.selection, 0)
+		self.assertEqual(dialog.roleChoice.selection, 0)
+		self.assertEqual(dialog.colorText.value, "#FF0000")
+		self.assertEqual(dialog.prioritySpin.value, 50)
+		self.assertTrue(dialog.enabledCheck.value)
+		dialog._onOk(None)
+		self.assertEqual(dialog.rule["context"], "")
+		self.assertEqual(dialog.rule["role"], "")
+		self.assertEqual(dialog.rule["priority"], 50)
+		self.assertTrue(dialog.rule["enabled"])
+
+	def test_ok_collects_the_edited_rule_and_closes_the_dialog(self):
+		dialog = self._makeDialog(
+			{
+				"context": "navigator",
+				"role": "LINK",
+				"appName": "  myapp  ",
+				"windowClassName": "Edit",
+				"color": "#00FF00",
+				"width": 2,
+				"style": "dot",
+				"margin": 4,
+				"priority": 7,
+				"enabled": True,
+			},
+		)
+		dialog._onOk(None)
+		self.assertEqual(dialog.modalResults, [wxStub.ID_OK])
+		self.assertEqual(dialog.rule["context"], "navigator")
+		self.assertEqual(dialog.rule["role"], "LINK")
+		self.assertEqual(dialog.rule["appName"], "myapp")
+		self.assertEqual(dialog.rule["windowClassName"], "Edit")
+		self.assertEqual(dialog.rule["color"], "#00FF00")
+		self.assertEqual(dialog.rule["width"], 2)
+		self.assertEqual(dialog.rule["style"], "dot")
+		self.assertEqual(dialog.rule["margin"], 4)
+		self.assertEqual(dialog.rule["priority"], 7)
+
+	def test_invalid_color_keeps_the_dialog_open_without_a_rule(self):
+		dialog = self._makeDialog()
+		dialog.colorText.SetValue("nope")
+		dialog._onOk(None)
+		self.assertIsNone(dialog.rule)
+		self.assertEqual(dialog.modalResults, [])
+		self.assertEqual(len(guiStub.messageBoxes), 1)
+		message, title = guiStub.messageBoxes[0]
+		self.assertIn("#RRGGBB", message)
+		self.assertEqual(title, "Invalid color")
+
+	def test_unknown_role_degrades_to_any_instead_of_failing(self):
+		dialog = self._makeDialog({"role": "NOT_A_REAL_ROLE"})
+		dialog._onOk(None)
+		self.assertEqual(dialog.rule["role"], "")
+		self.assertEqual(guiStub.messageBoxes, [])
+		self.assertEqual(dialog.modalResults, [wxStub.ID_OK])
+
+	def test_long_text_fields_are_truncated_to_the_configured_limit(self):
+		dialog = self._makeDialog()
+		dialog.appText.SetValue("a" * 300)
+		dialog.windowText.SetValue("b" * 300)
+		dialog._onOk(None)
+		self.assertEqual(dialog.rule["appName"], "a" * objectTypesMod.MAX_TEXT_FIELD)
+		self.assertEqual(dialog.rule["windowClassName"], "b" * objectTypesMod.MAX_TEXT_FIELD)
+
+
+class VisualToolsPanelTests(SettingsPanelsTestCase):
+	def setUp(self):
+		super().setUp()
+		_resetConf(nvda={"magnifier": {}, "reading": {}})
+		self.magnifier = FakeMagnifier()
+		self.settings = FakeSettings(enabled=True)
+		self.coordinator = FakeCoordinator(settings=self.settings, magnifier=self.magnifier)
+		sharedMod.setCoordinator(self.coordinator)
+
+	def _makePanel(self):
+		panel = sp.VisualToolsSettingsPanel(FakeWidget())
+		panel.makeSettings(FakeBoxSizer(wxStub.VERTICAL))
+		return panel
+
+	def test_make_settings_builds_controls_from_coordinator_state(self):
+		panel = self._makePanel()
+		self.assertTrue(panel.enabledCheck.value)
+		self.assertEqual(panel.zoomSpin.value, 200)
+		self.assertEqual(panel.stepSpin.value, 50)
+		self.assertEqual(panel.filterChoice.selection, 0)
+		self.assertTrue(panel.followMouseCheck.value)
+		self.assertTrue(panel.followFocusCheck.value)
+		self.assertTrue(panel.preferCaretCheck.value)
+		self.assertEqual(panel.modeRadio.selection, 0)
+		self.assertEqual(panel.intervalSpin.value, 30)
+		self.assertTrue(panel.readingSection is not None)
+		self.assertEqual(panel.diagnostics.name, "Diagnostics")
+		self.assertIn("Active: no", panel.diagnostics.label)
+
+	def test_make_settings_without_a_coordinator_uses_safe_defaults(self):
+		sharedMod.setCoordinator(None)
+		panel = self._makePanel()
+		self.assertFalse(panel.enabledCheck.value)
+		self.assertEqual(panel.zoomSpin.value, 200)
+		self.assertEqual(panel.diagnostics.label, "Add-on is not initialized.")
+
+	def test_on_save_retries_the_start_of_an_enabled_but_inactive_magnifier(self):
+		panel = self._makePanel()
+		self.magnifier.isActive = False
+		panel.zoomSpin.SetValue(400)
+		panel.stepSpin.SetValue(77)
+		panel.onSave()
+		self.assertIn(("setMagnifierEnabled", True), self.coordinator.calls)
+		self.assertEqual(self.settings.zoomLevel, 400)
+		self.assertEqual(conf.data["nvdaVisualTools"]["magnifier"]["zoomStep"], 77)
+		self.assertEqual(conf.data["nvdaVisualTools"]["magnifier"]["panStepPercent"], 10)
+		self.assertEqual(self.settings.colorFilter, "normal")
+		self.assertEqual(self.settings.trackingMode, "center")
+		self.assertEqual(conf.data["nvdaVisualTools"]["magnifier"]["updateIntervalMs"], 30)
+		self.assertEqual(conf.data["nvdaVisualTools"]["reading"]["speechRatePercent"], 100)
+		self.assertEqual(conf.saveCalls, 1)
+		self.assertEqual(self.magnifier.applyCalls, 1)
+		self.assertEqual(uiStub.messages, [])
+
+	def test_on_save_leaves_an_active_magnifier_enabled_state_alone(self):
+		self.magnifier.isActive = True
+		panel = self._makePanel()
+		panel.onSave()
+		self.assertEqual(self.coordinator.calls, [])
+
+	def test_on_save_announces_failure_when_the_config_save_raises(self):
+		panel = self._makePanel()
+		conf.saveError = RuntimeError("synthetic config save failure")
+		panel.onSave()
+		self.assertEqual(uiStub.messages, ["The magnifier settings could not be applied."])
+		# The failure is announced but does not abort applying the live magnifier.
+		self.assertEqual(self.magnifier.applyCalls, 1)
+		self.assertEqual(conf.saveCalls, 1)
+
+	def test_on_discard_restores_the_enabled_state_from_dialog_open(self):
+		panel = self._makePanel()
+		self.assertTrue(panel._enabledInitially)
+		# The checkbox takes effect immediately; cancel must undo the live change.
+		self.settings.enabled = False
+		panel.onDiscard()
+		self.assertIn(("setMagnifierEnabled", True), self.coordinator.calls)
+
+	def test_on_discard_is_a_noop_when_the_enabled_state_unchanged(self):
+		panel = self._makePanel()
+		panel.onDiscard()
+		self.assertEqual(self.coordinator.calls, [])
+
+	def test_on_discard_without_a_coordinator_is_safe(self):
+		sharedMod.setCoordinator(None)
+		panel = self._makePanel()
+		panel.onDiscard()
+		self.assertEqual(uiStub.messages, [])
+
+	def test_enable_checkbox_applies_immediately_and_reports_failures(self):
+		panel = self._makePanel()
+		panel.enabledCheck.SetValue(False)
+		panel._onEnableChanged(None)
+		self.assertIn(("setMagnifierEnabled", False), self.coordinator.calls)
+		self.assertEqual(uiStub.messages, [])
+
+		def broken(enabled):
+			raise RuntimeError("synthetic enable failure")
+
+		self.coordinator.setMagnifierEnabled = broken
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertEqual(uiStub.messages, ["The magnifier settings could not be applied."])
+
+
+if __name__ == "__main__":
+	unittest.main()

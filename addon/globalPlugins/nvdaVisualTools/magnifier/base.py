@@ -24,6 +24,16 @@ winUser = nvdaCompat.winUser
 
 _MAX_CONSECUTIVE_ERRORS = 5
 
+#: Deferred settings-save debounce: rapid zoom/filter/toggle keystrokes coalesce into one write.
+SAVE_DEBOUNCE_MS = 500
+
+#: Minimum spacing between automatic retries of a color filter that failed to apply.
+FILTER_RETRY_SECONDS = 2.0
+
+#: How often a running magnifier re-scans for Windows Magnifier. A magnifier started after
+#: ours would fight over the shared full-screen transform; early detection stops ours safely.
+CONFLICT_RESCAN_SECONDS = 5.0
+
 
 class MagnifierController:
 	def __init__(self, settings=None, onUnexpectedStop=None):
@@ -44,6 +54,27 @@ class MagnifierController:
 		self._overviewZoom = None
 		self._lastFilterChange = None
 		self._log = RateLimitedLogger()
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		self._readingOverrideSuspended = False
+		self._saveTimer = None
+		self._resetIncomplete = False
+		self._offPrimaryAnnounced = False
+		self._filterApplied = None
+		self._filterRetryAt = 0.0
+		self._lastConflictScan = 0.0
+
+	def markTrackingSourceChanged(self, source):
+		"""Event hook: an NVDA event indicates a tracking source may have moved.
+
+		Used for event-driven tracking so expensive textInfo queries do not run on every
+		timer tick; see FocusManager.markSourceChanged.
+		"""
+		if not self._active:
+			return
+		marker = getattr(self._tracker, "markSourceChanged", None)
+		if callable(marker):
+			marker(source)
 
 	@property
 	def isActive(self):
@@ -58,10 +89,8 @@ class MagnifierController:
 
 	def conflictStatus(self):
 		try:
-			if self.settings.conflictCheck in ("window", "all") and self._api.detectsWindowsMagnifier():
+			if self._api.detectsWindowsMagnifier():
 				return "window"
-			if self.settings.conflictCheck in ("transform", "all") and self._api.detectsMagnifierTransform():
-				return "transform"
 		except Exception:
 			log.debugWarning("Visual Tools: conflict check failed", exc_info=True)
 			return "unknown"
@@ -81,6 +110,90 @@ class MagnifierController:
 			ui.message(message)
 		except Exception:
 			log.debugWarning("Visual Tools: could not announce magnifier message", exc_info=True)
+
+	# --- reading-follow lease -----------------------------------------------------------------
+
+	def beginReadingSession(self):
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		self._readingOverrideSuspended = False
+		if self._active and not self._paused:
+			try:
+				self._applyTransform()
+			except Exception:
+				log.debugWarning("Visual Tools: reading magnifier session start failed", exc_info=True)
+
+	def _readingDisplaySize(self):
+		try:
+			method = getattr(self._api, "primaryDisplaySize", None)
+			if callable(method):
+				width, height = method()
+				if width > 0 and height > 0:
+					return width, height
+		except Exception:
+			log.debug("Visual Tools: primary display size probe failed", exc_info=True)
+		try:
+			return self._api.displaySize
+		except Exception:
+			log.debugWarning("Visual Tools: display size unavailable", exc_info=True)
+			return 0, 0
+
+	def setReadingTarget(self, target):
+		if target is None:
+			return self.clearReadingTarget()
+		try:
+			centerX = float(target.left) + float(target.width) / 2.0
+			centerY = float(target.top) + float(target.height) / 2.0
+		except Exception:
+			try:
+				centerX, centerY = float(target[0]), float(target[1])
+			except Exception:
+				return False
+		displayWidth, displayHeight = self._readingDisplaySize()
+		if not (0 <= centerX < displayWidth and 0 <= centerY < displayHeight):
+			self._readingTarget = None
+			self._readingLeaseActive = False
+			return False
+		self._readingTarget = (centerX, centerY)
+		self._readingLeaseActive = True
+		if (
+			self._active
+			and not self._paused
+			and not self._overview.active
+			and not self._readingOverrideSuspended
+		):
+			try:
+				self._applyTransform()
+			except Exception:
+				log.debugWarning("Visual Tools: reading magnifier target update failed", exc_info=True)
+		return True
+
+	def clearReadingTarget(self, resetLatch=False):
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		if resetLatch:
+			self._readingOverrideSuspended = False
+			self._manualSource = None
+		if self._active and not self._paused and not self._overview.active:
+			try:
+				self._applyTransform()
+			except Exception:
+				log.debugWarning("Visual Tools: reading magnifier release failed", exc_info=True)
+
+	def followReadingPosition(self):
+		self._readingOverrideSuspended = False
+		self._manualSource = None
+		try:
+			if self._overview.active:
+				self._overview.cancel()
+		except Exception:
+			log.debugWarning("Visual Tools: could not cancel the overview for reading follow", exc_info=True)
+		if self._active and not self._paused:
+			try:
+				self._applyTransform()
+			except Exception:
+				log.debugWarning("Visual Tools: reading magnifier follow failed", exc_info=True)
+		return True
 
 	def _clearLastError(self):
 		try:
@@ -124,12 +237,7 @@ class MagnifierController:
 				# Translators: The magnifier cannot start while the screen curtain is active.
 				_("Cannot start the magnifier while the screen curtain is active."),
 			)
-		if self.settings.conflictCheck in ("window", "all") and self._api.detectsWindowsMagnifier():
-			raise MagnifierStartError(
-				# Translators: Another magnifier (Windows Magnifier) is running.
-				_("Cannot start the magnifier. Another magnifier application may already be running."),
-			)
-		if self.settings.conflictCheck in ("transform", "all") and self._api.detectsMagnifierTransform():
+		if self._api.detectsWindowsMagnifier():
 			raise MagnifierStartError(
 				# Translators: Another magnifier (Windows Magnifier) is running.
 				_("Cannot start the magnifier. Another magnifier application may already be running."),
@@ -148,13 +256,17 @@ class MagnifierController:
 		self._manualSource = None
 		self._lastTracked = None
 		self._tracker.reset()
+		self._resetIncomplete = False
+		self._offPrimaryAnnounced = False
+		self._lastConflictScan = 0.0
 		self._lastFilterChange = time.monotonic()
 		try:
 			self._applyFilter()
 			self._applyTransform()
 		except Exception as error:
 			self._active = False
-			self._api.reset()
+			if not self._api.reset():
+				log.error("Visual Tools: magnifier reset failed during a failed start")
 			raise MagnifierStartError(
 				# Translators: The magnifier could not apply its initial view.
 				_("The magnifier could not start."),
@@ -179,7 +291,11 @@ class MagnifierController:
 		self._overviewZoom = None
 		self._active = False
 		self._paused = False
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		self._readingOverrideSuspended = False
 		self._curtainStopped = False
+		resetComplete = True
 		if releaseApi:
 			if nvdaCompat.screenCurtainEnabled():
 				# Screen Curtain shares the full-screen magnification state. Never reset
@@ -188,17 +304,51 @@ class MagnifierController:
 				self._curtainStopped = True
 				self._scheduleCurtainCheck()
 			else:
-				self._api.reset()
+				resetComplete = self._api.reset()
 		self._tracker.reset()
 		if persist:
+			self._cancelPendingSave()
 			self.settings.enabled = False
 			try:
-				if getattr(self.settings, "lastError", ""):
+				# Keep a reset-failure reason visible instead of clearing it with the stop.
+				if getattr(self.settings, "lastError", "") and resetComplete:
 					self.settings.lastError = ""
 			except Exception:
 				log.debugWarning("Visual Tools: could not clear magnifier last error", exc_info=True)
 			self.settings.save()
-		log.info("Visual Tools magnifier stopped (persist=%s)", persist)
+		if not resetComplete:
+			self._handleResetIncomplete()
+		log.info(
+			"Visual Tools magnifier stopped (persist=%s resetComplete=%s)",
+			persist,
+			resetComplete,
+		)
+
+	def _handleResetIncomplete(self):
+		"""Escalate a failed neutral reset: the screen may stay magnified or input remapped.
+
+		Without this, a failed reset leaves the user with a system-wide zoomed view (and
+		possibly a still-active input transform redirect) after the magnifier logically
+		stopped, with no announcement, persisted reason, or retry. The next start() retries
+		the neutral reset after re-initializing the API.
+		"""
+		if self._resetIncomplete:
+			return
+		self._resetIncomplete = True
+		# Translators: The magnifier stopped, but the normal view could not be fully restored.
+		message = _(
+			"The magnifier stopped, but the normal view could not be fully restored. "
+			"If the screen stays magnified, restart NVDA."
+		)
+		try:
+			# Persist only a static translated message, never raw exception text.
+			self.settings.lastError = message
+			save = getattr(self.settings, "save", None)
+			if save is not None:
+				save()
+		except Exception:
+			log.debugWarning("Visual Tools: could not persist magnifier reset failure", exc_info=True)
+		self._announce(message)
 
 	def shutdown(self):
 		"""Permanently stop for plugin termination without changing settings or auto-restarting.
@@ -215,6 +365,9 @@ class MagnifierController:
 		self._overviewZoom = None
 		self._active = False
 		self._paused = False
+		self._readingTarget = None
+		self._readingLeaseActive = False
+		self._readingOverrideSuspended = False
 		self._tracker.reset()
 		if nvdaCompat.screenCurtainEnabled():
 			self._curtainStopped = bool(getattr(self._api, "initialized", True))
@@ -227,8 +380,12 @@ class MagnifierController:
 			if self._curtainStopped:
 				self._api.releasePreservedInitialization()
 			elif wasActive or getattr(self._api, "initialized", False):
-				self._api.reset()
+				if not self._api.reset():
+					# Announce even during shutdown: a stuck zoomed screen is the one failure
+					# the user must know about before restarting NVDA.
+					self._handleResetIncomplete()
 			self._curtainStopped = False
+		self._flushPendingSave()
 		log.info("Visual Tools magnifier shut down")
 
 	def _stopTimer(self):
@@ -280,6 +437,27 @@ class MagnifierController:
 			self._timer = wx.CallLater(max(10, self.settings.updateIntervalMs), self._onTimer)
 		except Exception:
 			self._log.log("timer", "could not schedule magnifier timer", exc_info=True)
+			try:
+				# One slow retry: a transient scheduling failure must not leave a visually
+				# active magnifier with permanently frozen tracking (nothing else re-arms it).
+				self._timer = wx.CallLater(1000, self._onTimer)
+			except Exception:
+				self._log.log(
+					"timer",
+					"magnifier timer unavailable; stopping the magnifier",
+					level="error",
+					exc_info=True,
+				)
+				self.stop(persist=False)
+				# Translators: The magnifier stopped because its update timer failed.
+				message = _("The magnifier stopped because its update timer failed.")
+				self.settings.lastError = message
+				try:
+					self.settings.save()
+				except Exception:
+					log.debugWarning("Visual Tools: could not persist timer failure", exc_info=True)
+				self._notifyUnexpectedStop()
+				self._announce(message)
 
 	def _onTimer(self):
 		if not self._active or self._paused:
@@ -297,7 +475,10 @@ class MagnifierController:
 				self._curtainStopped = True
 				self._scheduleCurtainCheck()
 			return
+		if self._checkRuntimeConflict():
+			return
 		try:
+			self._retryFilterIfNeeded()
 			self._applyTransform()
 			self._errors = 0
 		except Exception:
@@ -316,12 +497,57 @@ class MagnifierController:
 				return
 		self._schedule()
 
+	def _checkRuntimeConflict(self):
+		"""Stop safely when Windows Magnifier appears while this magnifier is running.
+
+		Conflict detection normally runs only at start; a Windows Magnifier started
+		afterwards would fight over the process-global full-screen transform with no
+		diagnostic. The cheap window scan piggybacks on the existing timer. Returns True
+		when the magnifier was stopped.
+		"""
+		now = time.monotonic()
+		if now - self._lastConflictScan < CONFLICT_RESCAN_SECONDS:
+			return False
+		self._lastConflictScan = now
+		if not self._api.detectsWindowsMagnifier():
+			return False
+		log.warning("Visual Tools: Windows Magnifier detected while running; stopping the add-on magnifier")
+		self.stop(persist=False)
+		# Translators: The magnifier stopped because Windows Magnifier was started.
+		message = _("The magnifier stopped because Windows Magnifier was started.")
+		# Persist only a static translated message, never raw exception text.
+		self.settings.lastError = message
+		try:
+			self.settings.save()
+		except Exception:
+			log.debugWarning("Visual Tools: could not persist the conflict stop reason", exc_info=True)
+		self._notifyUnexpectedStop()
+		self._announce(message)
+		return True
+
+	def _retryFilterIfNeeded(self):
+		"""Retry a color filter whose application failed earlier (for example transiently).
+
+		A filter fault at start currently leaves the effect unapplied until the next user
+		action; a bounded automatic retry on the timer keeps the visual state converging
+		without hammering the API.
+		"""
+		if self._filterApplied == self.settings.colorFilter:
+			return
+		now = time.monotonic()
+		if now < self._filterRetryAt:
+			return
+		self._filterRetryAt = now + FILTER_RETRY_SECONDS
+		self._applyFilter()
+
 	def _applyFilter(self):
 		# Screen Curtain owns the shared full-screen color effect while it is active.
 		if nvdaCompat.screenCurtainEnabled():
 			return
 		try:
-			self._api.setColorEffect(self.settings.colorFilter)
+			if self._api.setColorEffect(self.settings.colorFilter):
+				self._filterApplied = self.settings.colorFilter
+				self._filterRetryAt = 0.0
 		except Exception:
 			self._log.log("filter", "could not apply color filter", exc_info=True)
 
@@ -332,14 +558,27 @@ class MagnifierController:
 		if nvdaCompat.screenCurtainEnabled():
 			return
 		displayWidth, displayHeight = self._api.displaySize
-		zoom = self._overviewZoom or self.settings.zoomLevel
+		zoom = self._overviewZoom if self._overviewZoom is not None else self.settings.zoomLevel
 		if self._overview.active:
 			self._api.setTransform(100, 0, 0, displayWidth, displayHeight)
 			return
+		if (
+			self._readingLeaseActive
+			and self._readingTarget is not None
+			and not self._readingOverrideSuspended
+		):
+			centerX, centerY = self._readingTarget
+			left, top, width, height = geometry.centerSourceRect(
+				centerX,
+				centerY,
+				displayWidth,
+				displayHeight,
+				zoom,
+			)
+			self._api.setTransform(zoom, left, top, width, height)
+			return
 
 		point = self._tracker.getCurrentPoint()
-		takeAnnouncement = getattr(self._tracker, "takeUnavailableAnnouncement", None)
-		announceTrackingUnavailable = bool(takeAnnouncement and takeAnnouncement())
 		if point != self._lastTracked:
 			self._lastTracked = point
 			self._manualSource = None
@@ -367,17 +606,58 @@ class MagnifierController:
 				zoom,
 			)
 		self._api.setTransform(zoom, left, top, width, height)
-		if (
-			announceTrackingUnavailable
-			and self._manualSource is None
-			and self.settings.announceTrackingFailure
-		):
-			# Translators: Announced once when all enabled tracking sources are unavailable.
-			self._announce(_("Magnifier tracking unavailable"))
+		if self._manualSource is None:
+			self._maybeAnnounceOffPrimary(point, displayWidth, displayHeight)
+			takeAnnouncement = getattr(self._tracker, "takeUnavailableAnnouncement", None)
+			# Consume the one-shot announcement only when it can actually be delivered; a
+			# manual (panned) source must not swallow it for the rest of the failure period.
+			if (
+				self.settings.announceTrackingFailure
+				and callable(takeAnnouncement)
+				and takeAnnouncement()
+			):
+				# Translators: Announced once when all enabled tracking sources are unavailable.
+				self._announce(_("Magnifier tracking unavailable"))
+
+	def _maybeAnnounceOffPrimary(self, point, displayWidth, displayHeight):
+		"""Announce once per session when tracking points at another display.
+
+		The full-screen magnification API only magnifies the primary display; a tracked
+		point on a secondary monitor would otherwise silently show the wrong content.
+		"""
+		if self._offPrimaryAnnounced:
+			return
+		if 0 <= point.x < displayWidth and 0 <= point.y < displayHeight:
+			return
+		self._offPrimaryAnnounced = True
+		log.debug(
+			"Visual Tools: tracked point (%s, %s) is outside the primary display",
+			point.x,
+			point.y,
+		)
+		if self.settings.announceTrackingFailure:
+			# Translators: The tracked position is on another display; the magnifier
+			# cannot follow it.
+			self._announce(
+				_(
+					"The tracked position is on another display; "
+					"the magnifier shows the primary display only."
+				),
+			)
 
 	def _currentSource(self):
 		displayWidth, displayHeight = self._api.displaySize
 		zoom = self.settings.zoomLevel
+		if (
+			self._readingLeaseActive
+			and self._readingTarget is not None
+			and not self._readingOverrideSuspended
+		):
+			readingWidth, readingHeight = self._readingDisplaySize()
+			if readingWidth > 0 and readingHeight > 0:
+				displayWidth, displayHeight = readingWidth, readingHeight
+			centerX, centerY = self._readingTarget
+			return geometry.centerSourceRect(centerX, centerY, displayWidth, displayHeight, zoom)
 		if self._manualSource is not None:
 			return self._manualSource
 		point = self._lastTracked
@@ -405,12 +685,68 @@ class MagnifierController:
 			self._endOverviewForDirectViewCommand()
 		self.settings.zoomLevel = max(100, min(5000, old + delta))
 		if self._active:
-			self._manualSource = None
+			if self._manualSource is not None:
+				if self._readingLeaseActive:
+					# Preserve the panned view's center during reading: clearing the manual
+					# source here would jump to the frozen pre-reading tracked point because
+					# the reading override stays suspended until follow is pressed again.
+					displayWidth, displayHeight = self._api.displaySize
+					left, top, width, height = self._manualSource
+					self._manualSource = geometry.centerSourceRect(
+						left + width / 2.0,
+						top + height / 2.0,
+						displayWidth,
+						displayHeight,
+						self.settings.zoomLevel,
+					)
+				else:
+					self._manualSource = None
 			self._applyTransform()
-		self.settings.save()
+		self._saveSettingsSoon()
 		self._touchOverview()
 		# Translators: Announced when changing the magnification level, e.g. "250 percent".
 		self._announce(_("{zoom} percent").format(zoom=self.settings.zoomLevel))
+
+	def _saveSettingsSoon(self):
+		"""Coalesce rapid keystroke settings changes into one deferred config write.
+
+		Writing nvda.ini synchronously per keystroke costs a full config serialization on
+		NVDA's main thread; the debounce keeps every change while writing at most twice a
+		second. Stops and shutdown flush the pending write immediately.
+		"""
+		if self._saveTimer is not None:
+			try:
+				self._saveTimer.Stop()
+			except Exception:
+				log.debugWarning("Visual Tools: could not stop the pending settings save", exc_info=True)
+			self._saveTimer = None
+		try:
+			self._saveTimer = wx.CallLater(SAVE_DEBOUNCE_MS, self._saveSettingsNow)
+		except Exception:
+			self._saveTimer = None
+			# Fail safe: without a timer, persist synchronously so no change is lost.
+			self.settings.save()
+
+	def _saveSettingsNow(self):
+		self._saveTimer = None
+		self.settings.save()
+
+	def _cancelPendingSave(self):
+		"""Stop a pending debounced save without writing (an immediate save follows)."""
+		if self._saveTimer is None:
+			return
+		try:
+			self._saveTimer.Stop()
+		except Exception:
+			log.debugWarning("Visual Tools: could not stop the pending settings save", exc_info=True)
+		self._saveTimer = None
+
+	def _flushPendingSave(self):
+		"""Cancel any debounced save and write immediately (e.g. during shutdown)."""
+		if self._saveTimer is None:
+			return
+		self._cancelPendingSave()
+		self.settings.save()
 
 	def cycleFilter(self):
 		now = time.monotonic()
@@ -422,7 +758,7 @@ class MagnifierController:
 		self.settings.colorFilter = nextFilter(self.settings.colorFilter)
 		if self._active:
 			self._applyFilter()
-		self.settings.save()
+		self._saveSettingsSoon()
 		self._touchOverview()
 		names = {
 			"normal": pgettext("color filter", "Normal"),
@@ -447,6 +783,8 @@ class MagnifierController:
 			dxPercent,
 			dyPercent,
 		)
+		if self._readingLeaseActive:
+			self._readingOverrideSuspended = True
 		self._applyTransform()
 		self._touchOverview()
 
@@ -463,18 +801,22 @@ class MagnifierController:
 			displayWidth,
 			displayHeight,
 		)
+		if self._readingLeaseActive:
+			self._readingOverrideSuspended = True
 		self._applyTransform()
 		self._touchOverview()
 
 	def toggleOverview(self):
 		if not self._active:
 			return
+		if self._readingLeaseActive:
+			self._readingOverrideSuspended = True
 		self._overview.toggle()
 
 	def toggleFollow(self, attribute, label):
 		value = not getattr(self.settings, attribute)
 		setattr(self.settings, attribute, value)
-		self.settings.save()
+		self._saveSettingsSoon()
 		self._tracker.reset()
 		self._touchOverview()
 		self._announce(

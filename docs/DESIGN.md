@@ -2,8 +2,9 @@
 
 > Status: **D1–D7 resolved** (§12). D1 = **Option A: public-API magnifier, no `_magnifier` fork**
 > (maintenance review §16; confirmed by maintainer). M0–M4 are implemented; M5 release evidence remains
-> the v1 gate. Post-v1 reading modes A/C/B are designed in `ASSISTIVE_READING_MODES_DESIGN.md` and
-> planned as M6–M10; their implementation requires the separate M6 compatibility gate.
+> the v1 gate. Post-v1 reading modes A/C/B are specified in `ASSISTIVE_READING_MODES_DESIGN.md` and
+> implemented through M6–M9; M10 automated hardening/release verification is recorded in
+> `M10_RELEASE_REPORT.md`, with the manual environment matrix and store submission still pending.
 > Review basis: NVDA 2026.3.1 installed build plus `nvaccess/nvda` `release-2026.3.1` tag sources
 > (highlighter review v0.5 verified against the exact release, not master).
 > Revision history: v0.1 draft; v0.2 post-review corrections; v0.3 decisions resolved + fix matrix +
@@ -769,6 +770,10 @@ so disabling the add-on feature (or restarting NVDA) restores that choice. If th
 built-in back immediately, they must disable the add-on feature first.
 
 ### 7.7 Gesture routing
+
+The magnifier gestures below are inherited from NVDA 2026.2+ built-in magnifier defaults; the
+shortcut origin and cross-product / add-on / global-hook collision audit, including the reading
+gestures, is recorded in `docs/SHORTCUT_AUDIT.md`.
 
 Global-plugin scripts are searched before `globalCommands`, so bind the built-in magnifier gestures
 in the add-on plugin and route them:
@@ -1617,11 +1622,13 @@ with this v1 design are:
   post-v1 reading section. Reading config stays under `[nvdaVisualTools][reading]`; the highlighter
   remains the only Vision provider panel, with a pointer from Visual Tools. No second reading category,
   standalone dialog, or nested notebook is used.
-- Direct, remappable `NVDA+control+shift+r/t/d` mode gestures plus Control+Shift+Space pause/resume and
-  Control+Shift+X stop. No global plain keys, Alt defaults, Say All/OCR/review/magnifier rebinding, or
-  application-specific key capture. Native Shift speech-pause and Control stop-speech are observed, not
-  rebound. The exact chords are unassigned in audited stock NVDA 2026.1–2026.3.2 and the current add-on;
-  M6 reconfirms the pinned release, actual third-party bindings, and speech-state behavior.
+- Direct, remappable `NVDA+control+shift+h/b/v` mode gestures plus Control+Shift+Enter pause/resume
+  and Control+Shift+X stop (H = Here, B = Bar/Běžící řádek, V = Viewer). These replaced the original
+  `r/t/d/space/x` set after the 2026-12-26 collision audit (`docs/SHORTCUT_AUDIT.md`). No global plain
+  keys, Alt defaults, Say All/OCR/review/magnifier rebinding, or application-specific key capture.
+  Native Shift speech-pause and Control stop-speech are observed, not rebound. The H/B/V/Enter/X chords
+  are absent from stock NVDA 2026.3.3 core and the add-on own gesture map; third-party add-on and
+  global-hook overlap is tracked in the audit, and M6-style manual Input Gestures validation applies.
 - Public `textInfos` and `speech.speak` + `CallbackCommand` only; no direct Index/SSML path, OCR, private
   Say All/speech/magnifier imports, app-specific COM models, or patented UX signatures. CallbackCommand
   already runs on NVDA's main thread and defers heavy work with session/generation guards. Automatic A/B
@@ -1645,5 +1652,6 @@ on the v1 release candidate.
 
 ---
 
-**Next step:** finish the open v1 M5 manual matrix and release metadata. After the v1 baseline is frozen,
-run the M6 reading compatibility spike only with explicit user confirmation for installation/restart.
+**Next step:** finish the open v1 M5 manual matrix and release metadata on the release branch. The M6
+reading compatibility spike was executed on 2026-12-21 on NVDA 2026.3.2 (`M6_READING_REPORT.md`);
+after report acceptance, continue with M7 shared reading core + A under the v0.4 design.

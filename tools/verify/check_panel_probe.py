@@ -121,12 +121,46 @@ def main():
 		if not present:
 			failures.append(f"Visual Tools panel missing control: {name}")
 	visualTexts = visual.get("texts") or []
+	if normalize(visual.get("description")) != normalize(
+		expected("Magnifier and reading settings for the Visual Tools add-on"),
+	):
+		failures.append(f"unexpected Visual Tools panel description: {visual.get('description')!r}")
 	for msgid, context in (
 		("&Enable Visual Tools magnifier", None),
 		("Magnifier", None),
 		("Tracking", None),
 		("Advanced", None),
 		("Restore built-in magnifier and highlight", None),
+		("Reading", None),
+		("Follow the reading position with the magnifier", None),
+		("Source caret mode", None),
+		("Return to the reading position when stopping", None),
+		("Maximum snapshot characters", None),
+		("Reading speech rate (percent)", None),
+		("Read from Here", None),
+		("Reading highlight granularity", None),
+		("Reading highlight color (#RRGGBB)", None),
+		("Reading highlight width (px)", None),
+		("Ticker", None),
+		("Ticker position", None),
+		("Ticker monitor", None),
+		("Full-screen Ticker (centered line on a solid background)", None),
+		("Ticker speed (words per minute)", None),
+		("Ticker update interval (ms)", None),
+		("Ticker font", None),
+		("Ticker font size (pt)", None),
+		("Ticker foreground color (#RRGGBB)", None),
+		("Ticker background color (#RRGGBB)", None),
+		("Document Reader", None),
+		("Read Document Reader aloud when speech is available", None),
+		("Auto-scroll Document Reader during automatic reading", None),
+		("Full-screen Document Reader", None),
+		("Document Reader font", None),
+		("Document Reader font size (pt)", None),
+		("Document Reader foreground color (#RRGGBB)", None),
+		("Document Reader background color (#RRGGBB)", None),
+		("Document Reader highlight color (#RRGGBB)", None),
+		("Reading diagnostics", None),
 		("Diagnostics", None),
 		("Zoom level (percent)", None),
 		("Color filter", None),
@@ -138,7 +172,6 @@ def main():
 		("Tracking mode", None),
 		("Update interval (ms)", None),
 		("Overview idle time (ms)", None),
-		("Conflict check", None),
 		("Announce tracking failures", None),
 		("Only the full-screen magnifier view is available in Visual Tools.", None),
 		("Outline highlighting is configured under Settings → Vision → Visual Tools Highlight.", None),
@@ -160,10 +193,100 @@ def main():
 		failures.append(f"unexpected zoom range: {visual.get('zoomRange')!r}")
 	if visual.get("zoomValue") != 200:
 		failures.append(f"unexpected default zoom value: {visual.get('zoomValue')!r}")
-	for key, count in (("filterChoices", 3), ("modeChoices", 2), ("conflictChoices", 3)):
+	for key, count in (("filterChoices", 3), ("modeChoices", 2)):
 		choices = visual.get(key) or []
 		if len(choices) != count or any(not str(c).strip() for c in choices):
 			failures.append(f"unexpected {key}: {choices!r}")
+	readingSection = visual.get("readingSection") or {}
+	if not readingSection.get("present"):
+		failures.append("Visual Tools panel is missing the embedded Reading section")
+	for name, present in (readingSection.get("controls") or {}).items():
+		if not present:
+			failures.append(f"Reading section missing control: {name}")
+	expectedGranularity = [
+		expected("Word", "reading highlight granularity"),
+		expected("Sentence", "reading highlight granularity"),
+		expected("None", "reading highlight granularity"),
+	]
+	if readingSection.get("granularityChoices") != expectedGranularity:
+		failures.append(
+			f"unexpected reading granularity choices: {readingSection.get('granularityChoices')!r}",
+		)
+	expectedCaretModes = [
+		expected("Virtual reading", "reading source caret mode"),
+		expected("Follow source caret", "reading source caret mode"),
+	]
+	if readingSection.get("caretModeChoices") != expectedCaretModes:
+		failures.append(f"unexpected reading caret mode choices: {readingSection.get('caretModeChoices')!r}")
+	expectedTickerPositions = [
+		expected("Top", "ticker position"),
+		expected("Bottom", "ticker position"),
+		expected("Center", "ticker position"),
+	]
+	if readingSection.get("tickerPositionChoices") != expectedTickerPositions:
+		failures.append(
+			f"unexpected ticker position choices: {readingSection.get('tickerPositionChoices')!r}",
+		)
+	expectedTickerMonitors = [
+		expected("Source monitor", "ticker monitor"),
+		expected("Primary monitor", "ticker monitor"),
+	]
+	if readingSection.get("tickerMonitorChoices") != expectedTickerMonitors:
+		failures.append(
+			f"unexpected ticker monitor choices: {readingSection.get('tickerMonitorChoices')!r}",
+		)
+	if readingSection.get("tickerFontCount", 0) < 1:
+		failures.append("ticker font choices are empty")
+	if not str(readingSection.get("tickerFontChoice") or "").strip():
+		failures.append("ticker font has no selected value")
+	if readingSection.get("tickerWpmRange") != [20, 1000]:
+		failures.append(f"unexpected ticker WPM range: {readingSection.get('tickerWpmRange')!r}")
+	if readingSection.get("tickerIntervalRange") != [20, 60]:
+		failures.append(f"unexpected ticker interval range: {readingSection.get('tickerIntervalRange')!r}")
+	if readingSection.get("tickerFontSizeRange") != [8, 200]:
+		failures.append(
+			f"unexpected ticker font size range: {readingSection.get('tickerFontSizeRange')!r}",
+		)
+	if readingSection.get("readerFontCount", 0) < 1:
+		failures.append("reader font choices are empty")
+	if not str(readingSection.get("readerFontChoice") or "").strip():
+		failures.append("reader font has no selected value")
+	if readingSection.get("readerFontSizeRange") != [8, 200]:
+		failures.append(
+			f"unexpected reader font size range: {readingSection.get('readerFontSizeRange')!r}",
+		)
+	if readingSection.get("rateRange") != [50, 200]:
+		failures.append(f"unexpected reading rate range: {readingSection.get('rateRange')!r}")
+	if readingSection.get("maxSnapshotRange") != [1000, 500000]:
+		failures.append(
+			f"unexpected reading snapshot range: {readingSection.get('maxSnapshotRange')!r}",
+		)
+	if readingSection.get("highlightWidthRange") != [1, 20]:
+		failures.append(
+			f"unexpected reading highlight width range: {readingSection.get('highlightWidthRange')!r}",
+		)
+	if normalize(readingSection.get("diagnosticsName")) != normalize(
+		expected("Reading diagnostics"),
+	):
+		failures.append(
+			f"reading diagnostics accessible name mismatch: {readingSection.get('diagnosticsName')!r}",
+		)
+	readingDiag = readingSection.get("diagnosticsLabel") or ""
+	readingDiagTemplate = expected(
+		"State: {state}\nMode: {mode}\nSpeech: {speech}\nLast error: {error}",
+	)
+	expectedReadingDiag = readingDiagTemplate.format(
+		state=expected("Stopped"),
+		mode=expected("None"),
+		speech=expected("None", "reading diagnostic speech"),
+		error=expected("None", "reading diagnostic error"),
+	)
+	if normalize(readingDiag) != normalize(expectedReadingDiag):
+		failures.append(
+			f"unexpected reading diagnostics label: {readingDiag!r} (expected {expectedReadingDiag!r})",
+		)
+	if "\ufffd" in readingDiag:
+		failures.append("reading diagnostics contain replacement characters")
 
 	highlighter = data.get("highlighterPanel") or {}
 	if highlighter.get("class") != "HighlighterSettingsPanel":

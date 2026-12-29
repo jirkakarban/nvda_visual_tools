@@ -1,11 +1,20 @@
-# Assistive reading modes — integration design (v0.3, post-v1 feasibility and settings review)
+# Assistive reading modes — integration design (v0.4, post-M6 compatibility update)
 
-> **Status:** proposed post-v1 design, not implemented. Reading work starts only after the v1
-> release baseline is frozen. Task-level work is in `IMPLEMENTATION_PLAN.md` M6–M10.
-> **Basis:** `ASSISTIVE_READING_MODE_RESEARCH.md` options **A → C → B**, NVDA 2026.3.1 public APIs,
-> `DESIGN.md` D1–D7 and §17. No OCR, audio export, private NVDA imports, or patented UX signatures.
+> **Status:** implemented for M7–M9 (Read from Here, Ticker, Document Reader) on
+> `feature/assistive_reading`; M10 automated hardening/verification is recorded in
+> `M10_RELEASE_REPORT.md`, while the manual environment matrix and Add-on Store release remain
+> pending. Task-level work is in `IMPLEMENTATION_PLAN.md` M6–M10; executed evidence is in
+> `M6_READING_REPORT.md`, `M7_READING_REPORT.md`, `M8_TICKER_REPORT.md`, and `M9_READER_REPORT.md`.
+> **Basis:** `ASSISTIVE_READING_MODE_RESEARCH.md` options **A → C → B**, NVDA 2026.3.2 public APIs
+> (automated re-verification on NVDA 2026.3.3), `DESIGN.md` D1–D7 and §17. No OCR, audio export,
+> private NVDA imports, or patented UX signatures.
 > **Date:** 2026-12-12; **v0.2:** corrected after API/lifecycle feasibility review.
 > **v0.3:** magnifier and reading share one **Visual Tools** settings category.
+> **v0.4:** M6 findings incorporated (profile identity, zero-height rectangles, password-capability
+> gap, speech callback/thread behavior, wx reader control choice and shared renderer evidence).
+> **v0.4 post-implementation note:** the pre-release shortcut audit changed the default reading
+> gestures to H/B/V/Enter/X (see §3.1 and `SHORTCUT_AUDIT.md`), and full-screen Ticker/Document
+> Reader variants were added before release (§7.2–§7.3).
 
 ## 1. Product decisions
 
@@ -102,22 +111,22 @@ A supports two source modes:
   caret speech, disable follow for that session and return to virtual mode rather than repeatedly
   pausing/restarting.
 
-B and C never move the source caret while reading. A separate **Return to reading position on stop**
-setting, default off, can best-effort update the original caret or review position after a normal user
-stop. It never runs after an error, secure-desktop suspension, source invalidation, or foreground
+B and C never move the source caret while reading. A separate **Return to the reading position when
+stopping** setting, default off, can best-effort update the original caret or review position after
+a normal user stop. It never runs after an error, secure-desktop suspension, source invalidation, or foreground
 change to another application. B's ordinary focus restoration is independent of this setting.
 
 ## 3. Keyboard commands
 
-### 3.1 Defaults (stock-NVDA audited)
+### 3.1 Defaults (collision-audited 2026-12-26)
 
 | Gesture | Input Gestures command | Behavior |
 |---|---|---|
-| `NVDA+control+shift+r` | Start/switch to Read from Here, or stop it | Direct activation/toggle for A |
-| `NVDA+control+shift+t` | Start/switch to Ticker, or stop it | Direct activation/toggle for C |
-| `NVDA+control+shift+d` | Start/switch to Document Reader, or stop it | Direct activation/toggle for B |
-| `NVDA+control+shift+space` | Pause or resume reading | A/B pause speech; C pauses scrolling |
-| `NVDA+control+shift+x` | Stop reading | Stops whichever mode is active |
+| `NVDA+control+shift+h` | Start/switch to Read from Here, or stop it | Direct activation/toggle for A (H = Here) |
+| `NVDA+control+shift+b` | Start/switch to Ticker, or stop it | Direct activation/toggle for C (B = Bar / Běžící řádek) |
+| `NVDA+control+shift+v` | Start/switch to Document Reader, or stop it | Direct activation/toggle for B (V = Viewer) |
+| `NVDA+control+shift+enter` | Pause or resume reading | A/B pause speech; C pauses scrolling (transport Enter) |
+| `NVDA+control+shift+x` | Stop reading | Stops whichever mode is active (X = stop/cancel) |
 
 These are **NVDA gestures**, not application hotkeys: NVDA consumes the complete chord in its normal
 script dispatch. `control+shift` avoids the add-on's existing magnifier assignments and avoids Alt,
@@ -125,19 +134,27 @@ which can close menus (DESIGN §5.9, #20951). No arrow, zoom, Say All, OCR, revi
 binding is reused. Desktop and laptop layouts share the same `kb:` identifiers; NVDA's configured
 NVDA key supplies Insert/CapsLock behavior.
 
-A read-only literal-gesture audit on 2026-12-06 found all five exact chords unassigned in official NVDA
-2026.1, 2026.2, 2026.3.1, and 2026.3.2 sources (global commands, built-in app/object modules, locale
-`gestures.ini`) and in the current Visual Tools source/bundle. R/T/D was chosen over A/C/B for meaningful
-user-facing mnemonics and to avoid legacy NVDA Remote's `NVDA+control+shift+c` Push Clipboard convention.
-Audit sources: NVDA `release-2026.1`, `release-2026.2`, `release-2026.3.1`, and `release-2026.3.2` tags
-on https://github.com/nvaccess/nvda. This is stock-core evidence, not a claim about every third-party
-add-on or customized system.
+A read-only literal-gesture audit on 2026-12-06 originally found `NVDA+control+shift+r/t/d/space/x`
+unassigned in official NVDA 2026.1, 2026.2, 2026.3.1, and 2026.3.2 sources (global commands, built-in
+app/object modules, locale `gestures.ini`); R/T/D was chosen for mnemonic value and to avoid legacy
+NVDA Remote's `NVDA+control+shift+c` Push Clipboard convention. That audit and the M6-T6 runtime check
+covered stock core only and ran without third-party add-ons installed. The broader 2026-12-26 audit
+(`docs/SHORTCUT_AUDIT.md`) found exact default collisions with NAO (R), nvda-translate /
+LocalTranslateAccess (T), ApplicationDictionary (D), and Enhanced Object Navigation (Space), plus
+Windows-level interception risks (AMD ReLive Ctrl+Shift+R confirmed; Teams call/sharing chords reported
+OS-registered). Before 1.0 the defaults were therefore changed to the collision-audited
+H/B/V/Enter/X set above. It avoids the documented AMD ReLive and Teams global chords and popular add-on
+defaults while keeping direct NVDA+control+shift chords; residual rare third-party overlap and
+global-hook caveats are recorded in `docs/SHORTCUT_AUDIT.md` §7 and §9. Teams and other application
+hooks can consume a chord before NVDA dispatch, so even a core-free add-on gesture is not a guarantee
+against external interception; discoverability and remapping remain mandatory.
 
-M6-T6 must reconfirm the final identifiers against the pinned NVDA `globalCommands` map and this add-on,
-then manually verify Input Help, Input Gestures remapping, desktop/laptop NVDA keys, open menus, and
-representative applications. If a core collision is found, use another NVDA+Control+Shift letter;
-never shadow a built-in command deliberately. Collisions with arbitrary third-party add-ons cannot be
-globally proven, so discoverability and remapping are mandatory.
+M6-T6 reconfirmed the original identifiers against the pinned NVDA `globalCommands` map and this
+add-on, and manually verified Input Help, Input Gestures remapping, desktop/laptop NVDA keys, open
+menus, and representative applications; the post-audit H/B/V/Enter/X identifiers are checked by release
+tests and still require the same manual Input Gestures/third-party walkthrough before release.
+Never shadow a built-in command deliberately. Collisions with arbitrary third-party add-ons or system
+hooks cannot be globally proven, so discoverability and remapping are mandatory.
 
 Direct chords are intentional. NVDA's public `kb:` script model binds one chord (with optional
 layout-specific bindings); it has no general native `prefix, second-key` layer syntax. A custom dynamic
@@ -222,6 +239,12 @@ Introduce one add-on `renderService` with this exact lifecycle:
    M6 must inject this case and prove bounded paint-failure detection, one capped recovery at most, no
    crash/loop, and safe visual shutdown/restoration. If that cannot be demonstrated, A/C must use a
    non-`winGDI` renderer; independently initializing/terminating tokens is not an acceptable fallback.
+   **M6-T4 result:** the spike window, paint and GDI+ use stayed on one render thread; an injected
+   independent `gdiPlusTerminate()` was detected on the next paint, one reinitialization recovered it,
+   and the service never called `gdiPlusTerminate()`. Native GDI measurement/rendering on the render
+   thread succeeded for Czech, combining, RTL, emoji/surrogate and long-word synthetic runs. The
+   shared-service design remains preferred; M7 must move the existing v1 highlighter onto this service
+   (the v1 provider still owns its own token termination until M7-T4 lands).
 
 The service accepts immutable render snapshots through a thread-safe queue. Snapshots contain only plain
 rectangles/styles or the bounded visible ticker text run—never `TextInfo`, NVDAObject, HDC, or callback
@@ -237,8 +260,11 @@ posted back to NVDA's main thread; native paint events are **not** marshalled th
   M6 re-proves this handler order and the synth-change ordering.
 - Object-highlighting and magnifier suppression use **per-profile, memory-only snapshots** keyed by the
   tuple of active public `config.conf.profiles` identities (`profile.name` values only in memory, covering
-  stacked manual/triggered profiles). The previous key is cached before transition; `prevConf` is used
-  only as data and never logged. A snapshot from one profile stack is never restored into another.
+  stacked manual/triggered profiles). **M6-T1 finding:** the base profile object has `profile.name is
+  None` on NVDA 2026.3.2 while overlay profiles have string names; the tuple therefore includes `None`
+  as the base entry, and `config.reset` replaces profile objects. The previous key is cached before
+  transition; `prevConf` is used only as data and never logged. A snapshot from one profile stack is
+  never restored into another.
 - `pre_configReset` performs the same reading suspension before reset; `post_configReset` re-evaluates
   object intent/snapshots and leaves reading paused. Manual built-in re-enable uses existing gesture
   routing plus the public provider/config state mechanism proven in M6 (bounded watcher only if NVDA
@@ -315,6 +341,11 @@ visual preferences only after explicit resume. No source or reading lease is res
   segment, then set the opposite endpoint from the retained range. Cache the resolved live word/chunk
   range for the current position. If this capability fails or returns an inconsistent range, switch and
   return-to-source fail closed; never substitute character-unit arithmetic or an approximate position.
+  **M6-T2/T7 finding:** `OffsetsTextInfo.moveToCodepointOffset` (used by standard Edit controls) does
+  not reject negative, past-end or huge offsets; it clips/accepts them without raising. Always validate
+  `0 <= offset <= len(segmentText)` before the call and validate the returned text/endpoints after it;
+  base `TextInfo` implementations may raise `ValueError`. Exceptions from mapping can contain text and
+  must still be converted to static error IDs without logging exception text.
 - M6 tests surrogate pairs, combining characters, Word bullet prefixes, UIA text, and mapping failures.
   Codepoint mapping runs only on small bounded segments because the public implementation can iterate
   and re-read text. Per-word ranges need not all be retained: paragraph/chunk anchors plus the current
@@ -333,6 +364,13 @@ visual preferences only after explicit resume. No source or reading lease is res
 - Never touch the clipboard, files, network, screen pixels, or application-specific COM models. Refuse
   password/protected sources before reading their text; generic unavailable feedback must not reveal
   whether hidden characters exist or how many there are.
+  **M6-T2 finding:** a native Win32 `ES_PASSWORD` edit control exposed `NVDAObject.isProtected == True`
+  and `State.PROTECTED`, but a WinForms `UseSystemPasswordChar` edit control exposed
+  `isProtected == False`, no `PROTECTED` state and role `EDITABLETEXT`, although its public
+  `windowStyle` retained `ES_PASSWORD` (`0x20`). M7's pre-extraction refusal must combine the public
+  NVDA protected capability (`isProtected`, `State.PROTECTED`, role `PASSWORDEDIT`) with the generic
+  Edit password-style check (`windowStyle & ES_PASSWORD`) and fail closed if the capability query is
+  inconclusive; never extract first and mask later. M6 did not extract the synthetic password value.
 - TextInfos and NVDAObjects are not used on worker threads. Deadlines are **cooperative checks between
   small calls**, not hard timeouts: Python cannot preempt a COM/property call hung on NVDA's main thread.
   Validate sizes immediately after return, cap retries, and release oversized results. A hostile provider
@@ -380,10 +418,21 @@ ambiguity and SSML parser/log content exposure.
 
 `CallbackCommand.run` already executes on NVDA's main thread. It records only a numeric boundary and
 schedules rectangle/source work with `core.callLater(0)`. M6 tests eSpeak, Windows OneCore, and SAPI 5.
-Where word callbacks are unavailable, use whole-chunk highlighting only if chunk completion is available
-from an end `CallbackCommand` or public `synthDriverHandler.synthDoneSpeaking` with M6-proven
-utterance/session association. Without a reliable completion signal, automatic continuous reading is
-unsupported on that synth: A reports the limitation and B stays manual. **Never invent speech timing.**
+**M6-T3 findings:** `CallbackCommand` ran on the main thread for all three output synths, but direct
+`synthIndexReached`/`synthDoneSpeaking` handlers ran on each synth's background notification thread
+(so reading code must marshal them); OneCore and SAPI 5 delivered separate mid/end callbacks, while
+eSpeak coalesced an intermediate mark/callback to the final index in the probe utterance (verify or use
+chunk-level boundaries per synth); `silence` never invokes callbacks or completion. In `off`, `beeps`,
+and `onDemand`, `pre_speech` still fires but callbacks do not; `speak` while pre-paused clears
+`isPaused` and speaks (so refusal/error feedback must not use it); a synchronous `cancelSpeech()` inside
+`pre_speech` yields reading speech before the external sequence is queued; `setSynth` emits
+`synthChanged` on the main thread; native Shift/Control keyboard gestures queue pause/resume/cancel
+speech effects through `inputCore.manager.executeGesture` (which raises `NoInputGestureAction` after
+queuing for modifier keys). Where word callbacks are unavailable, use whole-chunk highlighting only if
+chunk completion is available from an end `CallbackCommand` or public
+`synthDriverHandler.synthDoneSpeaking` with M6-proven utterance/session association. Without a reliable
+completion signal, automatic continuous reading is unsupported on that synth: A reports the limitation
+and B stays manual. **Never invent speech timing.**
 
 - Starting or resuming owned reading speech cancels conflicting speech deliberately. Stop/switch calls
   the global cancellation API only while this session owns the active utterance; visual cleanup alone
@@ -409,6 +458,12 @@ unsupported on that synth: A reports the limitation and B stays manual. **Never 
 - Re-query `boundingRects` for the acknowledged word/sentence; draw every rectangle of a multi-line
   range, deduplicated, with a solid configurable outline. Do not add a background fill to object
   outlines.
+  **M6-T2 finding:** standard Edit `EditTextInfo.boundingRects` returned correct left/top/width but
+  `height == 0` for every line/word rectangle (7 of 7 multi-line rects and 1 of 1 word rect) on NVDA
+  2026.3.2. Validate positive width and height; when height is zero, derive a generic line-height
+  fallback from measured neighboring line-rect spacing/control line metrics where possible, otherwise
+  continue speech without a visual outline and report the visual limitation once instead of drawing a
+  zero-height or invented rectangle.
 - Supply a temporary reading lease to `MagnifierController`, not merely another `FocusManager` point.
   While active, `_applyTransform` uses an explicit reading source-rectangle path **before** ordinary
   focus/review/mouse sources, including relative-mode mouse tracking. Persisted follow/tracking settings
@@ -428,11 +483,15 @@ unsupported on that synth: A reports the limitation and B stays manual. **Never 
 
 - Render plain text in one horizontal line with a conventional font and solid foreground/background;
   no gradient, per-letter emphasis, RSVP fixed recognition point, or interactive decoration.
-- The source model supplies ordered word boundaries and retained source anchors. The render thread uses
-  native text measurement for the current font/DPI and caches each word's pixel width; a word's display
-  duration is `60000 / wordsPerMinute` ms. A `time.monotonic()` elapsed-time clock interpolates only
-  across that word's measured width. Timer ticks (20–60 ms) never determine distance by tick count, and
-  pause freezes the elapsed origin. This visual timing is unrelated to forbidden speech estimation.
+- The source model supplies ordered word boundaries and retained source anchors. Native text measurement
+  for the current font/DPI provides each word's pixel width (on the render thread for painting and
+  through a matching bounded main-thread cache for clock timing). Words-per-minute is converted to a
+  constant horizontal scroll velocity using the font's measured average word width (five average
+  characters plus the following space); each word's display duration is proportional to its measured
+  width plus space, so short and long words scroll at the same speed. A `time.monotonic()` elapsed-time
+  clock maps elapsed time to the current word and within-word progress at that constant velocity. Timer
+  ticks (20–60 ms) never determine distance by tick count, and pause freezes the elapsed origin. This
+  visual timing is unrelated to forbidden speech estimation.
 - The current published word is the word whose measured interval contains the elapsed position.
   Previous/next navigation resets that origin at the selected source range. Cache only a bounded look-
   ahead region, render the visible strip plus a small margin, and never measure/paint a 250,000-character
@@ -441,10 +500,16 @@ unsupported on that synth: A reports the limitation and B stays manual. **Never 
   empty/invalid ranges. Unsupported shaping/direction may use chunk-based scrolling only with chunk-level
   position publication. If no readable run can be measured, refuse C and preserve the previous view;
   never use incorrect glyph slicing, an unpositioned static/pretend Ticker, or unbounded full-line layout.
-- Position (top/bottom/centre), monitor, font, size, colours, and speed are validated preferences.
-  Recompute measurements on DPI/display/font changes and clamp to the selected monitor's work area.
-- When **Follow reading position** is enabled, pin the primary-display magnifier to the fixed strip
-  rectangle through the same reading lease/source-rectangle arbiter as A, not to each moving glyph.
+- Position (top/bottom/centre), monitor, font, size, colours, speed, and the optional full-screen
+  presentation (`ticker.fullscreen`) are validated preferences. Recompute measurements on
+  DPI/display/font changes and clamp the normal strip to the selected monitor's work area. In the
+  full-screen variant, cover the selected monitor's full bounds (`rcMonitor`) with the configured
+  background colour and vertically centre the single scrolling line; Ticker position is ignored.
+  The full-screen overlay remains click-through/no-activate with no controls, and the magnifier
+  follow target is its full-monitor rectangle.
+- When **Follow the reading position with the magnifier** is enabled, pin the primary-display
+  magnifier to the fixed strip (or full-screen Ticker) rectangle through the same reading
+  lease/source-rectangle arbiter as A, not to each moving glyph.
   Manual pan/overview latches suspension until explicit re-enable. A strip on a secondary monitor may be
   displayed, but follow is unavailable with the same one-time localized primary-display limitation.
 
@@ -453,6 +518,10 @@ unsupported on that synth: A reports the limitation and B stays manual. **Never 
 - Use an ordinary `wx.Frame` and an accessible read-only text surface with static localized title and
   labelled Play/Pause, Stop, Previous, Next, Slower, Faster, and Close controls. No tiny custom hit
   targets or custom-drawn-only controls.
+- Optional full-screen variant (`reader.fullscreen`): the same accessible window, controls, status,
+  Escape handling, and focus rules fill the display in native full-screen mode to reduce surrounding
+  visual noise. Presentation-safe setting changes toggle full-screen live, preserve reader focus,
+  and fall back to maximize if native full-screen is unavailable.
 - **Automatic mode (speech available and enabled):** use text attributes for word/line highlighting, not
   a moving selection that would echo selection events. Speech callbacks drive auto-scroll and the shared
   acknowledged position without forcing the reader text caret to follow speech.
@@ -466,6 +535,14 @@ unsupported on that synth: A reports the limitation and B stays manual. **Never 
 - M9 chooses the text control only after the M6 wx probe proves styling, range geometry, keyboard
   navigation, NVDA accessibility, Czech text, and magnifier behavior. Public Windows edit-control
   measurements may be used if wx does not expose range geometry.
+  **M6-T5 result:** `wx.richtext` is not importable in NVDA 2026.3.2; an ordinary `wx.TextCtrl` with
+  `TE_MULTILINE | TE_READONLY | TE_RICH2` is exposed to NVDA as a focused read-only
+  `EDITABLETEXT` RichEdit control. `SetStyle` applies foreground/background attributes without
+  changing selection/insertion point; `GetStyle(position, outAttr)` requires the two-argument
+  (output-attribute) form; `GetTextExtent(position)` is unsupported but `GetTextExtent(text)` works;
+  `PositionToXY`/`XYToPosition` and `ShowPosition` auto-scroll work; normal framed windows keep caption,
+  resize and non-topmost behavior, return focus to the source window, and coexist with the add-on
+  magnifier. Use this control choice for M9 unless a later compatibility check disproves it.
 - The reader is already font-scaled but remains subject to active full-screen magnification like any
   other window; v1 does not promise a per-window exclusion from the OS full-screen transform.
 - Closing destroys the window and releases the snapshot. If the reader had focus, restore the previous
@@ -492,9 +569,9 @@ panels later therefore needs no configuration migration.
 Keep the category title **Visual Tools** and update its `panelDescription` to cover magnifier and
 reading. `VisualToolsSettingsPanel` delegates `onSave`, `isValid`, and activation refresh to the Reading
 section, so the category has one validation/save path. The reading save path applies presentation-safe
-changes (rate, colors, fonts, widths, ticker position) live through the controller; source-affecting
-options (`sourceCaretMode`, `maxSnapshotCharacters`, `returnToSourceOnStop`) take effect only when the
-next session starts.
+changes (rate, colors, fonts, widths, ticker position/full-screen Ticker, and full-screen Document
+Reader) live through the controller; source-affecting options (`sourceCaretMode`,
+`maxSnapshotCharacters`, `returnToSourceOnStop`) take effect only when the next session starts.
 
 ```ini
 [nvdaVisualTools]

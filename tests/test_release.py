@@ -222,11 +222,18 @@ class ManifestTests(unittest.TestCase):
 		):
 			self.assertIn(snippet, text)
 
-	def test_provider_releases_gdiplus(self):
+	def test_provider_uses_shared_render_service_without_gdiplus_termination(self):
 		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
 		text = provider.read_text(encoding="utf-8")
-		self.assertIn("gdiPlusInitialize", text)
-		self.assertIn("gdiPlusTerminate", text)
+		self.assertIn("renderService", text)
+		self.assertIn("acquireLease", text)
+		self.assertNotIn("gdiPlusTerminate", text)
+		self.assertNotIn("_gdiPlusTokenOwner", text)
+		service = ROOT / "addon/globalPlugins/nvdaVisualTools/renderService.py"
+		serviceText = service.read_text(encoding="utf-8")
+		self.assertIn("gdiPlusInitialize", serviceText)
+		self.assertNotIn("gdiPlusTerminate(", serviceText.replace("never calls gdiPlusTerminate()", ""))
+		self.assertIn("gdiPlusTerminateCalls", serviceText)
 
 	def test_highlighter_set_item_calls_have_required_arguments(self):
 		provider = ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
@@ -375,6 +382,112 @@ class ManifestTests(unittest.TestCase):
 		self.assertIn("suppressMagnifier", install)
 		self.assertIn("suppressHighlighter", install)
 
+	def test_single_visual_tools_category_embeds_reading_section(self):
+		plugin = (ROOT / "addon/globalPlugins/nvdaVisualTools/__init__.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertEqual(plugin.count("categoryClasses.append("), 1)
+		self.assertIn("VisualToolsSettingsPanel", plugin)
+		panels = (ROOT / "addon/globalPlugins/nvdaVisualTools/settingsPanels.py").read_text(
+			encoding="utf-8",
+		)
+		self.assertIn("readingSettingsPanel.ReadingSettingsSection", panels)
+		self.assertIn("Magnifier and reading settings", panels)
+		readingPanel = (
+			ROOT / "addon/globalPlugins/nvdaVisualTools/readingSettingsPanel.py"
+		).read_text(encoding="utf-8")
+		self.assertIn('label=_("Reading")', readingPanel)
+		self.assertIn("def isValid(self):", readingPanel)
+		self.assertIn("def onSave(self):", readingPanel)
+
+	def test_reading_config_spec_includes_fullscreen_keys(self):
+		text = (ROOT / "addon/globalPlugins/nvdaVisualTools/shared.py").read_text(encoding="utf-8")
+		readingSpec = text.split('"reading": {', 1)[1].split('HIGHLIGHTER_PROVIDER_SPEC', 1)[0]
+		self.assertGreaterEqual(readingSpec.count('"fullscreen": "boolean(default=false)"'), 2)
+
+	def test_reading_default_gestures_and_unbound_optional_commands(self):
+		plugin = ROOT / "addon/globalPlugins/nvdaVisualTools/__init__.py"
+		tree = ast.parse(plugin.read_text(encoding="utf-8"))
+		gestures = {}
+		scripts = set()
+		for node in ast.walk(tree):
+			if not isinstance(node, ast.FunctionDef):
+				continue
+			if not node.name.startswith("script_"):
+				continue
+			scripts.add(node.name)
+			for decorator in node.decorator_list:
+				if not isinstance(decorator, ast.Call):
+					continue
+				if not isinstance(decorator.func, ast.Name) or decorator.func.id != "script":
+					continue
+				for keyword in decorator.keywords:
+					if keyword.arg == "gesture" and isinstance(keyword.value, ast.Constant):
+						gestures[node.name] = keyword.value.value
+		self.assertEqual(gestures.get("script_toggleReadingInPlace"), "kb:NVDA+control+shift+h")
+		self.assertEqual(gestures.get("script_toggleReadingTicker"), "kb:NVDA+control+shift+b")
+		self.assertEqual(gestures.get("script_toggleReadingDocumentReader"), "kb:NVDA+control+shift+v")
+		self.assertEqual(gestures.get("script_toggleReadingPause"), "kb:NVDA+control+shift+enter")
+		self.assertEqual(gestures.get("script_stopReading"), "kb:NVDA+control+shift+x")
+		for optional in (
+			"script_nextReadingSentence",
+			"script_previousReadingSentence",
+			"script_nextReadingParagraph",
+			"script_previousReadingParagraph",
+			"script_increaseReadingRate",
+			"script_decreaseReadingRate",
+			"script_followReadingPosition",
+			"script_returnToReadingPosition",
+			"script_continueReadingAfterSnapshot",
+		):
+			self.assertIn(optional, scripts)
+			self.assertNotIn(optional, gestures)
+
+	def test_manifest_descriptions_mention_reading_and_locale_manifest_matches(self):
+		values = manifest_values()
+		self.assertIn("Read from Here", values["description"])
+		self.assertIn("Ticker", values["description"])
+		self.assertIn("Document Reader", values["description"])
+		csManifest = (ROOT / "addon/locale/cs/manifest.ini").read_text(encoding="utf-8")
+		self.assertIn("description", csManifest)
+		self.assertIn("Číst odtud", csManifest)
+		self.assertIn("Běžící řádek", csManifest)
+		self.assertIn("Čtečka dokumentů", csManifest)
+		self.assertEqual(set(manifest_values()), {"summary", "description", "changelog", "author", "url", "docFileName", "minimumNVDAVersion", "lastTestedNVDAVersion", "version", "name"})
+
+	def test_reading_privacy_no_content_logging_or_persistence(self):
+		readingDir = ROOT / "addon/globalPlugins/nvdaVisualTools/reading"
+		for path in list(readingDir.glob("*.py")) + [
+			ROOT / "addon/globalPlugins/nvdaVisualTools/readingSettingsPanel.py",
+		]:
+			text = path.read_text(encoding="utf-8")
+			self.assertNotIn("log.exception", text, path.name)
+			self.assertNotIn("print(", text, path.name)
+		forbidden = ("clipboard", "OpenClipboard", "SendInput", "ocr", "OCR")
+		for name in (
+			"controller.py",
+			"source.py",
+			"speech.py",
+			"inPlace.py",
+			"ticker.py",
+			"readerWindow.py",
+			"readingOverlay.py",
+			"model.py",
+			"settings.py",
+		):
+			text = (readingDir / name).read_text(encoding="utf-8")
+			self.assertNotRegex(text, r"(?m)^\s*(?:import|from)\s+_magnifier", name)
+			for token in forbidden:
+				self.assertNotIn(token, text, f"{name}: {token}")
+		# Session/document state is never persisted: only the static settings schema keys exist.
+		settingsText = (readingDir / "settings.py").read_text(encoding="utf-8")
+		for key in ("sessionId", "documentText", "bookmark", "caretPosition"):
+			self.assertNotIn(key, settingsText)
+		# installTasks tears down live reading/rendering before config restoration.
+		install = (ROOT / "addon/installTasks.py").read_text(encoding="utf-8")
+		self.assertIn("shutdownForRemoval", install)
+		self.assertIn("shared.getCoordinator()", install)
+
 
 class DocumentationTests(unittest.TestCase):
 	DOC_IDS = {
@@ -385,6 +498,9 @@ class DocumentationTests(unittest.TestCase):
 		"highlighting",
 		"highlight-settings",
 		"rules",
+		"reading",
+		"reading-commands",
+		"reading-settings",
 		"built-in",
 		"troubleshooting",
 		"limitations",
@@ -396,7 +512,7 @@ class DocumentationTests(unittest.TestCase):
 	REQUIRED_TEXT = {
 		"en": (
 			"Windows 10 or 11",
-			"2026.3.2",
+			"2026.3.3",
 			"NVDA+shift+w",
 			"Enable Visual Tools magnifier",
 			"Enable outline highlighting",
@@ -408,10 +524,30 @@ class DocumentationTests(unittest.TestCase):
 			"Priority",
 			"Magnifier tracking unavailable",
 			"200 ms",
+			"Read from Here",
+			"NVDA+control+shift+h",
+			"NVDA+control+shift+b",
+			"NVDA+control+shift+v",
+			"NVDA+control+shift+enter",
+			"NVDA+control+shift+x",
+			"Virtual reading",
+			"Reading highlight granularity",
+			"Ticker",
+			"Ticker position",
+			"Ticker speed (words per minute)",
+			"Full-screen Ticker",
+			"Document Reader",
+			"Full-screen Document Reader",
+			"Document Reader font",
+			"Document Reader foreground / background / highlight color (#RRGGBB)",
+			"Play/Pause",
+			"Manual",
+			"ReLive",
+			"Reading paused because the source changed.",
 		),
 		"cs": (
 			"Windows 10 nebo 11",
-			"2026.3.2",
+			"2026.3.3",
 			"NVDA+shift+w",
 			"Povolit lupu Vizuálních nástrojů",
 			"Povolit zvýrazňování obrysů",
@@ -423,6 +559,26 @@ class DocumentationTests(unittest.TestCase):
 			"Priorita",
 			"Sledování lupy není dostupné",
 			"200 ms",
+			"Číst odtud",
+			"NVDA+control+shift+h",
+			"NVDA+control+shift+b",
+			"NVDA+control+shift+enter",
+			"NVDA+control+shift+x",
+			"Virtuální čtení",
+			"Granularita zvýraznění čtení",
+			"Běžící řádek",
+			"Umístění běžícího řádku",
+			"Rychlost běžícího řádku (slova za minutu)",
+			"Běžící řádek na celou obrazovku",
+			"Čtečka dokumentů",
+			"NVDA+control+shift+v",
+			"Čtečka dokumentů na celou obrazovku",
+			"Písmo Čtečky dokumentů",
+			"zvýraznění Čtečky dokumentů (#RRGGBB)",
+			"Přehrát/Pozastavit",
+			"Ruční",
+			"ReLive",
+			"Čtení bylo pozastaveno, protože se změnil zdroj.",
 		),
 	}
 
@@ -476,6 +632,15 @@ class CatalogTests(unittest.TestCase):
 		pot = POT.read_text(encoding="utf-8")
 		self.assertIn('msgid "Magnifier tracking unavailable"', pot)
 
+	def test_czech_catalog_has_no_replacement_mark_corruption(self):
+		text = PO.read_text(encoding="utf-8")
+		self.assertNotIn("??", text)
+		segment = text.split('msgctxt "reading diagnostic speech"', 1)[1].split(
+			"#. Translators: Shown when the reading highlight color field is invalid.",
+			1,
+		)[0]
+		self.assertNotIn("?", segment)
+
 	def test_catalogs_match_and_cover_all_source_strings(self):
 		potEntries = _parse_po(POT)
 		poEntries = _parse_po(PO)
@@ -503,6 +668,40 @@ class CatalogTests(unittest.TestCase):
 
 
 class SecurityScanTests(unittest.TestCase):
+	def test_logaudit_exercises_all_reading_modes_with_unique_markers(self):
+		runner = (ROOT / "tools/logaudit/run.ps1").read_text(encoding="utf-8")
+		for token in (
+			"markerA",
+			"markerC",
+			"markerB",
+			"reading-probe-control.json",
+			"reading-probe.json",
+			"vtLogAuditProbe",
+		):
+			self.assertIn(token, runner)
+		probe = (
+			ROOT / "tools/logaudit/probe/globalPlugins/vtLogAuditProbe.py"
+		).read_text(encoding="utf-8")
+		for token in ("_stepA", "_stepC", "_stepB", "markersConsumed", "reading controller"):
+			self.assertIn(token, probe)
+		fixture = (ROOT / "tools/logaudit/fixture.ps1").read_text(encoding="utf-8")
+		self.assertIn("System.Windows.Forms.TextBox", fixture)
+		self.assertIn("Document Reader", fixture)
+
+	def test_live_ui_fixtures_declare_dpi_awareness(self):
+		# WinForms fixtures must match NVDA's DPI-awareness so screen coordinates, Edit
+		# boundingRects, and screenshot assertions agree at non-100% display scaling.
+		for relative in (
+			"tools/reading/text_fixture.ps1",
+			"tools/ticker/text_fixture.ps1",
+			"tools/reader/text_fixture.ps1",
+			"tools/logaudit/fixture.ps1",
+			"tools/m3/button.ps1",
+			"tools/m3/run.ps1",
+		):
+			text = (ROOT / relative).read_text(encoding="utf-8")
+			self.assertIn("SetProcessDPIAware", text, relative)
+
 	def test_forbidden_constructs(self):
 		hits = []
 		for path in (ROOT / "addon").rglob("*.py"):

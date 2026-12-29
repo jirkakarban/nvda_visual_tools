@@ -5,6 +5,7 @@ Add-Type @"
 using System;
 using System.Runtime.InteropServices;
 public class M3Focus {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
@@ -27,6 +28,7 @@ public class M3Focus {
   }
 }
 "@
+[M3Focus]::SetProcessDPIAware() | Out-Null
 $clicked = Join-Path $PSScriptRoot "clicked.txt"
 if (Test-Path $clicked) { Remove-Item $clicked -Force }
 $out = Join-Path $env:TEMP "opencode\nvda-m3"

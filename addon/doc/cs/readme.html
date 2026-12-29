@@ -6,9 +6,10 @@
 </head>
 <body>
 <h1>Vizuální nástroje</h1>
-<p>Doplněk Vizuální nástroje pro NVDA nabízí dvě nezávislé funkce: lupu na celou obrazovku a
-zvýrazňování obrysů objektů. Obě jsou postaveny na veřejných rozhraních Windows a NVDA. Rozhraní
-doplňku i tato příručka jsou dostupné v angličtině a češtině.</p>
+<p>Doplněk Vizuální nástroje pro NVDA nabízí nezávislé funkce: lupu na celou obrazovku,
+zvýrazňování obrysů objektů a asistivní čtení (Číst odtud, Běžící řádek a Čtečka dokumentů). Všechny jsou postavené na veřejných
+rozhraních Windows a NVDA. Rozhraní doplňku i tato příručka jsou dostupné v angličtině a
+češtině.</p>
 
 <p><strong>Opětovné otevření této příručky:</strong> v NVDA otevřete Nástroje → Katalog doplňků,
 přejděte na kartu <em>Nainstalované doplňky</em>, vyberte Vizuální nástroje a v nabídce akcí zvolte
@@ -24,6 +25,9 @@ dvakrát klikněte, případně použijte tlačítko s nabídkou akcí v podrobn
 <li><a href="#highlighting">Zvýrazňování obrysů</a></li>
 <li><a href="#highlight-settings">Nastavení zvýrazňování (Vizuální → Zvýraznění vizuálních nástrojů)</a></li>
 <li><a href="#rules">Pravidla obrysů</a></li>
+<li><a href="#reading">Čtení – Číst odtud, Běžící řádek a Čtečka dokumentů</a></li>
+<li><a href="#reading-commands">Příkazy čtení</a></li>
+<li><a href="#reading-settings">Nastavení čtení (Vizuální nástroje)</a></li>
 <li><a href="#built-in">Vestavěné funkce NVDA</a></li>
 <li><a href="#troubleshooting">Řešení potíží</a></li>
 <li><a href="#limitations">Omezení</a></li>
@@ -36,7 +40,7 @@ dvakrát klikněte, případně použijte tlačítko s nabídkou akcí v podrobn
 <h2 id="requirements">Požadavky a instalace</h2>
 <ul>
 <li>Windows 10 nebo 11.</li>
-<li>NVDA 2026.1 nebo novější (naposledy testováno s 2026.3.2).</li>
+<li>NVDA 2026.1 nebo novější (naposledy testováno s 2026.3.3).</li>
 <li>Doporučuje se instalovaná kopie NVDA. Přenosné kopie NVDA bez UIAccess nedokážou přemapovat
 vstup myši pro lupu, takže kliknutí v nich mohou být nepřesná.</li>
 </ul>
@@ -243,7 +247,11 @@ Přepínací příkazy sledování mění tato zaškrtávací políčka okamžit
 <td>Interval aktualizace (ms)</td>
 <td>30</td>
 <td>10–1000</td>
-<td>Jak často lupa obnovuje sledování a zvětšené zobrazení. Nižší hodnoty reagují rychleji a
+<td>Jak často lupa obnovuje sledování a zvětšené zobrazení. Sledování kurzoru myši vždy běží v tomto
+rytmu. Pozice zaměření, kurzoru, kontrolního kurzoru a objektu navigace se obnoví okamžitě, jakmile
+NVDA oznámí změnu, a jinak se kontrolují nejvýše pětkrát za sekundu (každých 200 ms), aby následovaly
+pohyb, který nevyvolá žádnou událost NVDA, například posouvání kolečkem myši; jednotlivá neobvykle
+pomalá operace dotazu na pozici na sekundu tuto kontrolu pozastaví. Nižší hodnoty reagují rychleji a
 používají více procesoru; vyšší hodnoty jsou úspornější.</td>
 </tr>
 <tr>
@@ -254,15 +262,6 @@ používají více procesoru; vyšší hodnoty jsou úspornější.</td>
 aktivní, příkazy filtru a sledování znovu spustí toto odpočítávání. Příkazy přiblížení, posunu,
 posunu k okraji, uložení nastavení nebo vypnutí lupy přehled ukončí. Po vypršení se obnoví
 předchozí přiblížení a oznámí se „Zpět na normální zobrazení“.</td>
-</tr>
-<tr>
-<td>Kontrola konfliktu</td>
-<td>Všechny kontroly</td>
-<td>Kontrola okna, Kontrola transformace, Všechny kontroly</td>
-<td>Jak doplněk před spuštěním zkontroluje konflikt s jinou lupou. <em>Kontrola okna</em> hledá
-okno lupy Windows; <em>Kontrola transformace</em> čte aktuální transformaci zvětšení na celou
-obrazovku; <em>Všechny kontroly</em> provádí obojí. Pokud zjistí konflikt, lupa odmítne spuštění a
-oznámí, že už může být spuštěná jiná zvětšovací aplikace.</td>
 </tr>
 <tr>
 <td>Ohlašovat chyby sledování</td>
@@ -277,11 +276,16 @@ zprávu oznámí.</td>
 </tbody>
 </table>
 
+<p>Doplněk vždy před spuštěním zkontroluje okno lupy Windows a přibližně každých pět sekund kontrolu
+opakuje i během běhu; bývalé nastavení <em>Kontrola konfliktu</em> s volbou <em>Kontrola
+transformace</em> bylo odebráno, protože čtení transformace zvětšení není možné bez narušení
+sdílené relace zvětšení. Uložené staré hodnoty se bezpečně ignorují.</p>
+
 <p><strong>Diagnostika</strong> je stavový řádek pouze pro čtení dole na panelu. Zobrazuje
 <code>Aktivní: ano/ne</code> (zda lupa doplňku právě běží), <code>Poslední chyba: žádná/zpráva</code>
 (poslední chyba spuštění nebo sledování, případně „žádná“) a <code>Kontrola konfliktu: …</code>
-(poslední výsledek kontroly konfliktu: Žádný, Zjištěna lupa Windows, Zjištěna transformace jiné
-lupy nebo Nelze zjistit). Aktualizuje se při otevření panelu, při přepnutí lupy a při uložení
+(poslední výsledek kontroly konfliktu: Žádný, Zjištěna lupa Windows nebo Nelze zjistit).
+Aktualizuje se při otevření panelu, při přepnutí lupy a při uložení
 nastavení.</p>
 
 <p><strong>Obnovit vestavěnou lupu a zvýraznění na obrazovce</strong> zastaví a vypne obě funkce
@@ -487,6 +491,298 @@ jako klíč průhlednosti; při zadání této barvy se pod polem barvy zobrazí
 mírně posune, aby zůstal viditelný. Obrysy jsou ostré, bez vyhlazování, a verze 1 kreslí pouze
 obrysy (bez výplně pozadí).</p>
 
+<h2 id="reading">Čtení – Číst odtud, Běžící řádek a Čtečka dokumentů</h2>
+<p>Vizuální nástroje nabízejí tři režimy čtení: <strong>Číst odtud</strong>,
+<strong>Běžící řádek</strong> a <strong>Čtečka dokumentů</strong>. Sdílejí
+stejnou počáteční pozici, odmítnutí chráněného textu, pravidla změn zdroje a přerušení clonou
+obrazovky nebo zabezpečenou plochou. Text
+zůstává v paměti procesu, nekopíruje se do schránky, neposílá se do OCR ani se neukládá na disk a
+kurzor zdroje se během čtení nepřesouvá. Vždy běží jen jeden režim čtení; gesto jiného režimu
+transakčně přepne režim z aktuální logické pozice, případně ponechá starý režim pozastavený,
+pokud příprava selže. Čtení používá pozici ve zdroji zachycenou při spuštění relace: pohyb kurzoru
+v režimu prohlížení nebo textového kurzoru, kliknutí či přesunutí fokusu jinam, změna okna
+v popředí nebo otevření nastavení či znovunačtení dokumentu tuto pozici zdroje zneplatní. Číst
+odtud a Běžící řádek se poté pozastaví a skryjí a NVDA oznámí
+„Čtení bylo pozastaveno, protože se změnil zdroj.“ Čtečka dokumentů místo toho pokračuje ve čtení
+uložené kopie a během čtení nahlas jednou oznámí „Zdroj se změnil; čtení pokračuje z uložené
+kopie.“; přepnutí, návrat a Pokračovat z takové relace selžou uzavřeným způsobem se zprávou o
+nedostupné pozici. Přepnutí režimu z zneplatněné relace oznámí
+„Pozice čtení již není dostupná. Zastavte čtení a spusťte ho znovu.“ Zastavte čtení, přesuňte se
+na novou pozici a spusťte režim znovu.</p>
+<p><strong>Číst odtud</strong> čte nahlas text v původní aplikaci a zvýrazňuje v místě
+aktuální slovo nebo větu. Fokus zůstává v aplikaci.</p>
+<ul>
+<li><strong>Počáteční pozice:</strong> rozbalený výběr textu se čte až do svého konce; jinak se
+použije aktuální pozice kurzoru, pokud poskytuje text; jinak se použije pozice NVDA pro čtení
+kurzorem pouze tehdy, když patří k aktuálnímu fokusu nebo dokumentu v popředí. Pokud žádná
+neposkytuje čitelný text, NVDA oznámí „Na aktuální pozici není dostupný žádný čitelný text.“</li>
+<li><strong>Chráněný text:</strong> pole s heslem a chráněná pole se odmítnou ještě před čtením
+textu se stejnou obecnou zprávou.</li>
+<li><strong>Dostupnost řeči:</strong> Číst odtud vyžaduje režim řeči NVDA mluvení, syntetizér
+schopný výstupu s fungujícími indexovými a dokončovacími zpětnými voláními a řeč, která není již
+pozastavená. Když řeč není dostupná, statický dialog s chybou vysvětlí omezení bez změny režimu
+řeči, stavu pozastavení nebo pozice ve zdroji.</li>
+<li><strong>Režim kurzoru zdroje:</strong> Virtuální čtení (výchozí) ponechává kurzor aplikace a čtecí
+kurzor NVDA beze změny. Sledovat kurzor zdroje volá veřejnou aktualizaci kurzoru rozsahu na
+hranicích bloků, aby aplikace normálně posouvala obsah; jakákoli jiná změna kurzoru se považuje za
+změnu zdroje a relaci pozastaví, místo aby byla ignorována.</li>
+<li><strong>Zvýraznění:</strong> uznané slovo nebo věta se zvýrazní plným nastavitelným obrysem;
+víceřádkové rozsahy vykreslí každý viditelný obdélník bez duplicit. Pokud syntetizér sloučí nebo
+vynechá zpětná volání hranic slov, relace přejde ke zvýrazňování celého aktuálního bloku a pro postup
+použije pouze dokončení bloku, místo aby odhadovala časování. Pokud poskytovatel vrátí
+obdélníky s nulovou výškou, použije se náhradní výška podle rozestupu řádků nebo metrik písma
+ovládacího prvku; když není použitelný obdélník, řeč pokračuje a omezení se oznámí jednou.</li>
+<li><strong>Sledování lupou:</strong> je-li zapnuté, lupa doplňku sleduje uznaný obdélník čtení na
+primárním displeji, včetně relativního režimu sledování myši. Ruční posun nebo přehled celé
+obrazovky zobrazení uzamkne, dokud nespustíte příkaz <em>Sleduje pozici čtení lupou</em> nebo
+nezačnete novou relaci čtení. Na sekundárním displeji čtení pokračuje bez sledování lupou a omezení
+se jednou oznámí.</li>
+<li><strong>Změny zdroje a soukromé plochy:</strong> události popředí, fokusu, kurzoru a načtení
+dokumentu relaci pozastaví, skryjí obrys a zneplatní pozici; explicitní obnovení poté oznámí, že
+pozice již není dostupná, a čistě zastaví. Clona obrazovky a zabezpečená plocha relaci přeruší,
+zruší pouze řeč vlastněnou čtením a uvolní prostředky čtení; čtení se nikdy neobnoví automaticky.</li>
+<li><strong>Webové stránky:</strong> Číst odtud, Běžící řádek a Čtečka dokumentů čtou zaměřenou
+stránku prostřednictvím textu režimu prohlížení NVDA. Ve Firefoxu, pokud byla NVDA spuštěna, když už
+stránka měla fokus, přepněte jednou fokus na jiné okno a zpět (nebo stránku znovu načtěte), aby NVDA
+připravila vyrovnávací paměť prohlížení; jinak není na aktuální pozici dostupný žádný čitelný
+text.</li>
+<li><strong>Rozsah:</strong> tato verze obsahuje Číst odtud, Běžící řádek a Čtečku dokumentů.</li>
+</ul>
+
+<h3>Běžící řádek</h3>
+<p><strong>Běžící řádek</strong> zobrazuje omezený snímek textu pouze v paměti jako jeden prostý
+vodorovný řádek v pevném pruhu, nebo na jednolitém pozadí přes celou obrazovku se svisle
+vycentrovaným řádkem, je-li zapnutý <em>Běžící řádek na celou obrazovku</em>. Překryv je průchozí
+pro kliknutí, nikdy nepřebírá fokus, nemá žádné ovládací prvky a Běžící řádek nepoužívá řeč, takže
+ho externí oznámení NVDA ani změny režimu řeči nepozastaví.</p>
+<ul>
+<li><strong>Spuštění a snímek:</strong> Běžící řádek určí počáteční pozici stejně jako Číst odtud,
+odmítne chráněný text před extrakcí a materializuje nejvýše nastavený maximální počet znaků
+snímku. Po dosažení limitu zůstane koncový bod zdroje v paměti a příkaz <em>Pokračovat po snímku</em>
+tam spustí novou generaci zdroje bez čtení nebo přesunu kurzoru aplikace.</li>
+<li><strong>Časování a vykreslování:</strong> pruh se posouvá stálou vodorovnou rychlostí: hodnota
+slov za minutu se převede na pixely za sekundu pomocí změřené průměrné šířky slova v aktuálním
+písmu (pět průměrných znaků a mezera) a doba zobrazení každého slova je úměrná jeho změřené šířce
+v pixelech plus následující mezeře, takže krátká i dlouhá slova se posouvají stejnou rychlostí.
+Posun řídí monotónní hodiny uplynulého času; tiky časovače nikdy neurčují vzdálenost, pozastavení
+zmrazí počátek uplynulého času a obnovení pokračuje ze zmrazené pozice. Šířky slov se omezeně měří
+a ukládají do mezipaměti pro hodiny a nativně ve vykreslovacím vlákně pro viditelný pruh a malý
+okraj dopředu; celý snímek se nikdy nerozkládá ani nevykresluje jako jeden řádek. Změny písma,
+velikosti a DPI displeje zneplatní měření a normální pruh se zarovná do pracovní plochy vybraného
+monitoru. V režimu Běžícího řádku na celou obrazovku překryv pokryje celé hranice vybraného monitoru
+barvou pozadí, ignoruje nastavení Umístění běžícího řádku a svisle vycentruje jediný posouvající se
+řádek. Dlouhá slova se ořezávají, nezmenšují.</li>
+<li><strong>Ovládání a sledování lupou:</strong> Pozastavit/obnovit zmrazí nebo pokračuje v posouvání;
+předchozí/další navigace resetuje počátek hodin na vybranou pozici; Zastavit uvolní pruh, snímek
+zdroje a prostředky vykreslování. Je-li zapnuté <em>Sledovat pozici čtení lupou</em>, lupa doplňku
+se ukotví k pevnému obdélníku pruhu nebo celoobrazovkového Běžícího řádku, nikoli k pohybujícímu se
+znaku. Ruční posun nebo přehled celé
+obrazovky zobrazení uzamkne, dokud nespustíte příkaz <em>Sleduje pozici čtení lupou</em> nebo
+nezačnete novou relaci čtení. Pruh na sekundárním displeji se zobrazí, ale sledování lupou jednou
+oznámí omezení pouze na primární displej.</li>
+<li><strong>Selhání:</strong> pokud nelze změřit žádné čitelné slovo, Běžící řádek odmítne spuštění
+nebo pruh skryje a pozastaví se statickou zprávou místo zobrazení neumístěného nebo předstíraného
+pruhu. Události popředí, fokusu, kurzoru a načtení dokumentu stále zneplatní uložený zdroj a relaci
+pozastaví; Clona obrazovky a zabezpečená plocha relaci přeruší a uvolní její prostředky čtení.</li>
+</ul>
+
+<h3>Čtečka dokumentů</h3>
+<p><strong>Čtečka dokumentů</strong> otevře běžné, měnitelné okno, které není vždy navrchu, se
+statickým lokalizovaným názvem, pouze pro čtení určenou textovou plochou, viditelným stavem čtení a
+označenými tlačítky Přehrát/Pozastavit, Zastavit, Předchozí, Další, Pomaleji, Rychleji a Zavřít.
+Je-li zapnutá <em>Čtečka dokumentů na celou obrazovku</em>, stejné dostupné okno a ovládací prvky
+vyplní displej v celoobrazovkovém režimu, aby omezily rušivé okolí; přepnutí nastavení za běhu
+přepíná mezi normálním a celoobrazovkovým zobrazením a ponechá fokus ve čtečce. Klávesa Escape
+zavře čtečku, když má fokus její okno nebo ovládací prvek. Po otevření čtečka převezme fokus;
+zavření okno zničí, uvolní snímek a obnoví fokus do zdrojového okna pouze tehdy, když čtečka fokus
+měla, zdroj je stále platný a v očekávaném kontextu popředí je přítomno stejné zdrojové
+okno/aplikace.</p>
+<ul>
+<li><strong>Strukturovaný snímek:</strong> omezený snímek čte pouze povolená strukturní pole z
+veřejných dat NVDA <code>getTextWithFields</code>: odstavce, úrovně nadpisů, položky seznamu a
+buňky tabulek se degradují na čitelné bloky. Formátování, cíle odkazů a vložené objekty se ignorují
+a nikdy se neaktivují; veškerý text zůstává prostým textem. Když struktura chybí nebo je poškozená,
+snímek se bezpečně degraduje na odstavce bez ztráty textu. Pro Čtečku dokumentů platí také limit
+znaků snímku a příkaz <em>Pokračovat po snímku</em>.</li>
+<li><strong>Automatický režim:</strong> je-li zapnuté <em>Číst Čtečku dokumentů nahlas, když je řeč
+dostupná</em> a režim řeči NVDA mluvení s použitelným syntetizérem a zpětnými voláními je dostupný,
+čtečka předčítá snímek blok po bloku. Uznané slovo zvýrazní atributy textu (nikdy pohybujícím se
+výběrem), a když jsou zpětná volání slov sloučená nebo nedostupná, zvýrazní celý aktuální blok;
+automatické posouvání při zapnutí udržuje aktuální rozsah viditelný. Otevření čtečky se samo
+nepozastaví vlastním oznámením fokusu. Externí řeč pozastaví automatické čtení u zmrazeného
+zvýraznění bez zrušení této řeči; explicitní Přehrát znovu ověří dostupnost řeči a pokračuje od
+uznaného slova. Změna režimu řeči nebo syntetizéru během relace přepne čtečku na Ruční režim na
+posledním uznaném rozsahu bez automatického spuštění řeči.</li>
+<li><strong>Ruční režim:</strong> když je řeč vypnutá, nedostupná, v režimu jiném než mluvení, již
+pozastavená nebo používá nepodporovaný či tichý syntetizér, čtečka se otevře staticky v Ručním
+režimu s viditelným stavem Ruční. Přehrát/Pozastavit, Pomaleji, Rychleji, automatické zvýrazňování
+a automatické posouvání jsou vypnuté. Tlačítka Předchozí/Další a běžná navigace kurzoru v textu
+čtečky explicitně přesouvají sdílenou pozici čtečky; neexistují žádné vizuální hodiny, předstírané
+přehrávání ani odhadovaný postup. Návrat řeči do režimu mluvení nikdy automaticky nespustí řeč; pro
+čtení nahlas restartujte čtečku nebo přepněte režim. V Ručním režimu přepnutí na Číst odtud vyžaduje
+použitelnou řeč, jinak zůstane otevřená čtečka beze změny.</li>
+<li><strong>Přepínání a fokus:</strong> gesta tří režimů přepínají z aktuální logické pozice (uznané
+slovo u režimů Číst odtud a Čtečka dokumentů s řečí, vizuální slovo u Běžícího řádku, explicitní
+kurzor nebo odstavec u ruční Čtečky dokumentů). Přepnutí připraví nový režim před potvrzením; při
+selhání mapování nebo přípravy zůstane starý režim otevřený a pozastavený na stejné pozici, kromě
+přepnutí z ruční Čtečky dokumentů na Číst odtud bez použitelné řeči, které ponechá čtečku beze
+změny. Čtečka zůstane otevřená, pokud se změní nebo zavře zdrojový kontext, zatímco návrat do zdroje
+a přepnutí mezi režimy selžou bezpečně, protože generace zdroje již není platná. Samostatné
+nastavení <em>Po zastavení se vrátit na pozici čtení</em> použije aktuální uznané nebo explicitní
+slovo čtečky.</li>
+<li><strong>Lupa a zvýrazňování:</strong> Čtečka dokumentů je běžné okno již škálované nastavením
+písma a zůstává vystavené aktivní celoobrazovkové lupě jako každé jiné okno; nepožaduje výjimku z
+transformace OS pro jednotlivá okna. Nepoužívá sdílené vykreslování čtení, takže nepotlačuje
+vestavěné Zvýraznění na obrazovce.</li>
+</ul>
+
+<h3 id="reading-commands">Příkazy čtení</h3>
+<p>Všechny příkazy jsou uvedené v dialogu NVDA Klávesové příkazy v kategorii „Vizuální nástroje“.
+V tabulce jsou výchozí gesta; příkazům bez výchozího gesta můžete gesto přiřadit tam.</p>
+<table>
+<thead>
+<tr><th scope="col">Příkaz</th><th scope="col">Výchozí gesto</th><th scope="col">Co dělá</th></tr>
+</thead>
+<tbody>
+<tr>
+<td>Spustí nebo zastaví Číst odtud</td>
+<td><kbd>NVDA+control+shift+h</kbd></td>
+<td>Spustí Číst odtud na aktuální pozici nebo zastaví aktivní relaci Číst odtud. H znamená anglické
+Here (odtud).</td>
+</tr>
+<tr>
+<td>Spustí nebo zastaví Běžící řádek</td>
+<td><kbd>NVDA+control+shift+b</kbd></td>
+<td>Spustí Běžící řádek na aktuální pozici, přepne na Běžící řádek nebo zastaví aktivní relaci
+Běžícího řádku. B znamená Běžící řádek (anglické Bar).</td>
+</tr>
+<tr>
+<td>Spustí nebo zastaví Čtečku dokumentů</td>
+<td><kbd>NVDA+control+shift+v</kbd></td>
+<td>Otevře Čtečku dokumentů na aktuální pozici (Automaticky nebo Ručně podle dostupnosti řeči a
+nastavení), přepne na ni nebo zavře aktivní relaci Čtečky dokumentů. V znamená anglické Viewer
+(prohlížeč).</td>
+</tr>
+<tr>
+<td>Pozastaví nebo obnoví čtení</td>
+<td><kbd>NVDA+control+shift+enter</kbd></td>
+<td>Pozastaví nebo obnoví řeč automatického čtení, případně zmrazí a obnoví posouvání Běžícího
+řádku na aktuálním vizuálním slově. Ruční Čtečka dokumentů nemá přehrávání, které by šlo
+pozastavit.</td>
+</tr>
+<tr>
+<td>Zastaví čtení</td>
+<td><kbd>NVDA+control+shift+x</kbd></td>
+<td>Zastaví čtení, zavře okno čtečky, zruší pouze řeč vlastněnou čtením, uvolní obrys a pruh
+Běžícího řádku, zruší sledování lupou a zlikviduje extrahovaný text.</td>
+</tr>
+<tr>
+<td>Přejde na předchozí / další větu čtení</td>
+<td>Bez výchozího gesta</td>
+<td>Posune logickou pozici čtení o větu a zachová stav pozastaveno nebo přehrává se.</td>
+</tr>
+<tr>
+<td>Přejde na předchozí / další odstavec čtení</td>
+<td>Bez výchozího gesta</td>
+<td>Posune logickou pozici čtení o odstavec a zachová stav pozastaveno nebo přehrává se.</td>
+</tr>
+<tr>
+<td>Zvýší / sníží rychlost řeči při čtení</td>
+<td>Bez výchozího gesta</td>
+<td>Upraví omezenou rychlost čtení (50–200 %) pro nové bloky čtení bez změny nastavené rychlosti
+syntetizéru NVDA; když je aktivní Běžící řádek, upraví místo toho jeho rychlost ve slovech za minutu.</td>
+</tr>
+<tr>
+<td>Sleduje pozici čtení lupou</td>
+<td>Bez výchozího gesta</td>
+<td>Zruší uzamčení ručního posunu nebo přehledu a znovu nasměruje lupu doplňku na uznaný obdélník
+čtení nebo pevný pruh Běžícího řádku.</td>
+</tr>
+<tr>
+<td>Vrátí se na aktuální pozici čtení ve zdroji</td>
+<td>Bez výchozího gesta</td>
+<td>Podle možností přesune kurzor zdroje na aktuální slovo nebo větu čtení (u Běžícího řádku na
+aktuální vizuální slovo), pokud je generace zdroje stále platná.</td>
+</tr>
+<tr>
+<td>Pokračovat po snímku</td>
+<td>Bez výchozího gesta</td>
+<td>Když snímek Běžícího řádku nebo Čtečky dokumentů dosáhl limitu znaků, spustí novou generaci
+zdroje z uloženého koncového bodu bez dotyku kurzoru aplikace; není dostupné, když je koncový bod
+zastaralý nebo žádný další snímek neexistuje.</td>
+</tr>
+</tbody>
+</table>
+<p>Nativní pozastavení a obnovení klávesou Shift a zastavení řeči klávesou Control v NVDA zůstávají
+beze změny. Pokud je použijete během čtení, relace čtení se konzistentně pozastaví a vyžaduje
+explicitní obnovení. Nesouvisející oznámení NVDA nebo řeč jiného doplňku čtení pozastaví bez
+zrušení této externí řeči; explicitní obnovení znovu převezme vlastnictví řeči čtení.</p>
+
+<h3 id="reading-settings">Nastavení čtení (Vizuální nástroje)</h3>
+<p>Sekce Čtení je vložená do stávající kategorie <strong>Nastavení → Vizuální nástroje</strong>
+pod možnostmi lupy. Obsahuje tyto ovládací prvky:</p>
+<table>
+<thead>
+<tr><th scope="col">Nastavení</th><th scope="col">Výchozí</th><th scope="col">Popis</th></tr>
+</thead>
+<tbody>
+<tr><td>Sledovat pozici čtení lupou</td><td>Zapnuto</td><td>Během aktivní relace čtení směruje
+lupu doplňku na aktivní cíl čtení (obrys nebo pevný pruh Běžícího řádku).</td></tr>
+<tr><td>Režim kurzoru zdroje</td><td>Virtuální čtení</td><td>Virtuální čtení ponechává kurzor aplikace
+beze změny; Sledovat kurzor zdroje ho podle možností aktualizuje na hranicích bloků.</td></tr>
+<tr><td>Po zastavení se vrátit na pozici čtení</td><td>Vypnuto</td><td>Podle možností přesune
+kurzor zdroje na aktuální pozici čtení po normálním zastavení uživatelem; nikdy po chybě,
+přerušení nebo zneplatnění zdroje.</td></tr>
+<tr><td>Maximální počet znaků snímku</td><td>250 000</td><td>Omezuje materializované snímky pro
+Běžící řádek a Čtečku dokumentů, od 1 000 do 500 000 znaků.</td></tr>
+<tr><td>Rychlost řeči při čtení (procenta)</td><td>100</td><td>Omezená rychlost 50–200 %
+použitá na nové bloky čtení.</td></tr>
+<tr><td>Granularita zvýraznění čtení</td><td>Slovo</td><td>Slovo, Věta nebo Žádné. Žádné uvolní
+obrys čtení a nepotlačí vestavěné Zvýraznění na obrazovce.</td></tr>
+<tr><td>Barva / šířka zvýraznění čtení</td><td>#FFFF00 / 3 px</td><td>Plný styl obrysu použitý
+pro Číst odtud.</td></tr>
+<tr><td>Umístění běžícího řádku</td><td>Dole</td><td>Nahoře, Dole nebo Uprostřed pracovní plochy
+vybraného monitoru. V režimu Běžícího řádku na celou obrazovku se ignoruje.</td></tr>
+<tr><td>Monitor běžícího řádku</td><td>Monitor zdroje</td><td>Monitor zdroje sleduje monitor
+zdrojové aplikace; Hlavní monitor vždy používá pracovní plochu primárního displeje (nebo celé
+hranice v režimu Běžícího řádku na celou obrazovku).</td></tr>
+<tr><td>Běžící řádek na celou obrazovku (řádek uprostřed na jednolitém pozadí)</td><td>Vypnuto</td><td>Vyplní
+vybraný monitor barvou pozadí Běžícího řádku a posouvá jediný řádek svisle vycentrovaný na obrazovce;
+překryv zůstává průchozí pro kliknutí a nepřebírá fokus.</td></tr>
+<tr><td>Rychlost běžícího řádku (slova za minutu)</td><td>120</td><td>Stálá rychlost vizuálního
+posouvání od 20 do 1000 slov za minutu; převádí se na pixely za sekundu pomocí změřené průměrné
+šířky slova v daném písmu.</td></tr>
+<tr><td>Interval aktualizace běžícího řádku (ms)</td><td>33</td><td>Kadence překreslování od 20 do
+60 ms; neovlivňuje rychlost posouvání, kterou řídí uplynulý čas.</td></tr>
+<tr><td>Písmo běžícího řádku / velikost písma (pt)</td><td>Segoe UI / 36</td><td>Nainstalovaná
+rodina písem a velikost od 8 do 200 pt; měření se obnoví při změně písma nebo DPI.</td></tr>
+<tr><td>Barva textu / pozadí běžícího řádku</td><td>#FFFFFF / #000000</td><td>Barvy #RRGGBB pro
+prostý jednořádkový pruh.</td></tr>
+<tr><td>Číst Čtečku dokumentů nahlas, když je řeč dostupná</td><td>Zapnuto</td><td>Je-li vypnuto,
+Čtečka dokumentů se vždy otevře staticky v Ručním režimu; běhový přepis toto nastavení nepřepíše.</td></tr>
+<tr><td>Automaticky posouvat Čtečku dokumentů při automatickém čtení</td><td>Zapnuto</td><td>Při
+aktualizaci zvýraznění slova atributy textu posune zobrazení čtečky na uznané slovo; v Ručním režimu
+nemá vliv.</td></tr>
+<tr><td>Čtečka dokumentů na celou obrazovku</td><td>Vypnuto</td><td>Otevře a zobrazí Čtečku
+dokumentů v celoobrazovkovém režimu, aby omezila rušivé okolí; ovládací prvky, stav, Escape a chování
+fokusu zůstávají beze změny a nastavení se použije živě na otevřenou čtečku.</td></tr>
+<tr><td>Písmo Čtečky dokumentů / velikost písma (pt)</td><td>Segoe UI / 28</td><td>Nainstalovaná</td>
+rodina písem a velikost od 8 do 200 pt pro textovou plochu čtečky.</td></tr>
+<tr><td>Barva textu / pozadí / zvýraznění Čtečky dokumentů (#RRGGBB)</td><td>#000000 / #FFFFFF /
+#FFFF00</td><td>Barvy textu, pozadí a automatického zvýraznění slova čtečky ve formátu
+#RRGGBB.</td></tr>
+</tbody>
+</table>
+<p>Změny vzhledu (rychlost, barvy, šířka, granularita, sledování, vzhled, umístění, monitor,
+rychlost a interval aktualizace Běžícího řádku, Běžící řádek na celou obrazovku a vzhled, písmo,
+automatické posouvání, Čtečka dokumentů na celou obrazovku a přepis řeči Čtečky dokumentů) se použijí
+živě na aktivní relaci. Možnosti ovlivňující zdroj (režim kurzoru zdroje, limit snímku a návrat po zastavení) se
+projeví při spuštění další relace. Nastavení čtení se při načtení validují; neplatné hodnoty se
+nahradí výchozími po jednotlivých polích s omezeným statickým varováním. Relace čtení ani obsah
+dokumentu se nikdy neukládají do konfigurace a čtení se nikdy nespustí automaticky po restartu
+NVDA, přepnutí profilu, znovunačtení doplňku ani po opuštění zabezpečené plochy. Diagnostika hlásí
+pouze stav, režim, stav řeči, identifikátory chyb a počty – nikdy text ani názvy aplikací.</p>
+
 <h2 id="built-in">Vestavěné funkce NVDA</h2>
 <p>Každá funkce doplňku nezávisle nahrazuje odpovídající vestavěnou funkci NVDA pro aktuální
 relaci:</p>
@@ -498,6 +794,11 @@ odebrání doplňku. Když je lupa doplňku vypnutá, příkazy lupy se předáv
 na obrazovce NVDA a pro relaci dočasně vypne jeho nastavení. Vestavěné nastavení se obnoví při
 vypnutí zvýrazňování doplňku, odebrání doplňku nebo pokud se zvýrazňování doplňku nepodaří
 spustit. Vždy běží jen jedno zvýrazňování.</li>
+<li><strong>Obrys Číst odtud:</strong> dokud je aktivní viditelné zvýraznění čtení, vestavěné
+Zvýraznění na obrazovce je potlačené a po skončení se obnoví. Zvýrazňování objektů a čtení sdílejí
+jedno vykreslování obrysů; uvolnění jednoho zdroje neobnoví vestavěnou funkci, dokud zůstává aktivní
+jiný vizuál doplňku. Číst odtud s granularitou Žádné a Čtečka dokumentů sdílené vykreslování obrysů
+nepoužívají; Běžící řádek ho používá, dokud je jeho pruh viditelný.</li>
 </ul>
 <p>Vestavěná nastavení NVDA se převzetím nikdy trvale nevypnou; doplněk si pamatuje, zda byla
 každá vestavěná funkce před převzetím zapnutá. Pokud vestavěnou lupu nebo Zvýraznění na obrazovce
@@ -532,12 +833,22 @@ podmínku: jiný cíl, role, aplikace nebo třída okna zabrání shodě. Cíl M
 2026.3 nebo novější. <em>Skrýt další obrys kurzoru v editačních polích</em> záměrně skrývá obrysy
 kurzoru uvnitř zaměřených editačních polí. Pokud se zvýrazňování doplňku nepodaří spustit, NVDA
 obnoví vestavěné Zvýraznění na obrazovce a oznámí to.</li>
-<li><strong>Obrysy zaostávají za posouváním.</strong> Obrysy se znovu kontrolují přibližně desetkrát
-za sekundu (každých 100 ms), takže posouvání a jiný pohyb sledují s prodlevou kolem 0,1 s; velmi
-rychlý nebo animovaný pohyb může krátce zaostávat.</li>
+<li><strong>Obrysy zaostávají za posouváním.</strong> Pokud se obsah pohybuje, obrysy se znovu
+kontrolují přibližně desetkrát za sekundu (každých 100 ms), takže posouvání a jiný pohyb sledují s
+prodlevou kolem 0,1 s; velmi rychlý nebo animovaný pohyb může krátce zaostávat. Pokud se nic
+nehýbe, interval kontroly se automaticky prodlouží až na 400 ms a šetří zdroje; jakýkoli pohyb nebo
+událost NVDA ho okamžitě vrátí na 100 ms, takže první krok kolečka po dlouhé pauze může trvat až
+asi 0,4 s, než ho obrysy následují.</li>
 <li><strong>Funkce není po instalaci nebo změně jazyka dostupná.</strong> Po instalaci nebo povolení
 doplňku restartujte NVDA, jak výzva uvádí; změna jazyka rozhraní NVDA také vyžaduje restart. Pokud
 je doplněk v Katalogu doplňků zakázaný, povolte ho a restartujte NVDA.</li>
+<li><strong>Zkratka čtení nic nedělá.</strong> Gesta Vizuálních nástrojů jsou gesta NVDA, ale jiný
+software může fyzické klávesy zachytit dřív, než je NVDA obdrží. Například AMD Radeon Software
+ReLive ve výchozím nastavení používá Ctrl+Shift+R (a další zkratky Ctrl+Shift+písmeno), Microsoft
+Teams může obsadit Ctrl+Shift+Space a jiné doplňky NVDA mohou používat stejná gesta
+NVDA+control+shift. V režimu nápovědy ke vstupu NVDA ověřte, zda NVDA kombinaci vidí, poté zkratku
+vymažte nebo změňte v konfliktní aplikaci, případně přiřaďte příkazu Vizuálních nástrojů jiné gesto
+v Nabídka NVDA → Předvolby → Klávesové příkazy → Vizuální nástroje.</li>
 </ul>
 
 <h2 id="limitations">Omezení</h2>
@@ -545,8 +856,10 @@ je doplněk v Katalogu doplňků zakázaný, povolte ho a restartujte NVDA.</li>
 <li>Pouze zobrazení na celou obrazovku; pevné, ukotvené a zobrazení s čočkou nejsou implementované.
 Příkaz Přepnout zobrazení lupy tuto skutečnost oznámí a doporučí vypnout lupu Vizuálních nástrojů
 pro použití jiných vestavěných zobrazení.</li>
-<li>Lupa v této verzi sleduje primární obrazovku. Na sekundárních obrazovkách s jiným měřítkem
-zobrazení mohou být obrysy umístěné nesprávně; doporučuje se stejné měřítko na všech obrazovkách.</li>
+<li>Lupa v této verzi sleduje primární obrazovku. Když sledovaná pozice přejde na jinou obrazovku,
+lupa jednou oznámí, že zobrazuje pouze primární obrazovku. Na sekundárních obrazovkách s jiným
+měřítkem zobrazení mohou být obrysy umístěné nesprávně; doporučuje se stejné měřítko na všech
+obrazovkách.</li>
 <li>Přenosné kopie NVDA bez UIAccess nedokážou přemapovat vstup myši pro lupu; kliknutí mohou být
 nepřesná. Doporučuje se instalovaná kopie NVDA.</li>
 <li>Vyhlazování hran ani písma není k dispozici; zvýrazňování kreslí pouze ostré obrysy bez výplně
@@ -559,32 +872,60 @@ nepodporované plochy aplikací) nemusí obrysy zobrazit.</li>
 <li>Cíl Matematika a obrysy matematické navigace vyžadují NVDA 2026.3 nebo novější; v NVDA 2026.1
 a 2026.2 cíl Matematika nemá účinek. Obrysy matematiky sledují kurzor v režimu prohlížení a při
 pohybu uvnitř matematického výrazu se aktualizují okamžitě.</li>
-<li>Zjišťování lupy Windows je nejlepší snaha (kontrola okna a/nebo čtení transformace zvětšení
-podle nastavení Kontrola konfliktu); pokud se zjistí konfliktní lupa, doplněk odmítne spuštění, aby
-nevznikl konflikt.</li>
-<li>Ostatní doplňky lupy nejsou zvlášť koordinované. Podle nastavení Kontrola konfliktu se kontroluje
-pouze okno lupy Windows a/nebo aktivní transformace zvětšení. Pokud dva doplňky lupy kolidují nebo
-sdílejí gesta, jeden zakažte nebo přeřiďte gesta v Klávesových příkazech.</li>
+<li>Zjišťování lupy Windows je nejlepší snaha a používá kontrolu okna lupy Windows, a to jak před
+spuštěním, tak přibližně každých pět sekund během běhu lupy doplňku. Pokud se zjistí konflikt,
+doplněk odmítne spuštění – nebo běžící lupu bezpečně zastaví s oznámením – aby se dvě lupy
+nepřely o sdílenou transformaci. Samotné čtení transformace zvětšení není možné bez narušení
+sdílené relace zvětšení, proto byla bývalá kontrola transformace odebrána.</li>
+<li>Ostatní doplňky lupy nejsou zvlášť koordinované; kontroluje se pouze okno lupy Windows. Pokud
+dva doplňky lupy kolidují nebo sdílejí gesta, jeden zakažte nebo přeřiďte gesta v Klávesových
+příkazech.</li>
 <li>Výchozí gesta posunu obsahují klávesu Alt; stejně jako u jiných zkratek s Alt mohou zavřít
 otevřenou nabídku aplikace. V případě potřeby zvolte jiná gesta v Klávesových příkazech.</li>
-<li>Obrysy se znovu kontrolují přibližně desetkrát za sekundu; extrémně rychlý nebo animovaný
+<li>Obrysy se znovu kontrolují přibližně desetkrát za sekundu, pokud se obsah pohybuje; když se nic
+nemění, interval kontroly se automaticky prodlouží až na 400 ms. Extrémně rychlý nebo animovaný
 pohyb může krátce zaostávat.</li>
 <li>Clona obrazovky: lupu nelze spustit, dokud je Clona obrazovky aktivní. Pokud se Clona obrazovky
 zapne během běhu lupy, lupa se zastaví bez resetování sdíleného stavu zvětšení a po vypnutí Clony
 obrazovky se automaticky znovu spustí (pokud je stále povolená). Obrysy zvýraznění se během aktivní
 Clony obrazovky skryjí a po jejím vypnutí se vrátí. Obě funkce se na zabezpečené ploše pozastaví a
 poté pokračují.</li>
+<li>Čtení: Číst odtud spoléhá na obecná rozhraní NVDA pro text a řeč. Zdroje, které neposkytují
+čitelný text (obrázky, plátna, nepřístupné aplikace), se oznámí jako nedostupné; neexistuje náhrada
+pomocí OCR. Mluvený postup závisí na tom, zda syntetizér dodává spolehlivá indexová a dokončovací
+zpětná volání; bez nich se automatické čtení odmítne. Nepřátelský nebo zaseknutý poskytovatel
+aplikace může stále zablokovat hlavní vlákno NVDA, protože veřejná volání TextInfo jsou
+kooperativní. Číst odtud a Běžící řádek ponechávají fokus v aplikaci; Čtečka dokumentů je běžné
+orámované okno, které po otevření převezme fokus. Běžící řádek je pouze vizuální, potřebuje
+měřitelné slovo pro zvolené písmo a při nemožnosti vykreslit čitelný úsek se pozastaví se statickou
+zprávou. Struktura Čtečky dokumentů závisí na tom, co zdroj poskytuje přes getTextWithFields;
+nepodporované odkazy, vložené objekty a struktura se degradují na prostý text nebo odstavce a
+nepodporovaná automatická řeč přejde do statického Ručního režimu bez vymýšlení časování. Limit
+snímku se dodržuje; pro další čtení použijte Pokračovat po snímku.</li>
+<li>Sledování čtení lupou (jak obrys Číst odtud, tak pevný pruh Běžícího řádku) je dostupné pouze
+na primárním displeji. Na sekundárním displeji čtení a pruh pokračují, ale lupa nesleduje cíl
+čtení.</li>
 </ul>
 
 <h2 id="privacy">Soukromí a zabezpečení</h2>
 <ul>
-<li>Žádný přístup k síti, telemetrie, automatické aktualizace ani ukládání snímků obrazovky na
+<li>Žádný přístup k síti, telemetrie, automatické aktualizace, OCR ani ukládání snímků obrazovky na
 disk.</li>
 <li>Okna obrysů propouštějí kliknutí, nikdy nepřebírají fokus a při zastavení poskytovatele se
-skryjí nebo zničí. Lupa se pozastaví na zabezpečené ploše a obrysy zvýraznění jsou tam
-pozastavené.</li>
+skryjí nebo zničí. Číst odtud používá stejný obrys propouštějící kliknutí, který nepřebírá fokus, a
+Běžící řádek prostý průchozí pruh bez ovládacích prvků. Čtečka dokumentů je zřetelně pojmenované běžné orámované okno se
+standardními ovládacími prvky. Lupa se pozastaví
+na zabezpečené ploše a obrysy zvýraznění jsou tam pozastavené. Čtení se také přeruší na zabezpečené
+ploše a při aktivní Cloně obrazovky.</li>
+<li>Text v polích s heslem a chráněných polích se odmítne před přečtením. Extrahovaný a vyslovený
+text čtení zůstává jen v paměti procesu a při zastavení se uvolní; nikdy se nezapisuje do
+konfigurace ani do protokolů doplňku. Diagnostika obsahuje jen stav, režim, stav řeči,
+identifikátory chyb a počty.</li>
 <li>Konfigurace se načítá defenzivně; poškozené hodnoty se nahradí výchozími.</li>
-<li>Doplněk neukládá ani nepřenáší obsah obrazovky; diagnostika uchovává jen chybovou zprávu.</li>
+<li>Doplněk neukládá ani nepřenáší obsah obrazovky; diagnostika lupy uchovává jen statickou
+chybovou zprávu. Všimněte si, že jádro NVDA může při hlasitosti protokolu IO samo zapisovat
+vyslovované řetězce, když mluví NVDA nebo jakýkoli doplněk; při čtení citlivého obsahu nezapínejte
+protokolování na úrovni IO.</li>
 </ul>
 <p>Případné bezpečnostní zranitelnosti hlaste soukromě podle pokynů v souboru
 <a href="https://github.com/jirkakarban/nvda_visual_tools/blob/master/SECURITY.md">SECURITY.md</a>
@@ -593,8 +934,10 @@ projektu. Do hlášení nevkládejte obsah obrazovky ani jiné soukromé údaje.
 <h2 id="uninstall">Odinstalace a obnovení vestavěného chování</h2>
 <p>Doplněk odeberete tak, že otevřete Nabídka NVDA → Nástroje → Katalog doplňků, přejdete na kartu
 <em>Nainstalované doplňky</em>, vyberete Vizuální nástroje, v nabídce akcí zvolíte <em>Odebrat</em> a
-po výzvě restartujete NVDA. Odebrání obnoví nastavení vestavěné lupy a Zvýraznění na obrazovce ze
-snímku pořízeného při převzetí a odstraní uložené nastavení doplňku.</p>
+po výzvě restartujete NVDA. Odebrání zastaví případnou aktivní relaci čtení, uvolní řeč čtení,
+prostředky lupy a vykreslování, zničí okna obrysů, obnoví nastavení vestavěné lupy a Zvýraznění na
+obrazovce ze snímku pořízeného při převzetí a odstraní uložené nastavení doplňku (včetně nastavení
+čtení).</p>
 <p>Funkce doplňku vypnete bez odebrání zrušením zaškrtnutí příslušných políček. Chcete-li obě
 funkce vypnout a okamžitě obnovit vestavěnou lupu a Zvýraznění na obrazovce NVDA, použijte
 <em>Obnovit vestavěnou lupu a zvýraznění na obrazovce</em> v Nastavení → Vizuální nástroje; obě

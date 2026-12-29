@@ -96,7 +96,9 @@ class MagnifierSettingsTests(unittest.TestCase):
 		self.assertEqual(settings.updateIntervalMs, 30)
 		self.assertEqual(settings.overviewIdleMs, 5000)
 		self.assertTrue(settings.announceTrackingFailure)
-		self.assertEqual(settings.conflictCheck, "all")
+		# Every stored value normalizes to the window check; the legacy transform probe
+		# could not work without disturbing the shared magnification session.
+		self.assertEqual(settings.conflictCheck, "window")
 		self.assertEqual(settings.lastError, "")
 
 	def test_raw_and_invalid_values_are_parsed_and_clamped(self):
@@ -123,6 +125,14 @@ class MagnifierSettingsTests(unittest.TestCase):
 		self.assertEqual(settings.overviewIdleMs, 60000)
 		self.assertEqual(settings.panStepPercent, 1)
 		self.assertEqual(settings.lastError, "123")
+
+	def test_legacy_conflict_check_values_normalize_to_window(self):
+		# The transform probe never worked (it requires MagInitialize, which would disturb
+		# the shared magnification session), so every stored value maps to the window scan.
+		for legacy in ("all", "transform", "process", "window", "bogus"):
+			configModule.conf["nvdaVisualTools"]["magnifier"] = {"conflictCheck": legacy}
+			settings = settingsModule.MagnifierSettings()
+			self.assertEqual(settings.conflictCheck, "window", legacy)
 
 	def test_setters_clamp_and_save(self):
 		settings = settingsModule.MagnifierSettings()
@@ -342,7 +352,6 @@ def _load_fullscreen_module():
 	nvdaCompat.magnification = magnification
 	nvdaCompat.magSetFullscreenTransform = magSetFullscreenTransform
 	nvdaCompat.magSetInputTransform = magSetInputTransform
-	nvdaCompat.magnifierTransform = lambda: None
 	nvdaCompat.secureDesktop = object()
 
 	pkg = types.ModuleType("vt_fs")
@@ -416,6 +425,46 @@ def _ready_api():
 class MagApiTests(unittest.TestCase):
 	def setUp(self):
 		_reset_mag_state()
+
+	def test_conflict_scan_skips_own_process_windows(self):
+		import ctypes
+
+		classes = {11: "MagUIClass", 22: "SomeMagnifierApp", 33: "Button"}
+		processes = {11: 100, 22: 200, 33: 100}
+
+		class FakeUser32:
+			def GetClassNameW(self, hwnd, buffer, size):
+				buffer.value = classes.get(int(hwnd), "Other")
+				return 1
+
+			def GetWindowThreadProcessId(self, hwnd, processIdRef):
+				processIdRef._obj.value = processes[int(hwnd)]
+				return 1
+
+			def EnumWindows(self, callback, lparam):
+				for hwnd in (11, 22, 33):
+					if not callback(hwnd, lparam):
+						break
+				return 1
+
+		class FakeKernel32:
+			def GetCurrentProcessId(self):
+				return 100
+
+		class FakeWindll:
+			user32 = FakeUser32()
+			kernel32 = FakeKernel32()
+
+		realWindll = ctypes.windll
+		ctypes.windll = FakeWindll()
+		try:
+			matches = fullscreen._detectWindowsMagnifierWindows()
+		finally:
+			ctypes.windll = realWindll
+		# The Magnification API creates its host window (MagUIClass) inside this process
+		# once the full-screen transform is active; a running magnifier must never
+		# self-detect through it. Only foreign Magnifier-like windows count.
+		self.assertEqual(matches, ["SomeMagnifierApp"])
 
 	def test_initialize_clears_state_and_reads_display(self):
 		api = fullscreen.MagApi()
@@ -498,17 +547,6 @@ class MagApiTests(unittest.TestCase):
 		self.assertEqual(MAG_STATE["magUninitializeCalls"], 1)
 		api.reset()  # second reset is a no-op
 		self.assertEqual(MAG_STATE["magUninitializeCalls"], 1)
-
-	def test_detects_magnifier_transform(self):
-		api = _ready_api()
-		nvdaCompatStub.magnifierTransform = lambda: (1.0, 0, 0)
-		self.assertFalse(api.detectsMagnifierTransform())
-		nvdaCompatStub.magnifierTransform = lambda: (1.5, 0, 0)
-		self.assertTrue(api.detectsMagnifierTransform())
-		nvdaCompatStub.magnifierTransform = lambda: (1.0, 10, 0)
-		self.assertTrue(api.detectsMagnifierTransform())
-		nvdaCompatStub.magnifierTransform = lambda: None
-		self.assertFalse(api.detectsMagnifierTransform())
 
 	def test_refresh_display_updates_size_and_reapplies_transform(self):
 		api = _ready_api()

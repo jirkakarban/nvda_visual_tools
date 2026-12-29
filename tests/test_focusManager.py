@@ -180,30 +180,38 @@ class SourceSelectionTests(unittest.TestCase):
 		self.assertEqual(manager.getCurrentPoint(), fm.Point(100, 100))
 		self.assertEqual(manager._lastSource, "mouse")
 
-		# Mouse unchanged; focus change wins over unchanged review/navigator.
+		# Mouse unchanged; focus change (delivered as an NVDA event) wins over
+		# unchanged review/navigator.
 		state["focus"] = (210, 210)
+		manager.markSourceChanged("focus")
 		self.assertEqual(manager.getCurrentPoint(), fm.Point(210, 210))
 		self.assertEqual(manager._lastSource, "focus")
 
 		# Review change after focus is stable.
 		state["review"] = (310, 310)
+		manager.markSourceChanged("review")
 		self.assertEqual(manager.getCurrentPoint(), fm.Point(310, 310))
 		self.assertEqual(manager._lastSource, "review")
 
 		# Navigator change alone.
 		state["navigator"] = (410, 410)
+		manager.markSourceChanged("navigator")
 		self.assertEqual(manager.getCurrentPoint(), fm.Point(410, 410))
 		self.assertEqual(manager._lastSource, "navigator")
 
 		# Focus and review change together: focus has priority.
 		state["focus"] = (250, 250)
 		state["review"] = (350, 350)
+		manager.markSourceChanged("focus")
+		manager.markSourceChanged("review")
 		self.assertEqual(manager.getCurrentPoint(), fm.Point(250, 250))
 		self.assertEqual(manager._lastSource, "focus")
 
 		# Numpad table navigation: navigator and focus change together while review stays put.
 		state["navigator"] = (500, 500)
 		state["focus"] = (500, 500)
+		manager.markSourceChanged("navigator")
+		manager.markSourceChanged("focus")
 		self.assertEqual(manager.getCurrentPoint(), fm.Point(500, 500))
 		self.assertEqual(manager._lastSource, "navigator")
 
@@ -231,8 +239,10 @@ class SourceSelectionTests(unittest.TestCase):
 		)
 		manager = fm.FocusManager(settings)
 		self.assertEqual(manager.getCurrentPoint(), fm.Point(50, 60))
-		# A (0, 0) caret point is treated as unavailable; fall back to the focus object.
+		# A (0, 0) caret point is treated as unavailable; the caret event still marks the
+		# source changed, and the query falls back to the focus object.
 		caret_point[:] = [0, 0]
+		manager.markSourceChanged("focus")
 		self.assertEqual(manager.getCurrentPoint(), fm.Point(700, 800))
 
 	def test_review_zero_point_falls_back_to_last_valid_review(self):
@@ -275,6 +285,123 @@ class SourceSelectionTests(unittest.TestCase):
 				"Visual Tools tracking: message A",
 			],
 		)
+
+
+class TextSourceCachingTests(unittest.TestCase):
+	"""Event-driven refresh semantics: caches between refreshes, safety poll, backoff."""
+
+	def setUp(self):
+		LOGMESSAGES.clear()
+		STATE = {
+			"mouse": (100, 100),
+			"focus": (200, 200),
+			"review": (300, 300),
+			"navigator": (400, 400),
+		}
+		self.state = STATE
+		StatefulApi(STATE).install()
+		self.now = [1000.0]
+		self.originalTime = fm.time
+		fm.time = SimpleNamespace(monotonic=lambda: self.now[0])
+
+	def tearDown(self):
+		fm.time = self.originalTime
+
+	def _manager(self, **overrides):
+		return fm.FocusManager(_settings(**overrides))
+
+	def test_text_sources_are_cached_between_safety_polls(self):
+		api = StatefulApi(self.state)
+		api.install()
+		manager = self._manager()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(100, 100))
+		focusQueries = lambda: api.api_calls.count("focus")
+		queried = focusQueries()
+		self.state["focus"] = (250, 250)
+		# No event and the safety-poll interval has not elapsed: the cached focus point is
+		# reused and the focus query is not repeated.
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(100, 100))
+		self.assertEqual(focusQueries(), queried)
+		# Advance past the safety-poll interval: the change is picked up.
+		self.now[0] += fm.TEXT_SOURCE_REFRESH_INTERVAL + 0.01
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(250, 250))
+		self.assertEqual(manager._lastSource, "focus")
+
+	def test_mark_source_changed_refreshes_immediately(self):
+		manager = self._manager(followMouse=False)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+		self.state["focus"] = (250, 250)
+		manager.markSourceChanged("focus")
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(250, 250))
+
+	def test_caret_end_of_line_falls_back_to_previous_character_rect(self):
+		previous = SimpleNamespace(
+			move=lambda unit, amount: None,
+			boundingRects=[SimpleNamespace(topRight=SimpleNamespace(x=123, y=45))],
+		)
+		# No pointAtStart: an exclusive-end caret at the end of a line.
+		caret = SimpleNamespace(pointAtStart=None, copy=lambda: previous)
+		API.getCaretPosition = lambda: caret
+		WINUSER.getCursorPos = _fail("mouse")
+		API.getReviewPosition = _fail("review")
+		API.getNavigatorObject = _fail("navigator")
+		API.getFocusObject = _fail("focus")
+		manager = fm.FocusManager(
+			_settings(
+				followMouse=False,
+				followFocus=True,
+				followReview=False,
+				followNavigator=False,
+				preferCaret=True,
+			),
+		)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(123, 45))
+
+	def test_mouse_is_always_queried_without_events(self):
+		manager = self._manager(followMouse=True)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(100, 100))
+		self.state["mouse"] = (150, 120)
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(150, 120))
+		self.assertEqual(manager._lastSource, "mouse")
+
+	def test_slow_query_backs_off_the_safety_poll(self):
+		manager = self._manager(followMouse=False)
+		originalFocus = API.getFocusObject
+		try:
+			def slowFocus():
+				# The query itself advances the fake clock past the budget.
+				self.now[0] += fm.EXPENSIVE_QUERY_BUDGET + 0.01
+				return _location_obj(*self.state["focus"])
+
+			API.getFocusObject = slowFocus
+			manager.getCurrentPoint()
+			self.assertGreaterEqual(
+				manager._textBackoffUntil.get("focus", 0.0),
+				self.now[0],
+			)
+			# Within the backoff window the safety poll skips the source even though the
+			# interval elapsed; the cached point is returned instead.
+			self.now[0] += fm.TEXT_SOURCE_REFRESH_INTERVAL + 0.01
+			self.state["focus"] = (900, 900)
+			self.assertEqual(manager.getCurrentPoint(), fm.Point(200, 200))
+			# An NVDA event still refreshes immediately despite the backoff.
+			manager.markSourceChanged("focus")
+			self.assertEqual(manager.getCurrentPoint(), fm.Point(900, 900))
+			# After the backoff expires the safety poll resumes.
+			self.now[0] += fm.EXPENSIVE_QUERY_BACKOFF + 0.01
+			self.state["focus"] = (950, 950)
+			self.now[0] += fm.TEXT_SOURCE_REFRESH_INTERVAL + 0.01
+			self.assertEqual(manager.getCurrentPoint(), fm.Point(950, 950))
+		finally:
+			API.getFocusObject = originalFocus
+
+	def test_reset_clears_caches_and_dirty_state(self):
+		manager = self._manager(followMouse=False)
+		manager.getCurrentPoint()
+		manager.markSourceChanged("review")
+		self.state["focus"] = (250, 250)
+		manager.reset()
+		self.assertEqual(manager.getCurrentPoint(), fm.Point(250, 250))
 
 
 if __name__ == "__main__":
