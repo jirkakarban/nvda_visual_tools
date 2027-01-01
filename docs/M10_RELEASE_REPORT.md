@@ -206,6 +206,35 @@
 > `dfdb1441f7ba1c6edb9209e536b9720994f264e31afb0a90fa80cbfa25727b37`). Not yet manually
 > verified in the user's own NVDA session.
 
+> **Branch review fixes (2027-01-01):** a two-axis review of the branch against `master` drove
+> these fixes:
+> - **Highlighter:** caret/mouse-follow moves outside editable fields now keep the implicit
+>   review outline updated (previously hidden whenever `suppressCaretOutlineInEditableFields`
+>   was on); editable-field suppression no longer applies inside an active browse-mode tree
+>   interceptor (`_editableFocusRect` checks the interceptor). In browse mode the coinciding
+>   review/browse caret rectangle is still drawn once. Target switches share
+>   `shared.HIGHLIGHTER_TARGET_KEYS` and `settingsPanels.HIGHLIGHTER_TARGET_OPTIONS` instead of
+>   repeated key lists.
+> - **Built-in takeover confirmation fails closed:** `Coordinator.isBuiltInMagnifierActive` /
+>   `isBuiltInHighlighterActive` return True when the state cannot be determined (including a
+>   failed provider query, which now bypasses the fail-soft `_activeHighlighterIds` helper), and
+>   the settings panel treats lookup exceptions as active so the confirmation is shown instead of
+>   skipped. Magnifier controller now calls the required `FocusManager` interface directly (the
+>   test fakes implement the full interface).
+> - **Test-tooling hardening:** `browse-probe.ps1` and `magnifier-drift.ps1` clean up started
+>   Edge/NVDA processes and temp profiles in `try/finally`; `vtDriftProbe.py` spaces wheel notches
+>   with `wx.CallLater` (no main-thread sleep); `magnifier-conflict.ps1` tries a graceful window
+>   close before the bounded toggle-hotkey fallback; both probes report exception type names only
+>   and expose capability flags if built-in highlighter internals change; probe manifests carry
+>   `lastTestedNVDAVersion = 2026.3.3`; new `nvda.po`/`nvda.pot` translator comments use `#.`.
+>   The `keybd_event` and `PostMessageW` test-tooling exceptions are recorded in
+>   `docs/SECURITY_AUDIT.md`; no forbidden construct was added to shipped `addon/` code.
+> Verification: **476 unit tests pass** (+4: fail-closed coordinator/panel confirmation tests,
+> updated review-move context tests); full suite `tools\verify\run.ps1 -IncludeBrowseProbe`
+> **30/30 PASS** (logs: `%TEMP%\opencode\vt-verify-run-20270101-225038\`); bundle rebuilt
+> `nvdaVisualTools-1.0.0.nvda-addon` (201,185 bytes, 38 entries, SHA-256
+> `c03ec9f9e6dd94a5c67243032914751ba71ff339968feb6937f4c2fb83fbfe98`).
+
 ## 1. Environment
 
 | Item | Value |

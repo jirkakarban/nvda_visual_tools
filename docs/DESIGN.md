@@ -466,11 +466,14 @@ review moves update both the review and navigator outlines. Caret/mouse-followin
 navigator outline updated like NVDA's built-in Visual Highlight — in browse mode the navigator
 object is the element at the virtual caret (for example the whole heading reached with quick
 navigation), so it gets its own outline next to the browse-mode caret outline (the virtual caret
-character) — and do not draw an implicit review outline. When focus is editable outside an active
+character) — and update the implicit review outline too. In browse mode the review caret rectangle
+usually coincides with the browse-mode caret rectangle, so the renderer draws that rectangle once
+(focus > navigator > browse > review deduplication). When focus is editable outside an active
 browse-mode tree interceptor and `suppressCaretOutlineInEditableFields` is enabled, both implicit
-outlines are cleared instead (they would appear as small squares inside the field). Review is
-event-driven and is not position-polled inside edit fields for the same reason. Focus entering an
-ordinary edit/spin field also clears both before drawing its focus outline.
+outlines are cleared instead (they would appear as small squares inside the field); editable-field
+suppression never applies inside an active tree interceptor. Review is event-driven and is not
+position-polled inside edit fields for the same reason. Focus entering an ordinary edit/spin field
+also clears both before drawing its focus outline.
 
 For browse-mode and math rects, the role lookup uses the caret object (`api.getCaretObject()`) when
 available; math rects arrive without an object, so they use the `math` target rules or the default.

@@ -952,6 +952,19 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 		section._onEnabledToggled(None)
 		self.assertFalse(section.enabledCheck.value)
 
+	def test_builtin_state_probe_failure_still_confirms(self):
+		section = self._makeSection()
+
+		def broken():
+			raise RuntimeError("synthetic probe failure")
+
+		self.coordinator.isBuiltInHighlighterActive = broken
+		guiStub.messageBoxResult = wxStub.NO
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
+		self.assertFalse(section.enabledCheck.value)
+
 	def test_on_save_does_not_overwrite_stored_rules_when_loading_failed(self):
 		_resetConf(
 			vision={
@@ -1329,6 +1342,22 @@ class VisualToolsPanelTests(SettingsPanelsTestCase):
 		panel = self._makePanel()
 		panel.enabledCheck.SetValue(True)
 		panel._onEnableChanged(None)
+		self.assertFalse(panel.enabledCheck.value)
+		self.assertEqual(self.coordinator.calls, [])
+
+	def test_magnifier_state_probe_failure_still_confirms(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		panel = self._makePanel()
+
+		def broken():
+			raise RuntimeError("synthetic probe failure")
+
+		self.coordinator.isBuiltInMagnifierActive = broken
+		guiStub.messageBoxResult = wxStub.NO
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
 		self.assertFalse(panel.enabledCheck.value)
 		self.assertEqual(self.coordinator.calls, [])
 

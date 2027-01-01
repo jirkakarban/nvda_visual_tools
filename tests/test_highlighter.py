@@ -605,24 +605,34 @@ class ReviewMoveContextTests(unittest.TestCase):
 			provider._items[FakeContext.NAVIGATOR][0],
 			provider._items[FakeContext.BROWSEMODE][0],
 		)
-		self.assertNotIn(FakeContext.REVIEW, provider._items)
+		# The implicit review outline follows too, but its caret rectangle coincides with
+		# the browse-mode caret outline so the renderer draws that rectangle only once.
+		self.assertIn(FakeContext.REVIEW, provider._items)
+		drawnRects = [item[0] for item in provider._window.updates[-1]]
+		self.assertEqual(len(drawnRects), 2)
+		self.assertIn(self.rects[FakeContext.NAVIGATOR], drawnRects)
+		self.assertIn(self.rects[FakeContext.BROWSEMODE], drawnRects)
 
 	def test_browse_mode_document_with_editable_state_is_not_suppressed(self):
 		# Some browsers expose their browse-mode document as editable text; inside an
-		# active, non-pass-through tree interceptor the navigator outline must stay.
+		# active, non-pass-through tree interceptor the implicit review and navigator
+		# outlines must stay.
 		provider = self._provider(editableFocus=True, inBrowseMode=True)
 		provider.handleReviewMove(FakeContext.CARET)
 		self.assertIn(FakeContext.NAVIGATOR, provider._items)
-		self.assertNotIn(FakeContext.REVIEW, provider._items)
+		self.assertIn(FakeContext.REVIEW, provider._items)
 
-	def test_non_browse_caret_move_updates_navigator_outline(self):
+	def test_non_editable_caret_move_updates_review_and_navigator_outlines(self):
 		provider = self._provider()
 		provider.handleReviewMove(FakeContext.CARET)
 		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+		self.assertIn(FakeContext.REVIEW, provider._items)
 		self.assertEqual(
 			provider._items[FakeContext.NAVIGATOR][0], self.rects[FakeContext.NAVIGATOR]
 		)
-		self.assertNotIn(FakeContext.REVIEW, provider._items)
+		self.assertEqual(
+			provider._items[FakeContext.REVIEW][0], self.rects[FakeContext.REVIEW]
+		)
 
 	def test_caret_move_in_editable_field_hides_implicit_review_and_navigator(self):
 		provider = self._provider(editableFocus=True)

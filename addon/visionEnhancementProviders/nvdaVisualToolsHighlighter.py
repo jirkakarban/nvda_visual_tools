@@ -137,6 +137,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			if not self._isContextEnabled(context)
 		}
 		self._loadSettings()
+		# Clear outlines for targets switched off completely in the settings.
 		for context in CONTEXT_CONFIG_KEYS:
 			if not self._isContextEnabled(context):
 				self._setItem(context, None, None)
@@ -147,6 +148,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		else:
 			self._updateContext(Context.BROWSEMODE)
 			self._updateContext(Context.REVIEW)
+		# Re-query targets that were just re-enabled, honoring implicit-outline suppression.
 		for context in CONTEXT_CONFIG_KEYS:
 			if context in previouslyDisabled and self._isContextEnabled(context):
 				if context in (Context.NAVIGATOR, Context.REVIEW) and (
@@ -355,6 +357,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			target = obj if obj is not None else self._focusObject()
 			return bool(api.isObjectInActiveTreeInterceptor(target))
 		except Exception:
+			log.debug("Visual Tools: could not determine browse mode state", exc_info=True)
 			return False
 
 	def _isContextEnabled(self, context):
@@ -376,6 +379,10 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		except Exception:
 			return None
 		if obj is None or not self._isEditableObject(obj):
+			return None
+		if self._inBrowseMode(obj):
+			# Inside an active tree interceptor the editable state of the document must not
+			# suppress browse-mode/navigator outlines.
 			return None
 		try:
 			return nvdaCompat.visionUtil.getContextRect(Context.FOCUS, obj=obj)
@@ -681,11 +688,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		focusObj = None
 		for context, item in list(self._items.items()):
 			rect, style, kind = item
-			if (
-				context == Context.REVIEW
-				and self._suppressCaretOutlineInEditableFields
-				and self._isEditableFocus()
-			):
+			if context == Context.REVIEW and self._shouldSuppressImplicitOutlines():
 				# Review is event-driven inside ordinary edit fields. Polling there would
 				# make it follow the caret and draw a small square.
 				continue
@@ -834,11 +837,11 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		# when review follows the caret: in browse mode the navigator object is the
 		# element at the virtual caret (for example the whole heading reached with quick
 		# navigation), so it gets its own outline next to the browse-mode caret outline.
+		# The implicit review outline follows too; it is hidden only by the editable-field
+		# guard above, and in browse mode its caret rectangle usually coincides with the
+		# browse-mode caret outline so _render draws that rectangle once.
 		self._updateContext(Context.NAVIGATOR)
-		if self._suppressCaretOutlineInEditableFields:
-			self._setItem(Context.REVIEW, None, None)
-		else:
-			self._updateContext(Context.REVIEW)
+		self._updateContext(Context.REVIEW)
 
 	def handleBrowseModeMove(self, obj):
 		self._idlePollStreak = 0

@@ -107,28 +107,42 @@ def checkSnapshot(failures, mode, label, snap):
 		# The built-in window draws every context returned by _getDrawRects: the whole-heading
 		# NAVIGATOR outline and the caret BROWSEMODE outline are painted at the same time.
 		painted = provider.get("paintedRects") or {}
-		if not rectsNear(painted.get("NAVIGATOR"), navRect):
+		if provider.get("paintedRectsAvailable") is False:
 			fail(
 				failures,
-				f"{label}: built-in window did not paint the whole-heading NAVIGATOR outline "
-				f"(painted={painted})",
+				f"{label}: built-in highlighter internals changed: painted rectangles unavailable "
+				f"(_window._prevContextRects: {provider.get('paintedRectsError') or 'missing'})",
 			)
-		if not rectsNear(painted.get("BROWSEMODE"), browseRect):
-			fail(
-				failures,
-				f"{label}: built-in window did not paint the caret BROWSEMODE outline "
-				f"(painted={painted})",
-			)
-		if rectsNear(painted.get("NAVIGATOR"), painted.get("BROWSEMODE")):
-			fail(failures, f"{label}: built-in NAVIGATOR and BROWSEMODE use the same rectangle: {painted}")
+		else:
+			if not rectsNear(painted.get("NAVIGATOR"), navRect):
+				fail(
+					failures,
+					f"{label}: built-in window did not paint the whole-heading NAVIGATOR outline "
+					f"(painted={painted})",
+				)
+			if not rectsNear(painted.get("BROWSEMODE"), browseRect):
+				fail(
+					failures,
+					f"{label}: built-in window did not paint the caret BROWSEMODE outline "
+					f"(painted={painted})",
+				)
+			if rectsNear(painted.get("NAVIGATOR"), painted.get("BROWSEMODE")):
+				fail(failures, f"{label}: built-in NAVIGATOR and BROWSEMODE use the same rectangle: {painted}")
 		styles = provider.get("contextStyles") or {}
-		navColor = (styles.get("NAVIGATOR") or {}).get("color")
-		browseColor = (styles.get("BROWSEMODE") or {}).get("color")
-		if not navColor or not browseColor or navColor == browseColor:
+		if provider.get("contextStylesAvailable") is False:
 			fail(
 				failures,
-				f"{label}: built-in NAVIGATOR/BROWSEMODE styles missing or not distinct: {styles}",
+				f"{label}: built-in highlighter internals changed: context styles unavailable "
+				f"(_ContextStyles: {provider.get('contextStylesError') or 'missing'})",
 			)
+		else:
+			navColor = (styles.get("NAVIGATOR") or {}).get("color")
+			browseColor = (styles.get("BROWSEMODE") or {}).get("color")
+			if not navColor or not browseColor or navColor == browseColor:
+				fail(
+					failures,
+					f"{label}: built-in NAVIGATOR/BROWSEMODE styles missing or not distinct: {styles}",
+				)
 	else:
 		if "nvdaVisualToolsHighlighter" not in activeProviders or "NVDAHighlighter" in activeProviders:
 			fail(failures, f"{label}: unexpected active providers for add-on mode: {activeProviders}")

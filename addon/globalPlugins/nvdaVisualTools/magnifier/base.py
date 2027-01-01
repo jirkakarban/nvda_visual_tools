@@ -41,10 +41,8 @@ class MagnifierController:
 		self._onUnexpectedStop = onUnexpectedStop
 		self._api = MagApi()
 		self._tracker = FocusManager(self.settings)
-		setViewport = getattr(self._tracker, "setViewportProvider", None)
-		if callable(setViewport):
-			# Scroll-drift detection needs to know which screen area is currently magnified.
-			setViewport(self._trackingViewport)
+		# Scroll-drift detection needs to know which screen area is currently magnified.
+		self._tracker.setViewportProvider(self._trackingViewport)
 		self._overview = OverviewManager(self.settings, self._setOverviewZoom, self._announce)
 		self._active = False
 		self._paused = False
@@ -77,9 +75,7 @@ class MagnifierController:
 		"""
 		if not self._active:
 			return
-		marker = getattr(self._tracker, "markSourceChanged", None)
-		if callable(marker):
-			marker(source)
+		self._tracker.markSourceChanged(source)
 
 	def _trackingViewport(self):
 		"""Return the currently magnified source rectangle (left, top, width, height) or None.
@@ -597,10 +593,7 @@ class MagnifierController:
 			return
 
 		point = self._tracker.getCurrentPoint()
-		driftFollow = False
-		takeDrift = getattr(self._tracker, "takeDriftFollow", None)
-		if callable(takeDrift):
-			driftFollow = takeDrift()
+		driftFollow = self._tracker.takeDriftFollow()
 		if point != self._lastTracked:
 			self._lastTracked = point
 			self._manualSource = None
@@ -642,13 +635,11 @@ class MagnifierController:
 		if self._manualSource is None or driftFollow:
 			self._maybeAnnounceOffPrimary(point, displayWidth, displayHeight)
 		if self._manualSource is None:
-			takeAnnouncement = getattr(self._tracker, "takeUnavailableAnnouncement", None)
 			# Consume the one-shot announcement only when it can actually be delivered; a
 			# manual (panned) source must not swallow it for the rest of the failure period.
 			if (
 				self.settings.announceTrackingFailure
-				and callable(takeAnnouncement)
-				and takeAnnouncement()
+				and self._tracker.takeUnavailableAnnouncement()
 			):
 				# Translators: Announced once when all enabled tracking sources are unavailable.
 				self._announce(_("Magnifier tracking unavailable"))

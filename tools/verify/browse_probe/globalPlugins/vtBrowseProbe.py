@@ -10,8 +10,8 @@
 import ctypes
 import json
 import os
+import sys
 import time
-import traceback
 
 import wx
 
@@ -21,6 +21,12 @@ import review
 from logHandler import log
 
 PAGE_TITLE_MARKER = "VT browse probe page"
+
+
+def _errorType():
+	"""Return only the exception type name: probe reports never contain source messages."""
+	error = sys.exc_info()[1]
+	return type(error).__name__ if error is not None else "Exception"
 
 
 def _rectDict(rect):
@@ -207,7 +213,8 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			title = self._foregroundTitle()
 			if PAGE_TITLE_MARKER not in title:
 				if time.monotonic() - self._started > 45.0:
-					self._fail("probe page never became the foreground window (title=%r)" % title)
+					# Never include window titles in the report (privacy rule).
+					self._fail("probe page never became the foreground window")
 				else:
 					wx.CallLater(400, self._waitReady)
 				return
@@ -220,12 +227,12 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			)
 			if not ready:
 				if time.monotonic() - self._started > 45.0:
+					# Report only static structural identifiers, never object names (privacy rule).
 					self._fail(
-						"browse mode not ready after timeout: focus=%s role=%s name=%r treeInterceptor=%s isReady=%s passThrough=%s"
+						"browse mode not ready after timeout: focus=%s role=%s treeInterceptor=%s isReady=%s passThrough=%s"
 						% (
 							type(focus).__name__,
 							getattr(getattr(focus, "role", None), "name", None) or getattr(focus, "role", None),
-							str(getattr(focus, "name", ""))[:60],
 							type(ti).__name__ if ti is not None else None,
 							getattr(ti, "isReady", None),
 							getattr(ti, "passThrough", None),
@@ -243,7 +250,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"script_nextHeading": callable(getattr(ti, "script_nextHeading", None)),
 			}
 		except Exception:
-			self._fail("waitReady: " + traceback.format_exc())
+			self._fail("waitReady: " + _errorType())
 			return
 		self._result["initial"] = self._snapshot()
 		wx.CallLater(300, lambda: self._pressHeading("heading1"))
@@ -259,7 +266,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			else:
 				ti._quickNavScript(None, "heading", "next", "no next heading", None)
 		except Exception:
-			self._fail(label + ": " + traceback.format_exc())
+			self._fail(label + ": " + _errorType())
 			return
 		wx.CallLater(1500, lambda: self._afterHeading(label))
 
@@ -269,7 +276,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		try:
 			self._result[label] = self._snapshot()
 		except Exception:
-			self._fail(label + ": " + traceback.format_exc())
+			self._fail(label + ": " + _errorType())
 			return
 		if label == "heading1":
 			if self._pauseMarker:
@@ -352,7 +359,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				rect = visionUtil.getContextRect(context)
 				contextRects[name] = {"rect": _rectDict(rect)}
 			except Exception as error:
-				contextRects[name] = {"rect": None, "error": type(error).__name__ + ": " + str(error)[:120]}
+				contextRects[name] = {"rect": None, "error": type(error).__name__}
 		try:
 			caretObj = api.getCaretObject()
 			rect = visionUtil.getContextRect(Context.BROWSEMODE, obj=caretObj)
@@ -363,7 +370,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		except Exception as error:
 			contextRects["BROWSEMODE_WITH_CARET_OBJ"] = {
 				"rect": None,
-				"error": type(error).__name__ + ": " + str(error)[:120],
+				"error": type(error).__name__,
 			}
 		snap["contextRects"] = contextRects
 
@@ -379,7 +386,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				try:
 					info = visionHandler.getProviderInfo(providerId)
 				except Exception as error:
-					return {"available": False, "error": type(error).__name__ + ": " + str(error)[:80]}
+					return {"available": False, "error": type(error).__name__}
 				instance = visionHandler.getProviderInstance(info)
 				if instance is None:
 					return {"active": False}
@@ -406,7 +413,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 							},
 						}
 					except Exception as error:
-						items[name] = {"error": type(error).__name__ + ": " + str(error)[:80]}
+						items[name] = {"error": type(error).__name__}
 				addon["items"] = items
 				try:
 					window = getattr(instance, "_window", None)
@@ -430,8 +437,10 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				except Exception:
 					builtin["enabledContexts"] = None
 				try:
+					rawStyles = getattr(builtinInstance, "_ContextStyles", None)
+					builtin["contextStylesAvailable"] = rawStyles is not None
 					styles = {}
-					for context, style in (getattr(builtinInstance, "_ContextStyles", {}) or {}).items():
+					for context, style in (rawStyles or {}).items():
 						color = getattr(style, "color", None)
 						colorText = str(color)
 						try:
@@ -449,20 +458,24 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 							"margin": getattr(style, "margin", None),
 						}
 					builtin["contextStyles"] = styles
-				except Exception:
+				except Exception as error:
+					builtin["contextStylesAvailable"] = False
+					builtin["contextStylesError"] = type(error).__name__
 					builtin["contextStyles"] = None
 				try:
 					# What the built-in highlight window actually draws on its next repaint.
 					window = getattr(builtinInstance, "_window", None)
 					painted = getattr(window, "_prevContextRects", None)
+					builtin["paintedRectsAvailable"] = painted is not None
 					if painted is not None:
 						builtin["paintedRects"] = {
 							getattr(context, "name", str(context)): _rectDict(rect)
 							for context, rect in list(painted.items())
 						}
-				except Exception:
-					pass
+				except Exception as error:
+					builtin["paintedRectsAvailable"] = False
+					builtin["paintedRectsError"] = type(error).__name__
 			snap["builtinProvider"] = builtin
 		except Exception:
-			snap["providerError"] = traceback.format_exc()
+			snap["providerError"] = _errorType()
 		return snap

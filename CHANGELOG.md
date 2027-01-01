@@ -67,6 +67,11 @@ and GitHub release tags.
   longer queried or drawn and its previous outline disappears immediately; rules and the default
   outline do not apply to it. Existing configurations default to all targets enabled (config keys
   `highlightFocus`, `highlightNavigator`, `highlightBrowseMode`, `highlightReview`).
+- When NVDA's built-in magnifier or Visual Highlight state cannot be determined while enabling
+  the add-on counterpart, the takeover confirmation is still shown (fail closed) instead of being
+  skipped. Editable-field outline suppression no longer applies inside an active browse-mode tree
+  interceptor, and caret/review-follow moves outside editable fields keep the implicit review
+  outline updated; in browse mode the coinciding browse/review caret outline is still drawn once.
 - Debounced settings saving for zoom/filter/follow-toggle keystrokes (one coalesced config write
   instead of a synchronous save per keypress).
 - Announced when the tracked position moves to another display (the full-screen magnification API

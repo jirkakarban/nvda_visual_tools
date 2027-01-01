@@ -6,8 +6,9 @@
 .DESCRIPTION
   Starts Windows Magnifier (unless it is already running), runs the M1 "conflict" scenario with
   the add-on magnifier configured, verifies that NVDA refuses to start and restores built-in
-  config, then switches the Windows Magnifier started by this script off again (its toggle
-  hotkey, then a process-close fallback) and verifies that it exited.
+  config, then switches the Windows Magnifier started by this script off again (graceful window
+  close first, then its toggle hotkey as a test-only fallback, then force termination) and
+  verifies that it exited.
 
   If Windows Magnifier cannot be started on this system the check is reported as SKIPPED and
   exits 0; the caller still sees the SKIPPED line in the output.
@@ -45,10 +46,19 @@ function Get-NewMagnifierProcesses {
 function Stop-NewMagnifier {
   param([int[]]$KeepIds)
   if (@(Get-NewMagnifierProcesses -KeepIds $KeepIds).Count -eq 0) { return $true }
+  # First try a graceful window close; this needs no input synthesis.
+  foreach ($proc in @(Get-NewMagnifierProcesses -KeepIds $KeepIds)) {
+    try { [void]$proc.CloseMainWindow() } catch { }
+  }
+  $deadline = (Get-Date).AddSeconds(2)
+  while ((Get-Date) -lt $deadline) {
+    if (@(Get-NewMagnifierProcesses -KeepIds $KeepIds).Count -eq 0) { return $true }
+    Start-Sleep -Milliseconds 200
+  }
   # Windows Magnifier runs with UIAccess and may reject forceful termination from a normal
   # process; its own toggle hotkey (Windows logo key + Esc) switches it off cleanly and
   # resets the ScreenMagnifier running state. Only send it while the process we started
-  # is still alive.
+  # is still alive. This is a bounded test-tooling exception recorded in SECURITY_AUDIT.md.
   try {
     [VtWindowsMagnifier]::ToggleOff()
   } catch {
@@ -59,11 +69,7 @@ function Stop-NewMagnifier {
     if (@(Get-NewMagnifierProcesses -KeepIds $KeepIds).Count -eq 0) { return $true }
     Start-Sleep -Milliseconds 200
   }
-  # Fallback: try a graceful window close, then force termination of the started process.
-  foreach ($proc in @(Get-NewMagnifierProcesses -KeepIds $KeepIds)) {
-    try { [void]$proc.CloseMainWindow() } catch { }
-  }
-  Start-Sleep -Milliseconds 500
+  # Fallback: force termination of the process started by this script.
   foreach ($proc in @(Get-NewMagnifierProcesses -KeepIds $KeepIds)) {
     try {
       $proc.Kill()

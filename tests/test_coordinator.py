@@ -1103,6 +1103,33 @@ class BuiltInStateAndExclusivityTests(CoordinatorTestCase):
 		coordinator.magnifier.isActive = True
 		self.assertFalse(coordinator.isBuiltInMagnifierActive())
 
+	def test_builtin_state_probe_failure_fails_closed(self):
+		self._install_config(_base_config())
+		coordinator = coordinatorModule.Coordinator()
+
+		def broken():
+			raise RuntimeError("synthetic probe failure")
+
+		coordinator._builtInMagnifierEnabled = broken
+		coordinator._builtInHighlighterEnabled = broken
+		# Unknown built-in state must look active so the settings panel asks before dismissing it.
+		self.assertTrue(coordinator.isBuiltInMagnifierActive())
+		self.assertTrue(coordinator.isBuiltInHighlighterActive())
+
+	def test_builtin_highlighter_provider_probe_failure_fails_closed(self):
+		self._install_config(_base_config(builtinHighlighter=False))
+		coordinator = coordinatorModule.Coordinator()
+		original = visionModule.handler.getActiveProviderInfos
+
+		def broken():
+			raise RuntimeError("synthetic provider lookup failure")
+
+		visionModule.handler.getActiveProviderInfos = broken
+		try:
+			self.assertTrue(coordinator.isBuiltInHighlighterActive())
+		finally:
+			visionModule.handler.getActiveProviderInfos = original
+
 	def test_builtin_highlighter_state_reflects_config_provider_and_snapshot(self):
 		conf = self._install_config(_base_config(builtinHighlighter=True))
 		coordinator = coordinatorModule.Coordinator()

@@ -52,6 +52,34 @@ TARGET_LABELS = {
 	"browse": pgettext("highlight target", "Browse mode"),
 	"math": pgettext("highlight target", "Math"),
 }
+#: Per-target highlighter switches in panel order: (checkbox attribute, config key, label).
+HIGHLIGHTER_TARGET_OPTIONS = (
+	(
+		"highlightFocusCheck",
+		"highlightFocus",
+		# Translators: Checkbox to enable the outline for the system focus.
+		_("Highlight &system focus"),
+	),
+	(
+		"highlightNavigatorCheck",
+		"highlightNavigator",
+		# Translators: Checkbox to enable the outline for the navigator object.
+		_("Highlight &navigator object"),
+	),
+	(
+		"highlightBrowseModeCheck",
+		"highlightBrowseMode",
+		# Translators: Checkbox to enable the outline for the browse mode cursor
+		# (math navigation is drawn as browse mode too).
+		_("Highlight &browse mode cursor"),
+	),
+	(
+		"highlightReviewCheck",
+		"highlightReview",
+		# Translators: Checkbox to enable the outline for the review cursor.
+		_("Highlight &review cursor"),
+	),
+)
 
 
 def _toWxColor(value):
@@ -313,7 +341,8 @@ class VisualToolsSettingsPanel(SettingsPanel):
 				builtInActive = bool(self._coordinator.isBuiltInMagnifierActive())
 			except Exception:
 				log.debugWarning("Visual Tools: could not read built-in magnifier state", exc_info=True)
-				builtInActive = False
+				# Fail closed: ask before suppressing when the built-in state is unknown.
+				builtInActive = True
 			if builtInActive and not _confirmBuiltInTakeover(self, "magnifier"):
 				# Declined: keep NVDA's built-in magnifier running and revert the checkbox.
 				self.enabledCheck.SetValue(False)
@@ -569,33 +598,7 @@ class HighlighterSettingsSection:
 		targetsBox = wx.StaticBoxSizer(wx.VERTICAL, boxControl, label=_("Highlighted targets"))
 		targetsBoxControl = targetsBox.GetStaticBox()
 		targetsHelper = guiHelper.BoxSizerHelper(targetsBoxControl, sizer=targetsBox)
-		for attribute, key, label in (
-			(
-				"highlightFocusCheck",
-				"highlightFocus",
-				# Translators: Checkbox to enable the outline for the system focus.
-				_("Highlight &system focus"),
-			),
-			(
-				"highlightNavigatorCheck",
-				"highlightNavigator",
-				# Translators: Checkbox to enable the outline for the navigator object.
-				_("Highlight &navigator object"),
-			),
-			(
-				"highlightBrowseModeCheck",
-				"highlightBrowseMode",
-				# Translators: Checkbox to enable the outline for the browse mode cursor
-				# (math navigation is drawn as browse mode too).
-				_("Highlight &browse mode cursor"),
-			),
-			(
-				"highlightReviewCheck",
-				"highlightReview",
-				# Translators: Checkbox to enable the outline for the review cursor.
-				_("Highlight &review cursor"),
-			),
-		):
+		for attribute, key, label in HIGHLIGHTER_TARGET_OPTIONS:
 			check = targetsHelper.addItem(wx.CheckBox(targetsBoxControl, label=label))
 			check.SetValue(shared.toBool(shared.readValue(base + (key,), True), True))
 			setattr(self, attribute, check)
@@ -693,12 +696,15 @@ class HighlighterSettingsSection:
 		if not self.enabledCheck.GetValue() or self._enabledInitially or self._builtInSuppressionConfirmed:
 			return
 		if not self._coordinator:
+			# Without a coordinator nothing can be applied or suppressed on OK/Apply
+			# (_applyEnabledState is a no-op), so there is no takeover to confirm.
 			return
 		try:
 			builtInActive = bool(self._coordinator.isBuiltInHighlighterActive())
 		except Exception:
 			log.debugWarning("Visual Tools: could not read built-in highlighter state", exc_info=True)
-			builtInActive = False
+			# Fail closed: ask before suppressing when the built-in state is unknown.
+			builtInActive = True
 		if not builtInActive:
 			return
 		if _confirmBuiltInTakeover(self._parent, "highlighter"):
@@ -865,12 +871,8 @@ class HighlighterSettingsSection:
 			shared.writeValue(base + ("defaultWidth",), self.widthSpin.GetValue())
 			shared.writeValue(base + ("defaultStyle",), STYLE_KEYS[self.styleChoice.GetSelection()])
 			shared.writeValue(base + ("defaultMargin",), self.marginSpin.GetValue())
-			for key, check in (
-				("highlightFocus", self.highlightFocusCheck),
-				("highlightNavigator", self.highlightNavigatorCheck),
-				("highlightBrowseMode", self.highlightBrowseModeCheck),
-				("highlightReview", self.highlightReviewCheck),
-			):
+			for attribute, key, _label in HIGHLIGHTER_TARGET_OPTIONS:
+				check = getattr(self, attribute)
 				shared.writeValue(base + (key,), bool(check.GetValue()))
 			shared.writeValue(
 				base + ("suppressCaretOutlineInEditableFields",),

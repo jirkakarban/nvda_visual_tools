@@ -77,17 +77,25 @@ enabled = True
 "@
 Set-Content -Path (Join-Path $cfg "nvda.ini") -Value $ini -Encoding UTF8
 $env:VT_DRIFT_PROBE_OUT = $resultPath
-# Debug logging: the checker also verifies the new drift log lines appear in a live run.
-$proc = Start-Process -FilePath $NvdaExe -ArgumentList @("-c", $cfg, "-f", $log, "-l", "10") -PassThru
-$deadline = (Get-Date).AddSeconds($WaitSeconds + 30)
-while ((Get-Date) -lt $deadline) {
-  if (Test-Path -LiteralPath $resultPath) { break }
-  if ((Get-Process -Id $proc.Id -ErrorAction SilentlyContinue) -eq $null) { break }
-  Start-Sleep -Milliseconds 500
+$nvdaStarted = $false
+try {
+  # Debug logging: the checker also verifies the new drift log lines appear in a live run.
+  $proc = Start-Process -FilePath $NvdaExe -ArgumentList @("-c", $cfg, "-f", $log, "-l", "10") -PassThru
+  $nvdaStarted = $true
+  $deadline = (Get-Date).AddSeconds($WaitSeconds + 30)
+  while ((Get-Date) -lt $deadline) {
+    if (Test-Path -LiteralPath $resultPath) { break }
+    if ((Get-Process -Id $proc.Id -ErrorAction SilentlyContinue) -eq $null) { break }
+    Start-Sleep -Milliseconds 500
+  }
+} finally {
+  # Always stop the NVDA instance this probe started, even if a cmdlet fails mid-run.
+  if ($nvdaStarted) {
+    Start-Sleep -Seconds 2
+    Stop-RunningNvda -NvdaExe $NvdaExe
+    Start-Sleep -Seconds 1
+  }
 }
-Start-Sleep -Seconds 2
-Stop-RunningNvda -NvdaExe $NvdaExe
-Start-Sleep -Seconds 1
 $failures = New-Object System.Collections.Generic.List[string]
 if (-not (Test-Path -LiteralPath $resultPath)) {
   $failures.Add("drift probe did not produce a result file (see $log)")

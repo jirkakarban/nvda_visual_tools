@@ -252,3 +252,34 @@ the M10-T2 release gate for `SECURITY_AUDIT.md`; tools/tests/docs are repo-only.
 and live log/config privacy checks **pass** for the M10 automated scope. Manual environment rows
 (real third-party apps, UAC/secure desktop, physical DPI/multi-monitor, real Add-on Manager
 uninstall, native Czech proofreading) remain in `M10_RELEASE_REPORT.md`.
+
+## Post-review delta (2027-01-01)
+
+- Per-target highlighter switches (`highlightFocus`, `highlightNavigator`,
+  `highlightBrowseMode`, `highlightReview`): typed boolean specs with fail-soft true defaults
+  (`shared.HIGHLIGHTER_PROVIDER_SPEC` / `HIGHLIGHTER_TARGET_KEYS`); disabled targets are not
+  queried and existing outlines are cleared. `highlightBrowseMode` also suppresses math outlines.
+- Editable-field suppression applies only when focus is editable outside an active browse-mode
+  tree interceptor (`_editableFocusRect` checks the tree interceptor); implicit review and
+  navigator outlines otherwise follow caret/mouse/`Context.REVIEW` moves as documented.
+- Built-in feature state lookup failures fail closed for the takeover confirmation
+  (`Coordinator.isBuiltInMagnifierActive` / `isBuiltInHighlighterActive` return True on unknown
+  state; the settings panel also treats lookup exceptions as active) so the user is still asked
+  before NVDA's built-in feature is suppressed.
+- No new forbidden constructs or logging of application content in shipped source; the static
+  scan remains clean for `addon/`.
+- **Test-tooling exceptions (repo-only under `tools/`, never bundled; outside the shipped-source
+  scan scope but recorded per DESIGN.md §17.4):**
+  - `tools/verify/magnifier-conflict.ps1` declares `keybd_event` only for the Windows Magnifier
+    toggle hotkey (Windows logo key + Esc), used as a last resort after a graceful window close
+    and only while a `magnify.exe` started by the script (new PID not in the baseline) is still
+    running; it is never sent when no probe-started Magnifier exists.
+  - `tools/verify/drift_probe/globalPlugins/vtDriftProbe.py` posts `WM_MOUSEWHEEL` to its own
+    fixture `ListBox` window via `PostMessageW` to reproduce scroll drift without moving the real
+    mouse; wheel messages are spaced with `wx.CallLater` (no main-thread sleep). The probe result
+    captures only coordinates/booleans/exception type names, never window titles or source
+    exception messages.
+  - `tools/verify/browse_probe/globalPlugins/vtBrowseProbe.py` reports structural identifiers
+    and exception type names only (no window titles, object names in failure text, or source
+    exception messages); `browse-probe.ps1` and `magnifier-drift.ps1` clean up started Edge/NVDA
+    processes and temporary profiles in `finally` blocks.

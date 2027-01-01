@@ -19,8 +19,8 @@
 import ctypes
 import json
 import os
+import sys
 import time
-import traceback
 from types import SimpleNamespace
 
 import wx
@@ -31,6 +31,13 @@ from logHandler import log
 WM_MOUSEWHEEL = 0x020A
 WHEEL_DELTA = 120
 POLL_STEP_MS = 120
+WHEEL_STEP_MS = 120
+
+
+def _errorType():
+	"""Return only the exception type name: probe reports never contain source messages."""
+	error = sys.exc_info()[1]
+	return type(error).__name__ if error is not None else "Exception"
 
 
 def _pointOf(location):
@@ -97,7 +104,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 					nextStep()
 					return
 			except Exception:
-				self._result["errors"].append(label + ": " + traceback.format_exc())
+				self._result["errors"].append(label + ": " + _errorType())
 				self._finish()
 				return
 			if time.monotonic() - started > timeout:
@@ -198,7 +205,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			self._list.SetSelection(35)
 			self._list.SetFocus()
 		except Exception:
-			self._result["errors"].append("fixture: " + traceback.format_exc())
+			self._result["errors"].append("fixture: " + _errorType())
 			self._finish()
 			return
 
@@ -270,7 +277,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 		try:
 			self._magnifier.applySettings()
 		except Exception:
-			self._result["errors"].append("align: " + traceback.format_exc())
+			self._result["errors"].append("align: " + _errorType())
 			self._finish()
 			return
 
@@ -318,16 +325,31 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			# stays inside the list and inside the magnified view, so the drift must be
 			# absorbed (the view must not move at all). The wheel messages are posted
 			# straight to the list: the real mouse never moves, so the mouse tracking source
-			# cannot be the cause of any view movement.
-			for _ in range(2):
-				wparam = ((-WHEEL_DELTA) & 0xFFFF) << 16
-				ctypes.windll.user32.PostMessageW(hwnd, WM_MOUSEWHEEL, wparam, lparam)
-				time.sleep(0.12)
+			# cannot be the cause of any view movement. The notches are spaced with
+			# wx.CallLater so this probe never blocks NVDA's main thread with a sleep.
+			wparam = ((-WHEEL_DELTA) & 0xFFFF) << 16
 		except Exception:
-			self._result["errors"].append("wheel: " + traceback.format_exc())
+			self._result["errors"].append("wheel: " + _errorType())
 			self._finish()
 			return
 
+		def postWheel(remaining):
+			if self._done:
+				return
+			try:
+				ctypes.windll.user32.PostMessageW(hwnd, WM_MOUSEWHEEL, wparam, lparam)
+			except Exception:
+				self._result["errors"].append("wheel: " + _errorType())
+				self._finish()
+				return
+			if remaining > 1:
+				wx.CallLater(WHEEL_STEP_MS, postWheel, remaining - 1)
+			else:
+				self._waitForWheelPickup(attempt)
+
+		postWheel(2)
+
+	def _waitForWheelPickup(self, attempt):
 		def driftPickedUp():
 			points = self._trackedPoints()
 			before = self._result["wheel"]["pointsBefore"]
@@ -375,7 +397,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				self._alignTracker(attempt + 1)
 				return
 		except Exception:
-			self._result["errors"].append("wheelCheck: " + traceback.format_exc())
+			self._result["errors"].append("wheelCheck: " + _errorType())
 			self._finish()
 			return
 		wx.CallLater(200, self._injectInView)
@@ -419,7 +441,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"transformBefore": self._transform(),
 			}
 		except Exception:
-			self._result["errors"].append("injectInView: " + traceback.format_exc())
+			self._result["errors"].append("injectInView: " + _errorType())
 			self._finish()
 			return
 
@@ -449,7 +471,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"transformBefore": self._transform(),
 			}
 		except Exception:
-			self._result["errors"].append("injectInViewCheck: " + traceback.format_exc())
+			self._result["errors"].append("injectInViewCheck: " + _errorType())
 			self._finish()
 			return
 
@@ -482,5 +504,5 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 			)
 			self._result["ok"] = not self._result["errors"]
 		except Exception:
-			self._result["errors"].append("injectOutOfViewCheck: " + traceback.format_exc())
+			self._result["errors"].append("injectOutOfViewCheck: " + _errorType())
 		self._finish()

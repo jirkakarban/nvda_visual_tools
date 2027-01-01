@@ -12,7 +12,8 @@
     builtin - NVDA's built-in Visual Highlight is enabled (add-on highlighter off)
   The JSON report is validated by check_browse_probe.py. -ScreenshotPath saves a PNG of the
   primary screen while the first heading is selected (the probe pauses briefly after the first
-  heading move so both the built-in outlines and the add-on overlay have painted).
+  heading move so both the built-in outlines and the add-on overlay have painted); the image
+  is opt-in and can contain unrelated desktop content.
 
   Requires Microsoft Edge. If Edge is missing the check is reported as SKIPPED and exits 0.
 #>
@@ -178,78 +179,89 @@ $edgeArgs = @(
   "--new-window",
   $fixtureUrl
 )
-$edgeProc = Start-Process -FilePath $EdgeExe -ArgumentList $edgeArgs -PassThru
+$edgeProc = $null
 $edgeWindow = $null
-$deadline = (Get-Date).AddSeconds(20)
-while ((Get-Date) -lt $deadline) {
-  Start-Sleep -Milliseconds 300
-  $newWindows = @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object {
-    $beforeEdge -notcontains $_.Id -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like "*VT browse probe page*"
-  })
-  if ($newWindows.Count -gt 0) { $edgeWindow = $newWindows[0]; break }
-  if ($edgeProc.HasExited) { break }
-}
-if ($null -eq $edgeWindow) {
+$skipReason = ""
+$nvdaStarted = $false
+try {
+  $edgeProc = Start-Process -FilePath $EdgeExe -ArgumentList $edgeArgs -PassThru
+  $deadline = (Get-Date).AddSeconds(20)
+  while ((Get-Date) -lt $deadline) {
+    Start-Sleep -Milliseconds 300
+    $newWindows = @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object {
+      $beforeEdge -notcontains $_.Id -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like "*VT browse probe page*"
+    })
+    if ($newWindows.Count -gt 0) { $edgeWindow = $newWindows[0]; break }
+    if ($edgeProc.HasExited) { break }
+  }
+  if ($null -eq $edgeWindow) {
+    $skipReason = "SKIPPED: the browse probe page could not be opened in Edge"
+  } else {
+    $pauseMarker = Join-Path $cfg "pause-heading1"
+    if ($ScreenshotPath) {
+      Remove-Item -LiteralPath $pauseMarker, "$pauseMarker.ready" -ErrorAction SilentlyContinue
+    }
+    $paramsPath = Join-Path $cfg "browse-probe-params.json"
+    $params = @{
+      mode = $Mode
+      pauseMarker = $(if ($ScreenshotPath) { $pauseMarker } else { "" })
+    } | ConvertTo-Json
+    Set-Content -Path $paramsPath -Value $params -Encoding UTF8
+    $nvdaProc = Start-Process -FilePath $NvdaExe -ArgumentList @("-c", $cfg, "-m", "-n", "en", "-f", $log, "-l", "10") -PassThru
+    $nvdaStarted = $true
+    $deadline = (Get-Date).AddSeconds($WaitSeconds + 25)
+    $lastFocusCheck = [DateTime]::MinValue
+    $screenshotTaken = $false
+    while ((Get-Date) -lt $deadline) {
+      if ($ScreenshotPath -and -not $screenshotTaken -and (Test-Path -LiteralPath "$pauseMarker.ready")) {
+        # Heading 1 is now selected and the probe is paused; give the highlighter a moment to
+        # paint, then capture the primary screen and let the probe continue. This opt-in PNG
+        # captures the whole primary screen and may contain unrelated desktop content.
+        Start-Sleep -Milliseconds 600
+        try {
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+          $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+          $graphics.CopyFromScreen($bounds.X, $bounds.Y, 0, 0, $bitmap.Size)
+          $bitmap.Save($ScreenshotPath, [System.Drawing.Imaging.ImageFormat]::Png)
+          $graphics.Dispose()
+          $bitmap.Dispose()
+        } catch {
+          Write-Host "WARNING: could not capture screenshot: $($_.Exception.Message)"
+        }
+        $screenshotTaken = $true
+        New-Item -ItemType File -Path $pauseMarker -Force | Out-Null
+      }
+      if (Test-Path -LiteralPath $resultPath) { break }
+      if ((Get-Process -Id $nvdaProc.Id -ErrorAction SilentlyContinue) -eq $null) { break }
+      if (((Get-Date) - $lastFocusCheck).TotalSeconds -ge 1) {
+        $lastFocusCheck = Get-Date
+        if ([VtBrowseWin32]::Title([VtBrowseWin32]::GetForegroundWindow()) -notlike "*VT browse probe page*") {
+          [void][VtBrowseWin32]::ForceFocus($edgeWindow.MainWindowHandle)
+        }
+      }
+      Start-Sleep -Milliseconds 400
+    }
+  }
+} finally {
+  # Always clean up processes and the isolated profile, including when a cmdlet fails
+  # mid-session (only Edge processes started after the baseline are touched).
+  if ($nvdaStarted) {
+    Start-Sleep -Seconds 1
+    Stop-RunningNvda -NvdaExe $NvdaExe
+  }
   foreach ($proc in @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $beforeEdge -notcontains $_.Id })) {
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
   }
+  Start-Sleep -Seconds 1
   Remove-EdgeProfile -Path $profileDir
-  Write-Host "SKIPPED: the browse probe page could not be opened in Edge"
+}
+if ($skipReason) {
+  Write-Host $skipReason
   exit 0
 }
-
-$pauseMarker = Join-Path $cfg "pause-heading1"
-if ($ScreenshotPath) {
-  Remove-Item -LiteralPath $pauseMarker, "$pauseMarker.ready" -ErrorAction SilentlyContinue
-}
-$paramsPath = Join-Path $cfg "browse-probe-params.json"
-$params = @{
-  mode = $Mode
-  pauseMarker = $(if ($ScreenshotPath) { $pauseMarker } else { "" })
-} | ConvertTo-Json
-Set-Content -Path $paramsPath -Value $params -Encoding UTF8
-$nvdaProc = Start-Process -FilePath $NvdaExe -ArgumentList @("-c", $cfg, "-m", "-n", "en", "-f", $log, "-l", "10") -PassThru
-$deadline = (Get-Date).AddSeconds($WaitSeconds + 25)
-$lastFocusCheck = [DateTime]::MinValue
-$screenshotTaken = $false
-while ((Get-Date) -lt $deadline) {
-  if ($ScreenshotPath -and -not $screenshotTaken -and (Test-Path -LiteralPath "$pauseMarker.ready")) {
-    # Heading 1 is now selected and the probe is paused; give the highlighter a moment to
-    # paint, then capture the primary screen and let the probe continue.
-    Start-Sleep -Milliseconds 600
-    try {
-      Add-Type -AssemblyName System.Windows.Forms
-      Add-Type -AssemblyName System.Drawing
-      $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-      $bitmap = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
-      $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-      $graphics.CopyFromScreen($bounds.X, $bounds.Y, 0, 0, $bitmap.Size)
-      $bitmap.Save($ScreenshotPath, [System.Drawing.Imaging.ImageFormat]::Png)
-      $graphics.Dispose()
-      $bitmap.Dispose()
-    } catch {
-      Write-Host "WARNING: could not capture screenshot: $($_.Exception.Message)"
-    }
-    $screenshotTaken = $true
-    New-Item -ItemType File -Path $pauseMarker -Force | Out-Null
-  }
-  if (Test-Path -LiteralPath $resultPath) { break }
-  if ((Get-Process -Id $nvdaProc.Id -ErrorAction SilentlyContinue) -eq $null) { break }
-  if (((Get-Date) - $lastFocusCheck).TotalSeconds -ge 1) {
-    $lastFocusCheck = Get-Date
-    if ([VtBrowseWin32]::Title([VtBrowseWin32]::GetForegroundWindow()) -notlike "*VT browse probe page*") {
-      [void][VtBrowseWin32]::ForceFocus($edgeWindow.MainWindowHandle)
-    }
-  }
-  Start-Sleep -Milliseconds 400
-}
-Start-Sleep -Seconds 1
-Stop-RunningNvda -NvdaExe $NvdaExe
-foreach ($proc in @(Get-Process msedge -ErrorAction SilentlyContinue | Where-Object { $beforeEdge -notcontains $_.Id })) {
-  Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
-}
-Start-Sleep -Seconds 1
-Remove-EdgeProfile -Path $profileDir
 
 $failures = New-Object System.Collections.Generic.List[string]
 if (-not (Test-Path -LiteralPath $resultPath)) {

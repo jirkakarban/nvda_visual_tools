@@ -91,6 +91,14 @@ CONFIG_SPEC = {
 	},
 }
 
+#: Per-target highlighter switch config keys in settings panel display order.
+HIGHLIGHTER_TARGET_KEYS = (
+	"highlightFocus",
+	"highlightNavigator",
+	"highlightBrowseMode",
+	"highlightReview",
+)
+
 #: Spec entries for the vision provider's own settings section. Registered early so config
 #: validation applies to the add-on's keys instead of treating them as unvalidated raw strings.
 HIGHLIGHTER_PROVIDER_SPEC = {
@@ -101,10 +109,7 @@ HIGHLIGHTER_PROVIDER_SPEC = {
 		'option("solid", "dash", "dot", "dash-dot", "dash-dot-dot", default="solid")'
 	),
 	"defaultMargin": "integer(min=0, max=20, default=5)",
-	"highlightFocus": "boolean(default=True)",
-	"highlightNavigator": "boolean(default=True)",
-	"highlightBrowseMode": "boolean(default=True)",
-	"highlightReview": "boolean(default=True)",
+	**{key: "boolean(default=True)" for key in HIGHLIGHTER_TARGET_KEYS},
 	"suppressCaretOutlineInEditableFields": "boolean(default=True)",
 	"schemaVersion": "integer(min=1, max=1, default=1)",
 }

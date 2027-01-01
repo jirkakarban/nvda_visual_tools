@@ -682,7 +682,9 @@ class Coordinator:
 			return self._builtInMagnificationActive()
 		except Exception:
 			log.debugWarning("Visual Tools: could not determine built-in magnifier state", exc_info=True)
-			return False
+			# Fail closed for the takeover confirmation: assume the built-in is active and let
+			# the settings panel ask the user before suppressing it.
+			return True
 
 	def isBuiltInHighlighterActive(self):
 		"""Return True when NVDA's built-in Visual Highlight is running or enabled for this profile.
@@ -694,10 +696,20 @@ class Coordinator:
 				return bool(self._snapshotHighlighter)
 			if self._builtInHighlighterEnabled():
 				return True
-			return "NVDAHighlighter" in self._activeHighlighterIds()
+			# Query the active providers directly instead of the fail-soft
+			# _activeHighlighterIds helper: a lookup failure must reach the fail-closed
+			# handler below and not look like "not running".
+			import vision
+
+			return any(
+				getattr(info, "providerId", None) == "NVDAHighlighter"
+				for info in vision.handler.getActiveProviderInfos()
+			)
 		except Exception:
 			log.debugWarning("Visual Tools: could not determine built-in highlighter state", exc_info=True)
-			return False
+			# Fail closed for the takeover confirmation: assume the built-in is active and let
+			# the settings panel ask the user before suppressing it.
+			return True
 
 	@staticmethod
 	def _addonHighlighterEnabled():

@@ -74,6 +74,9 @@ class FakeTracker:
 	def reset(self):
 		self.resetCalls += 1
 
+	def markSourceChanged(self, source):
+		pass
+
 	def setViewportProvider(self, provider):
 		self.viewportProviders.append(provider)
 
@@ -477,8 +480,14 @@ class MagnifierLifecycleTests(unittest.TestCase):
 			def reset(self):
 				self.resetCalls += 1
 
+			def markSourceChanged(self, source):
+				pass
+
 			def getCurrentPoint(self):
 				return SimpleNamespace(x=2500, y=100)
+
+			def takeDriftFollow(self):
+				return False
 
 			def takeUnavailableAnnouncement(self):
 				return False

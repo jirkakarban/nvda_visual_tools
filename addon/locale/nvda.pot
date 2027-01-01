@@ -649,18 +649,24 @@ msgstr ""
 msgid "Outline Highlighting"
 msgstr ""
 
+#. Translators: Label of the group box with highlight target checkboxes.
 msgid "Highlighted targets"
 msgstr ""
 
+#. Translators: Checkbox to enable the outline for the system focus.
 msgid "Highlight &system focus"
 msgstr ""
 
+#. Translators: Checkbox to enable the outline for the navigator object.
 msgid "Highlight &navigator object"
 msgstr ""
 
+#. Translators: Checkbox to enable the outline for the browse mode cursor
+#. (math navigation is drawn as browse mode too).
 msgid "Highlight &browse mode cursor"
 msgstr ""
 
+#. Translators: Checkbox to enable the outline for the review cursor.
 msgid "Highlight &review cursor"
 msgstr ""
 
