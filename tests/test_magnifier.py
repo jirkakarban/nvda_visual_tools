@@ -56,6 +56,56 @@ class GeometryTests(unittest.TestCase):
 		self.assertEqual(geometry.edgeSourceRect("right", 960, 540, 1920, 1080), (960, 0, 960, 540))
 		self.assertEqual(geometry.edgeSourceRect("bottom", 960, 540, 1920, 1080), (0, 540, 960, 540))
 
+	def test_include_source_rect_does_not_move_for_inside_points(self):
+		# The rect spans x 480..1439 and y 270..809.
+		for x, y in ((480, 270), (1439, 809), (700, 400), (1000, 300)):
+			self.assertEqual(
+				geometry.includeSourceRect(x, y, 480, 270, 960, 540, 1920, 1080),
+				(480, 270, 960, 540),
+			)
+
+	def test_include_source_rect_shifts_minimally_for_edge_points(self):
+		# Point past the right edge: shift right just enough to contain it.
+		self.assertEqual(
+			geometry.includeSourceRect(1500, 300, 480, 270, 960, 540, 1920, 1080),
+			(541, 270, 960, 540),
+		)
+		# Point left of the rect: shift left to the point itself.
+		self.assertEqual(
+			geometry.includeSourceRect(100, 300, 480, 270, 960, 540, 1920, 1080),
+			(100, 270, 960, 540),
+		)
+		# Point above the top edge: shift up to the point itself.
+		self.assertEqual(
+			geometry.includeSourceRect(600, 100, 480, 270, 960, 540, 1920, 1080),
+			(480, 100, 960, 540),
+		)
+		# Point below the bottom edge: shift down just enough to contain it.
+		self.assertEqual(
+			geometry.includeSourceRect(600, 900, 480, 270, 960, 540, 1920, 1080),
+			(480, 361, 960, 540),
+		)
+
+	def test_include_source_rect_clamps_at_display_edges(self):
+		# A point outside the display cannot be contained; the rect stops at the edge.
+		self.assertEqual(
+			geometry.includeSourceRect(3000, 300, 480, 270, 960, 540, 1920, 1080),
+			(960, 270, 960, 540),
+		)
+		self.assertEqual(
+			geometry.includeSourceRect(-500, 300, 480, 270, 960, 540, 1920, 1080),
+			(0, 270, 960, 540),
+		)
+		# Points off the display vertically clamp the same way.
+		self.assertEqual(
+			geometry.includeSourceRect(600, -100, 480, 270, 960, 540, 1920, 1080),
+			(480, 0, 960, 540),
+		)
+		self.assertEqual(
+			geometry.includeSourceRect(600, 2000, 480, 270, 960, 540, 1920, 1080),
+			(480, 540, 960, 540),
+		)
+
 	def test_offscreen_center_clamps_to_primary_display(self):
 		# Coordinates on a secondary monitor outside the primary display must not produce
 		# a source rectangle outside the primary display bounds.

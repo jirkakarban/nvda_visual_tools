@@ -41,6 +41,8 @@ class MagnifierController:
 		self._onUnexpectedStop = onUnexpectedStop
 		self._api = MagApi()
 		self._tracker = FocusManager(self.settings)
+		# Scroll-drift detection needs to know which screen area is currently magnified.
+		self._tracker.setViewportProvider(self._trackingViewport)
 		self._overview = OverviewManager(self.settings, self._setOverviewZoom, self._announce)
 		self._active = False
 		self._paused = False
@@ -51,6 +53,7 @@ class MagnifierController:
 		self._errors = 0
 		self._manualSource = None
 		self._lastTracked = None
+		self._lastAppliedSource = None
 		self._overviewZoom = None
 		self._lastFilterChange = None
 		self._log = RateLimitedLogger()
@@ -72,9 +75,17 @@ class MagnifierController:
 		"""
 		if not self._active:
 			return
-		marker = getattr(self._tracker, "markSourceChanged", None)
-		if callable(marker):
-			marker(source)
+		self._tracker.markSourceChanged(source)
+
+	def _trackingViewport(self):
+		"""Return the currently magnified source rectangle (left, top, width, height) or None.
+
+		Installed as the FocusManager viewport provider so scroll-drift detection can tell
+		whether an event-less movement (for example the focused item of a wheel-scrolled
+		list) stayed inside the magnified view. None before the first transform: drift is
+		then followed rather than absorbed (the pre-existing behavior).
+		"""
+		return self._lastAppliedSource
 
 	@property
 	def isActive(self):
@@ -255,6 +266,7 @@ class MagnifierController:
 		self._errors = 0
 		self._manualSource = None
 		self._lastTracked = None
+		self._lastAppliedSource = None
 		self._tracker.reset()
 		self._resetIncomplete = False
 		self._offPrimaryAnnounced = False
@@ -561,6 +573,7 @@ class MagnifierController:
 		zoom = self._overviewZoom if self._overviewZoom is not None else self.settings.zoomLevel
 		if self._overview.active:
 			self._api.setTransform(100, 0, 0, displayWidth, displayHeight)
+			self._lastAppliedSource = (0, 0, displayWidth, displayHeight)
 			return
 		if (
 			self._readingLeaseActive
@@ -576,12 +589,24 @@ class MagnifierController:
 				zoom,
 			)
 			self._api.setTransform(zoom, left, top, width, height)
+			self._lastAppliedSource = (left, top, width, height)
 			return
 
 		point = self._tracker.getCurrentPoint()
+		driftFollow = self._tracker.takeDriftFollow()
 		if point != self._lastTracked:
 			self._lastTracked = point
 			self._manualSource = None
+		if driftFollow and self._lastAppliedSource is not None:
+			# Scroll drift that left the magnified view: pan just enough to keep the drifted
+			# position visible instead of re-centering (which would jump by half the view).
+			self._manualSource = geometry.includeSourceRect(
+				point.x,
+				point.y,
+				*self._lastAppliedSource,
+				displayWidth,
+				displayHeight,
+			)
 
 		if self._manualSource is not None:
 			left, top, width, height = self._manualSource
@@ -606,15 +631,15 @@ class MagnifierController:
 				zoom,
 			)
 		self._api.setTransform(zoom, left, top, width, height)
-		if self._manualSource is None:
+		self._lastAppliedSource = (left, top, width, height)
+		if self._manualSource is None or driftFollow:
 			self._maybeAnnounceOffPrimary(point, displayWidth, displayHeight)
-			takeAnnouncement = getattr(self._tracker, "takeUnavailableAnnouncement", None)
+		if self._manualSource is None:
 			# Consume the one-shot announcement only when it can actually be delivered; a
 			# manual (panned) source must not swallow it for the rest of the failure period.
 			if (
 				self.settings.announceTrackingFailure
-				and callable(takeAnnouncement)
-				and takeAnnouncement()
+				and self._tracker.takeUnavailableAnnouncement()
 			):
 				# Translators: Announced once when all enabled tracking sources are unavailable.
 				self._announce(_("Magnifier tracking unavailable"))

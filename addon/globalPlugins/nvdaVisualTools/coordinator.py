@@ -46,6 +46,7 @@ class Coordinator:
 		self._profileSwitchRegistered = False
 		self._displayChangeRegistered = False
 		self._highlighterCheckTimer = None
+		self._highlighterExclusivityTimer = None
 		self._highlighterRestoreSerial = 0
 		self._highlighterRestorePending = False
 		self._highlighterRestorePersist = False
@@ -99,6 +100,7 @@ class Coordinator:
 		if self._suppressHighlighter:
 			if builtInActive:
 				self._terminateActiveBuiltInHighlighter()
+			self._scheduleHighlighterExclusivityCheck()
 			return
 		snapshot = bool(self._builtInHighlighterEnabled() or builtInActive)
 		self._rememberHighlighterSnapshot(snapshot)
@@ -111,6 +113,7 @@ class Coordinator:
 		if builtInActive:
 			self._terminateActiveBuiltInHighlighter()
 		self._writeSnapshot()
+		self._scheduleHighlighterExclusivityCheck()
 		log.info("Visual Tools: built-in highlighter suppressed for active render lease")
 
 	def onRenderLeaseAcquired(self, lease):
@@ -415,6 +418,7 @@ class Coordinator:
 			except Exception:
 				log.debugWarning("Visual Tools: could not stop highlighter check timer", exc_info=True)
 			self._highlighterCheckTimer = None
+		self._stopHighlighterExclusivityTimer()
 		try:
 			if self.reading is not None:
 				self.reading.shutdown()
@@ -661,6 +665,52 @@ class Coordinator:
 	def _builtInHighlighterEnabled():
 		return shared.toBool(shared.readValue(["vision", "NVDAHighlighter", "enabled"], False))
 
+	def isBuiltInMagnifierActive(self):
+		"""Return True when NVDA's built-in magnifier is running or enabled for this profile.
+
+		Used by the settings panel to warn before the add-on magnifier suppresses it.
+		"""
+		try:
+			if self._suppressMagnifier and self._snapshotMagnifier is not None:
+				return bool(self._snapshotMagnifier)
+			if self._builtInMagnifierEnabled():
+				return True
+			if self.magnifier.isActive or nvdaCompat.screenCurtainEnabled():
+				# The full-screen Magnification API belongs to the add-on magnifier or Screen
+				# Curtain, not to NVDA's built-in magnifier.
+				return False
+			return self._builtInMagnificationActive()
+		except Exception:
+			log.debugWarning("Visual Tools: could not determine built-in magnifier state", exc_info=True)
+			# Fail closed for the takeover confirmation: assume the built-in is active and let
+			# the settings panel ask the user before suppressing it.
+			return True
+
+	def isBuiltInHighlighterActive(self):
+		"""Return True when NVDA's built-in Visual Highlight is running or enabled for this profile.
+
+		Used by the settings panel to warn before the add-on highlighter suppresses it.
+		"""
+		try:
+			if self._suppressHighlighter and self._snapshotHighlighter is not None:
+				return bool(self._snapshotHighlighter)
+			if self._builtInHighlighterEnabled():
+				return True
+			# Query the active providers directly instead of the fail-soft
+			# _activeHighlighterIds helper: a lookup failure must reach the fail-closed
+			# handler below and not look like "not running".
+			import vision
+
+			return any(
+				getattr(info, "providerId", None) == "NVDAHighlighter"
+				for info in vision.handler.getActiveProviderInfos()
+			)
+		except Exception:
+			log.debugWarning("Visual Tools: could not determine built-in highlighter state", exc_info=True)
+			# Fail closed for the takeover confirmation: assume the built-in is active and let
+			# the settings panel ask the user before suppressing it.
+			return True
+
 	@staticmethod
 	def _addonHighlighterEnabled():
 		return shared.toBool(shared.readValue(["vision", "nvdaVisualToolsHighlighter", "enabled"], False))
@@ -779,11 +829,55 @@ class Coordinator:
 				# Strict exclusivity: the two highlighter instances share one GDI+ token.
 				log.warning("Visual Tools: both highlighters are active; stopping the built-in")
 				self._terminateActiveBuiltInHighlighter()
+			self._scheduleHighlighterExclusivityCheck()
 			return
 		log.warning("Visual Tools: add-on highlighter did not start; restoring the built-in")
 		self._restoreBuiltInHighlighter(start=True, persist=True)
 		# Translators: The add-on highlighter did not start; the built-in was restored.
 		self._announceMessage(_("Visual Tools highlighting could not start; built-in Visual Highlight restored."))
+
+	def _stopHighlighterExclusivityTimer(self):
+		if self._highlighterExclusivityTimer is not None:
+			try:
+				self._highlighterExclusivityTimer.Stop()
+			except Exception:
+				log.debugWarning("Visual Tools: could not stop highlighter exclusivity timer", exc_info=True)
+			self._highlighterExclusivityTimer = None
+
+	def _scheduleHighlighterExclusivityCheck(self, delay=2000):
+		"""Re-check that NVDA's built-in Visual Highlight never runs alongside add-on outlining.
+
+		The save guard stops a built-in re-enable on config save, but NVDA's Vision settings
+		dialog starts the built-in provider immediately on checkbox toggle (before OK). This
+		lightweight recurring check closes that window while suppression is active.
+		"""
+		if self._terminated or self._highlighterExclusivityTimer is not None:
+			return
+		try:
+			self._highlighterExclusivityTimer = wx.CallLater(delay, self._checkHighlighterExclusivity)
+		except Exception:
+			self._highlighterExclusivityTimer = None
+			log.debugWarning("Visual Tools: could not schedule highlighter exclusivity check", exc_info=True)
+
+	def _checkHighlighterExclusivity(self):
+		self._highlighterExclusivityTimer = None
+		if self._terminated or not self._suppressHighlighter:
+			return
+		if "NVDAHighlighter" in self._activeHighlighterIds():
+			log.warning(
+				"Visual Tools: built-in highlighter started while Visual Tools highlighting is active; "
+				"stopping the built-in",
+			)
+			if self._builtInHighlighterEnabled():
+				# The user turned NVDA's built-in Visual Highlight back on: remember that choice
+				# as the snapshot for when the add-on highlighter is disabled, then let the save
+				# guard stop the built-in on the resulting save.
+				self._rememberHighlighterSnapshot(True)
+				self._writeSnapshot(forceSave=True)
+			if "NVDAHighlighter" in self._activeHighlighterIds():
+				self._terminateActiveBuiltInHighlighter()
+				self._announceBuiltInSuppressed("highlighter")
+		self._scheduleHighlighterExclusivityCheck()
 
 	def _startBuiltInHighlighterWhenStopped(self, instance, attempt=0, serial=None):
 		"""Initialize the built-in highlighter only after the add-on window thread released GDI+."""
@@ -856,9 +950,11 @@ class Coordinator:
 				config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
 			except Exception:
 				log.debugWarning("Visual Tools: could not keep built-in highlighter suppressed", exc_info=True)
+			self._scheduleHighlighterExclusivityCheck()
 			return
 		self._highlighterRestorePending = False
 		self._highlighterRestorePersist = False
+		self._stopHighlighterExclusivityTimer()
 		wasSuppressed = self._suppressHighlighter
 		self._suppressHighlighter = False
 		self._snapshotHighlighter = target
@@ -892,6 +988,8 @@ class Coordinator:
 			if providerControl.getProviderInstance() is not None:
 				if "NVDAHighlighter" in self._activeHighlighterIds():
 					self._terminateActiveBuiltInHighlighter()
+				if self._suppressHighlighter:
+					self._scheduleHighlighterExclusivityCheck()
 				return True
 			if not self._suppressHighlighter:
 				self._rememberHighlighterSnapshot(self._builtInHighlighterEnabled())
@@ -943,6 +1041,7 @@ class Coordinator:
 			except Exception:
 				log.debugWarning("Visual Tools: could not stop highlighter check timer", exc_info=True)
 			self._highlighterCheckTimer = None
+		self._stopHighlighterExclusivityTimer()
 		try:
 			if self.reading is not None:
 				self.reading.shutdown_for_removal()
@@ -1429,7 +1528,9 @@ class Coordinator:
 						self._highlighterRestorePersist = False
 						config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
 						self._scheduleDeferredHighlighterRestore(previousInstance, serial)
+						self._scheduleHighlighterExclusivityCheck()
 					else:
+						self._stopHighlighterExclusivityTimer()
 						self._suppressHighlighter = False
 						if target:
 							config.conf["vision"]["NVDAHighlighter"]["enabled"] = True

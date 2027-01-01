@@ -513,7 +513,7 @@ msgid "Visual Tools"
 msgstr ""
 
 #. Translators: Description shown in NVDA Settings for the Visual Tools category.
-msgid "Magnifier and reading settings for the Visual Tools add-on"
+msgid "Magnifier, reading, and outline highlighting settings for the Visual Tools add-on"
 msgstr ""
 
 msgid "Magnifier"
@@ -570,9 +570,9 @@ msgstr ""
 msgid "Restore built-in magnifier and highlight"
 msgstr ""
 
-msgid ""
-"Outline highlighting is configured under Settings → Vision → Visual Tools "
-"Highlight."
+#. Translators: Shown under Settings → Vision → Visual Tools Highlight after the settings
+#. moved into the main Visual Tools settings panel.
+msgid "Outline highlighting is now configured under Settings → Visual Tools."
 msgstr ""
 
 msgid "Only the full-screen magnifier view is available in Visual Tools."
@@ -582,6 +582,34 @@ msgid "Diagnostics"
 msgstr ""
 
 msgid "The magnifier settings could not be applied."
+msgstr ""
+
+#. Translators: Title of the confirmation shown when NVDA's built-in magnifier is active.
+msgid "Built-in magnifier is active"
+msgstr ""
+
+#. Translators: Title of the confirmation shown when NVDA's built-in Visual Highlight is active.
+msgid "Built-in Visual Highlight is active"
+msgstr ""
+
+#. Translators: Confirmation shown when enabling the add-on magnifier while NVDA's
+#. built-in magnifier is active and will be turned off for the session.
+msgid ""
+"NVDA's built-in magnifier is active. Enabling the Visual Tools magnifier will turn off "
+"the built-in magnifier for this session. It will be restored when you disable the "
+"Visual Tools magnifier or exit NVDA.\n"
+"\n"
+"Do you want to continue?"
+msgstr ""
+
+#. Translators: Confirmation shown when enabling the add-on highlighter while NVDA's
+#. built-in Visual Highlight is active and will be turned off for the session.
+msgid ""
+"NVDA's built-in Visual Highlight is active. Enabling the Visual Tools highlighter will "
+"turn off the built-in Visual Highlight for this session. It will be restored when you "
+"disable the Visual Tools highlighter or exit NVDA.\n"
+"\n"
+"Do you want to continue?"
 msgstr ""
 
 msgid "Windows Magnifier detected"
@@ -611,10 +639,35 @@ msgstr ""
 msgid "The reading settings could not be applied."
 msgstr ""
 
-msgid "Outline highlighting for focus, navigator, browse mode, and math"
+#. Translators: Description of the redirect panel under Settings → Vision.
+msgid "Outline highlighting settings have moved"
 msgstr ""
 
 msgid "&Enable outline highlighting"
+msgstr ""
+
+msgid "Outline Highlighting"
+msgstr ""
+
+#. Translators: Label of the group box with highlight target checkboxes.
+msgid "Highlighted targets"
+msgstr ""
+
+#. Translators: Checkbox to enable the outline for the system focus.
+msgid "Highlight &system focus"
+msgstr ""
+
+#. Translators: Checkbox to enable the outline for the navigator object.
+msgid "Highlight &navigator object"
+msgstr ""
+
+#. Translators: Checkbox to enable the outline for the browse mode cursor
+#. (math navigation is drawn as browse mode too).
+msgid "Highlight &browse mode cursor"
+msgstr ""
+
+#. Translators: Checkbox to enable the outline for the review cursor.
+msgid "Highlight &review cursor"
 msgstr ""
 
 msgid "Default outline"

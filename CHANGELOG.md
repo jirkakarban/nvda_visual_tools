@@ -15,6 +15,16 @@ and GitHub release tags.
   overlay; secure-desktop and Screen Curtain suspension.
 - Visual Tools settings category for the magnifier and diagnostics, highlighter panel under
   Settings → Vision, rule editor, and restore-built-in action.
+- The highlighter settings are embedded in the main Visual Tools settings panel (Outline
+  Highlighting section, placed before the Reading section) instead of a separate panel under
+  Settings → Vision, where a redirect note now points to the new location. Settings keep the
+  same configuration keys, so nothing is lost or migrated when updating from an older version
+  (or when reverting to one).
+- Enabling the add-on magnifier or outline highlighter while NVDA's corresponding built-in
+  feature is active now asks for confirmation before the built-in feature is turned off for
+  the session; declining keeps the built-in running and the add-on feature off. The add-on
+  highlighter also stops NVDA's built-in Visual Highlight if it is started while the add-on
+  highlighter is running, and remembers that choice as the new snapshot.
 - Session-scoped suppression and restoration of NVDA's built-in magnifier and Visual Highlight,
   including profile snapshots and uninstall cleanup.
 - English and Czech localization for the interface, announcements, manifest, and help pages.
@@ -35,9 +45,33 @@ and GitHub release tags.
   200 ms as a safety poll for event-less movement such as mouse-wheel scrolling; a slow query
   temporarily suspends that source's safety poll. Mouse tracking keeps the full update-interval
   rate. This removes the per-tick expensive textInfo queries from NVDA's main thread.
+- Scroll-aware magnifier tracking: movement discovered only by the safety poll (no NVDA event, for
+  example the focused item of a wheel-scrolled list moving on screen) no longer re-centers the
+  magnified view. While the tracked position stays inside the view, the view stays still; once it
+  reaches the edge of the view, the view pans just enough to keep it visible. Event-announced
+  changes (focus moves, caret moves, review/navigator navigation) still re-center immediately, and
+  mouse tracking is unaffected.
 - Adaptive highlighter polling: outline positions are re-checked at 100 ms while content moves and
   decay to 200/400 ms after consecutive idle polls, resetting instantly on any movement or NVDA
   event.
+- Browse-mode outline highlighting now matches NVDA's built-in Visual Highlight: when the
+  navigator object follows the virtual caret (for example after pressing h to jump to a heading on
+  a web page), the navigator outline covers the whole element (the heading) while the browse-mode
+  outline marks the caret character. Previously the navigator outline was cleared on every
+  caret/review-follow move while "Hide extra caret outline in editable fields" was enabled, leaving
+  only the first-character outline. That suppression now applies only to editable focus outside
+  browse mode.
+- New Highlighted targets options in the highlighter settings: checkboxes to switch off system
+  focus, navigator object, browse mode cursor (including math navigation), and review cursor
+  outlining completely, like NVDA's built-in Visual Highlight checkboxes. A disabled target is no
+  longer queried or drawn and its previous outline disappears immediately; rules and the default
+  outline do not apply to it. Existing configurations default to all targets enabled (config keys
+  `highlightFocus`, `highlightNavigator`, `highlightBrowseMode`, `highlightReview`).
+- When NVDA's built-in magnifier or Visual Highlight state cannot be determined while enabling
+  the add-on counterpart, the takeover confirmation is still shown (fail closed) instead of being
+  skipped. Editable-field outline suppression no longer applies inside an active browse-mode tree
+  interceptor, and caret/review-follow moves outside editable fields keep the implicit review
+  outline updated; in browse mode the coinciding browse/review caret outline is still drawn once.
 - Debounced settings saving for zoom/filter/follow-toggle keystrokes (one coalesced config write
   instead of a synchronous save per keypress).
 - Announced when the tracked position moves to another display (the full-screen magnification API

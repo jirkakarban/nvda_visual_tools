@@ -159,6 +159,107 @@ def _readingSectionSummary(section):
 	}
 
 
+def _highlighterSectionSummary(section):
+	if section is None:
+		return {"present": False}
+	return {
+		"present": True,
+		"class": type(section).__name__,
+		"providerControlClass": type(getattr(section, "_providerControl", None)).__name__,
+		"boxLabel": section.boxSizer.GetStaticBox().GetLabel() if hasattr(section, "boxSizer") else "",
+		"controls": {
+			name: hasattr(section, name)
+			for name in (
+				"enabledCheck",
+				"highlightFocusCheck",
+				"highlightNavigatorCheck",
+				"highlightBrowseModeCheck",
+				"highlightReviewCheck",
+				"colorText",
+				"widthSpin",
+				"styleChoice",
+				"marginSpin",
+				"suppressCaretCheck",
+				"ruleList",
+			)
+		},
+		"targetStates": {
+			name: bool(getattr(section, name).GetValue())
+			for name in (
+				"highlightFocusCheck",
+				"highlightNavigatorCheck",
+				"highlightBrowseModeCheck",
+				"highlightReviewCheck",
+			)
+			if hasattr(section, name) and hasattr(getattr(section, name), "GetValue")
+		},
+		"ruleListName": section.ruleList.GetName() if hasattr(section, "ruleList") else "",
+		"buttonLabels": [button.GetLabel() for button in getattr(section, "_ruleButtons", [])],
+		"rulesLoadFailed": bool(getattr(section, "_rulesLoadFailed", False)),
+		"colorValue": section.colorText.GetValue() if hasattr(section, "colorText") else "",
+		"widthRange": [
+			section.widthSpin.GetMin(),
+			section.widthSpin.GetMax(),
+		] if hasattr(section, "widthSpin") else [],
+		"styleChoices": section.styleChoice.GetStrings() if hasattr(section, "styleChoice") else [],
+	}
+
+
+_TRANSLATION_MSGS = (
+	"Outline Highlighting",
+	"Highlighted targets",
+	"Highlight &system focus",
+	"Highlight &navigator object",
+	"Highlight &browse mode cursor",
+	"Highlight &review cursor",
+	"Built-in magnifier is active",
+	"Built-in Visual Highlight is active",
+	"NVDA's built-in magnifier is active. Enabling the Visual Tools magnifier will turn off "
+	"the built-in magnifier for this session. It will be restored when you disable the "
+	"Visual Tools magnifier or exit NVDA.\n\n"
+	"Do you want to continue?",
+	"NVDA's built-in Visual Highlight is active. Enabling the Visual Tools highlighter will "
+	"turn off the built-in Visual Highlight for this session. It will be restored when you "
+	"disable the Visual Tools highlighter or exit NVDA.\n\n"
+	"Do you want to continue?",
+)
+
+
+def _collectSectionLabels(panel):
+	"""Return static box labels in sizer order (used to verify section ordering)."""
+	labels = []
+
+	def walk(sizer):
+		try:
+			children = list(sizer.GetChildren())
+		except Exception:
+			return
+		for item in children:
+			try:
+				child = item.GetSizer()
+			except Exception:
+				child = None
+			if child is None:
+				continue
+			getStaticBox = getattr(child, "GetStaticBox", None)
+			if callable(getStaticBox):
+				try:
+					label = getStaticBox().GetLabel()
+				except Exception:
+					label = ""
+				if label:
+					labels.append(label)
+			walk(child)
+
+	try:
+		root = panel.GetSizer()
+	except Exception:
+		root = None
+	if root is not None:
+		walk(root)
+	return labels
+
+
 class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 	def __init__(self):
 		super().__init__()
@@ -183,6 +284,14 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 
 			frame = wx.Frame(None)
 			result["coordinatorAvailable"] = shared.getCoordinator() is not None
+			translateFunc = getattr(settingsPanels, "_", None)
+			translations = {}
+			for msgid in _TRANSLATION_MSGS:
+				try:
+					translations[msgid] = translateFunc(msgid) if callable(translateFunc) else ""
+				except Exception:
+					translations[msgid] = ""
+			result["translations"] = translations
 
 			visualPanel, visualMadeInInit = _buildPanel(settingsPanels.VisualToolsSettingsPanel, frame)
 			panels.append(visualPanel)
@@ -193,6 +302,7 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"description": getattr(type(visualPanel), "panelDescription", ""),
 				"madeInInit": visualMadeInInit,
 				"texts": visualTexts,
+				"sectionOrder": _collectSectionLabels(visualPanel),
 				"hasControls": {
 					name: hasattr(visualPanel, name)
 					for name in (
@@ -218,6 +328,9 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"readingSection": _readingSectionSummary(
 					getattr(visualPanel, "readingSection", None),
 				),
+				"highlighterSection": _highlighterSectionSummary(
+					getattr(visualPanel, "highlighterSection", None),
+				),
 				"diagnosticsLabel": visualPanel.diagnostics.GetLabel() if hasattr(visualPanel, "diagnostics") else "",
 				"diagnosticsName": visualPanel.diagnostics.GetName() if hasattr(visualPanel, "diagnostics") else "",
 				"zoomRange": [
@@ -229,24 +342,22 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 				"modeChoices": visualPanel.modeRadio.GetStrings() if hasattr(visualPanel, "modeRadio") else [],
 			}
 
-			highlighterPanel, highlighterMadeInInit = _buildPanel(
+			highlighterStub, stubMadeInInit = _buildPanel(
 				settingsPanels.HighlighterSettingsPanel,
 				frame,
 				_FakeProviderControl(),
 			)
-			panels.append(highlighterPanel)
-			highlighterTexts = _collect_texts(highlighterPanel)
-			result["highlighterPanel"] = {
-				"class": type(highlighterPanel).__name__,
-				"title": getattr(type(highlighterPanel), "title", ""),
-				"description": getattr(type(highlighterPanel), "panelDescription", ""),
-				"madeInInit": highlighterMadeInInit,
-				"texts": highlighterTexts,
-				"ruleListName": highlighterPanel.ruleList.GetName() if hasattr(highlighterPanel, "ruleList") else "",
-				"buttonLabels": [button.GetLabel() for button in getattr(highlighterPanel, "_ruleButtons", [])],
-				"rulesLoadFailed": bool(getattr(highlighterPanel, "_rulesLoadFailed", False)),
-				"hasControls": {
-					name: hasattr(highlighterPanel, name)
+			panels.append(highlighterStub)
+			stubTexts = _collect_texts(highlighterStub)
+			result["highlighterStubPanel"] = {
+				"class": type(highlighterStub).__name__,
+				"title": getattr(type(highlighterStub), "title", ""),
+				"description": getattr(type(highlighterStub), "panelDescription", ""),
+				"madeInInit": stubMadeInInit,
+				"texts": stubTexts,
+				# The Vision entry is a redirect: it must expose no editable controls.
+				"editableControls": {
+					name: hasattr(highlighterStub, name)
 					for name in (
 						"enabledCheck",
 						"colorText",
@@ -257,12 +368,6 @@ class GlobalPlugin(globalPluginHandler.GlobalPlugin):
 						"ruleList",
 					)
 				},
-				"colorValue": highlighterPanel.colorText.GetValue() if hasattr(highlighterPanel, "colorText") else "",
-				"widthRange": [
-					highlighterPanel.widthSpin.GetMin(),
-					highlighterPanel.widthSpin.GetMax(),
-				] if hasattr(highlighterPanel, "widthSpin") else [],
-				"styleChoices": highlighterPanel.styleChoice.GetStrings() if hasattr(highlighterPanel, "styleChoice") else [],
 			}
 
 			ruleDialog = settingsPanels.RuleDialog(frame)

@@ -37,6 +37,13 @@ class FocusManager:
 	(markSourceChanged) refreshes a source immediately, and a slow safety poll
 	(TEXT_SOURCE_REFRESH_INTERVAL) catches event-less movement such as mouse-wheel scrolling. The
 	mouse is always queried because reading the cursor position is a trivial call.
+
+	A change discovered only by the safety poll (no NVDA event announced it) is treated as scroll
+	drift: while the drifted point stays inside the magnified view (see setViewportProvider) it is
+	absorbed and the view stays still, so wheel-scrolling a list no longer drags the magnifier with
+	the focused item. When the point leaves the view, it is reported as a drift follow (the
+	controller pans minimally instead of re-centering). Event-announced changes always behave as
+	before and re-center immediately.
 	"""
 
 	def __init__(self, settings):
@@ -59,6 +66,10 @@ class FocusManager:
 		self._lastTextQuery = {}
 		self._textBackoffUntil = {}
 		self._textPointCache = {}
+		self._viewportProvider = None
+		self._refreshEventDriven = {}
+		self._driftChanges = {}
+		self._pendingDriftFollow = False
 
 	def reset(self):
 		self._lastMouse = None
@@ -78,15 +89,65 @@ class FocusManager:
 		self._lastTextQuery = {}
 		self._textBackoffUntil = {}
 		self._textPointCache = {}
+		self._refreshEventDriven = {}
+		self._driftChanges = {}
+		self._pendingDriftFollow = False
 
 	def markSourceChanged(self, source):
 		"""Note that an NVDA event indicates this tracking source may have moved.
 
 		The next getCurrentPoint call re-queries it even while the safety-poll interval or an
-		expensive-query backoff would otherwise keep the cached point.
+		expensive-query backoff would otherwise keep the cached point. Event-announced changes
+		re-center the magnifier immediately; they are never treated as scroll drift.
 		"""
 		if source in ("focus", "review", "navigator"):
 			self._dirtySources.add(source)
+
+	def setViewportProvider(self, provider):
+		"""Set a callable returning the magnified view rectangle (left, top, width, height).
+
+		The controller installs this so scroll-drift detection knows which screen area is
+		currently visible. A provider returning None or failing means the viewport is
+		unknown; drift is then followed (the pre-existing behavior) rather than absorbed.
+		"""
+		self._viewportProvider = provider
+
+	def takeDriftFollow(self):
+		"""Return True once when the reported point is scroll drift that left the view.
+
+		The controller consumes this to pan the view minimally (keeping the drifted
+		position visible) instead of re-centering on it.
+		"""
+		pending = self._pendingDriftFollow
+		self._pendingDriftFollow = False
+		return pending
+
+	def _viewportRect(self):
+		if self._viewportProvider is None:
+			return None
+		try:
+			rect = self._viewportProvider()
+		except Exception:
+			log.debugWarning("Visual Tools tracking: viewport lookup failed", exc_info=True)
+			return None
+		if not rect:
+			return None
+		try:
+			left, top, width, height = (int(value) for value in rect)
+		except Exception:
+			log.debugWarning("Visual Tools tracking: invalid viewport rectangle %r", rect)
+			return None
+		if width <= 0 or height <= 0:
+			return None
+		return left, top, width, height
+
+	def _driftInView(self, point):
+		"""Return True when a poll-only drifted point stays inside the magnified view."""
+		rect = self._viewportRect()
+		if rect is None:
+			return False
+		left, top, width, height = rect
+		return left <= point.x < left + width and top <= point.y < top + height
 
 	def _refreshTextSource(self, source, query):
 		"""Return the tracked point for a text source, refreshing it only when due.
@@ -96,7 +157,9 @@ class FocusManager:
 		safety poll for that source so one slow application cannot load NVDA's main thread.
 		"""
 		now = time.monotonic()
-		if source not in self._dirtySources:
+		eventDriven = source in self._dirtySources
+		self._refreshEventDriven[source] = eventDriven
+		if not eventDriven:
 			if now < self._textBackoffUntil.get(source, 0.0):
 				return self._textPointCache.get(source)
 			if now - self._lastTextQuery.get(source, 0.0) < TEXT_SOURCE_REFRESH_INTERVAL:
@@ -271,18 +334,15 @@ class FocusManager:
 		self._pendingUnavailableAnnouncement = self._health.update(trackingAvailable, now)
 
 		mouseChanged = mouse is not None and mouse != self._lastMouse
-		focusChanged = focus is not None and focus != self._lastFocus
-		reviewChanged = review is not None and review != self._lastReview
-		navigatorChanged = navigator is not None and navigator != self._lastNavigator
+		self._driftChanges = {}
+		focusChanged, self._lastFocus = self._textChange("focus", focus, self._lastFocus)
+		reviewChanged, self._lastReview = self._textChange("review", review, self._lastReview)
+		navigatorChanged, self._lastNavigator = self._textChange(
+			"navigator", navigator, self._lastNavigator
+		)
 
 		if mouseChanged:
 			self._lastMouse = mouse
-		if focusChanged:
-			self._lastFocus = focus
-		if reviewChanged:
-			self._lastReview = review
-		if navigatorChanged:
-			self._lastNavigator = navigator
 
 		if self._settings.followMouse and (mouseChanged or self._mousePressed()) and mouse is not None:
 			return self._remember(mouse, "mouse")
@@ -305,8 +365,39 @@ class FocusManager:
 			return self._lastReported
 		return self._remember(focus or review or navigator or mouse or Point(0, 0), "fallback")
 
+	def _textChange(self, source, point, lastPoint):
+		"""Classify a text-source change, absorbing scroll drift that stays inside the view.
+
+		Returns (changed, newLastPoint): a poll-only change (no NVDA event announced it) whose
+		point remains inside the magnified view is absorbed — it does not move the magnifier,
+		but it still replaces the stored point so the drift is not re-detected on every later
+		poll. Poll-only drift that left the view is marked for a minimal-pan follow
+		(takeDriftFollow); event-announced changes always report as changed so they re-center
+		the magnifier immediately, exactly as before.
+		"""
+		if point is None or point == lastPoint:
+			return False, lastPoint
+		if self._refreshEventDriven.get(source):
+			return True, point
+		if self._driftInView(point):
+			log.debug(
+				"Visual Tools tracking: absorbed %s scroll drift inside the view (point=%s)",
+				source,
+				point,
+			)
+			return False, point
+		self._driftChanges[source] = True
+		return True, point
+
 	def _remember(self, point, source=None):
 		self._lastReported = point
+		if source is not None and self._driftChanges.pop(source, False):
+			self._pendingDriftFollow = True
+			log.debug(
+				"Visual Tools tracking: %s drift left the magnified view (point=%s)",
+				source,
+				point,
+			)
 		if source is not None and source != self._lastSource:
 			self._lastSource = source
 			log.debug("Visual Tools tracking source=%s point=%s", source, point)

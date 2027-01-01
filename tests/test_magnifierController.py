@@ -67,12 +67,26 @@ class FakeTracker:
 	def __init__(self, settings):
 		self.settings = settings
 		self.resetCalls = 0
+		self.point = SimpleNamespace(x=0, y=0)
+		self.driftFollow = False
+		self.viewportProviders = []
 
 	def reset(self):
 		self.resetCalls += 1
 
+	def markSourceChanged(self, source):
+		pass
+
+	def setViewportProvider(self, provider):
+		self.viewportProviders.append(provider)
+
 	def getCurrentPoint(self):
-		return SimpleNamespace(x=0, y=0)
+		return self.point
+
+	def takeDriftFollow(self):
+		value = self.driftFollow
+		self.driftFollow = False
+		return value
 
 	def takeUnavailableAnnouncement(self):
 		return False
@@ -423,6 +437,37 @@ class MagnifierLifecycleTests(unittest.TestCase):
 		)
 		self.assertEqual(controller.settings.zoomLevel, 250)
 
+	def test_drift_follow_pans_minimally_instead_of_recentering(self):
+		controller = baseModule.MagnifierController(_settings())
+		controller._api = FakeMagApi()
+		controller._active = True
+		tracker = controller._tracker
+		self.assertEqual(len(tracker.viewportProviders), 1)
+		tracker.point = SimpleNamespace(x=960, y=540)
+		controller._applyTransform()
+		# 200% on 1920x1080 centered on (960, 540).
+		self.assertEqual(controller._api.transformCalls[-1], (200, 480, 270, 960, 540))
+		self.assertEqual(controller._lastAppliedSource, (480, 270, 960, 540))
+		# The tracker's viewport provider reports the currently magnified rectangle.
+		self.assertEqual(tracker.viewportProviders[-1](), (480, 270, 960, 540))
+		# Scroll drift leaves the view past its right edge: pan just enough to keep the
+		# point visible instead of re-centering (which would jump by half the view).
+		tracker.point = SimpleNamespace(x=1500, y=400)
+		tracker.driftFollow = True
+		controller._applyTransform()
+		self.assertEqual(controller._api.transformCalls[-1], (200, 541, 270, 960, 540))
+		self.assertEqual(controller._manualSource, (541, 270, 960, 540))
+		self.assertFalse(tracker.driftFollow)
+		# An event-announced change afterwards re-centers as before.
+		tracker.point = SimpleNamespace(x=100, y=100)
+		controller._applyTransform()
+		self.assertEqual(controller._api.transformCalls[-1], (200, 0, 0, 960, 540))
+		self.assertIsNone(controller._manualSource)
+
+	def test_viewport_is_unknown_before_the_first_transform(self):
+		controller = baseModule.MagnifierController(_settings())
+		self.assertIsNone(controller._trackingViewport())
+
 	def test_off_primary_tracking_announced_once_per_session(self):
 		settings = _settings()
 		controller = baseModule.MagnifierController(settings)
@@ -435,8 +480,14 @@ class MagnifierLifecycleTests(unittest.TestCase):
 			def reset(self):
 				self.resetCalls += 1
 
+			def markSourceChanged(self, source):
+				pass
+
 			def getCurrentPoint(self):
 				return SimpleNamespace(x=2500, y=100)
+
+			def takeDriftFollow(self):
+				return False
 
 			def takeUnavailableAnnouncement(self):
 				return False

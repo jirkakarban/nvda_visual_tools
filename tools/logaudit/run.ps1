@@ -84,6 +84,7 @@ if (-not (Test-Path (Join-Path $src "manifest.ini"))) { throw "addon\manifest.in
 foreach ($item in @("manifest.ini", "globalPlugins", "visionEnhancementProviders", "installTasks.py", "locale", "doc")) {
   Copy-Item (Join-Path $src $item) (Join-Path (Join-Path $cfg "addons\nvdaVisualTools") $item) -Recurse -Force
 }
+Update-StagedAddonCatalog -AddonDir (Join-Path $cfg "addons\nvdaVisualTools")
 foreach ($item in @("manifest.ini", "globalPlugins")) {
   Copy-Item (Join-Path $probeSource $item) (Join-Path (Join-Path $cfg "addons\vtLogAuditProbe") $item) -Recurse -Force
 }

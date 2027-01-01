@@ -162,6 +162,7 @@ foreach ($item in @("manifest.ini", "globalPlugins", "visionEnhancementProviders
   $src = Join-Path (Join-Path $repo "addon") $item
   if (Test-Path $src) { Copy-Item $src (Join-Path $addonDir $item) -Recurse -Force }
 }
+Update-StagedAddonCatalog -AddonDir $addonDir
 Remove-Item (Join-Path $cfg "m3-fail-provider") -ErrorAction SilentlyContinue
 if (Test-Path $log) { Remove-Item $log -Force }
 # Always start with clean fixture result files; stale files from an earlier scenario must not

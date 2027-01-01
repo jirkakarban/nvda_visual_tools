@@ -23,7 +23,7 @@ actions button in the details panel).</p>
 <li><a href="#magnifier-commands">Magnifier commands</a></li>
 <li><a href="#magnifier-settings">Magnifier settings (Visual Tools)</a></li>
 <li><a href="#highlighting">Outline highlighting</a></li>
-<li><a href="#highlight-settings">Highlighter settings (Vision → Visual Tools Highlight)</a></li>
+<li><a href="#highlight-settings">Highlighter settings (Visual Tools)</a></li>
 <li><a href="#rules">Outline rules</a></li>
 <li><a href="#reading">Reading — Read from Here, Ticker, and Document Reader</a></li>
 <li><a href="#reading-commands">Reading commands</a></li>
@@ -128,9 +128,10 @@ is kept so you can retry later.</p>
 
 <h3 id="magnifier-settings">Magnifier settings (Visual Tools)</h3>
 <p>Open NVDA menu → Preferences → Settings → <strong>Visual Tools</strong>. The panel has three
-groups (<em>Magnifier</em>, <em>Tracking</em>, and <em>Advanced</em>), a restore button, a
-diagnostics line, a note that only the full-screen view is available in this version, and a note
-pointing to the outline highlighter settings. The <strong>Enable Visual Tools magnifier</strong>
+magnifier groups (<em>Magnifier</em>, <em>Tracking</em>, and <em>Advanced</em>), a restore
+button, the <em>Outline Highlighting</em> section, the <em>Reading</em> section, a note that
+only the full-screen view is available in this version, and a diagnostics line. The
+<strong>Enable Visual Tools magnifier</strong>
 checkbox starts or stops the magnifier immediately;
 choosing Cancel restores the state it had when the dialog opened. The other
 magnifier options are applied when you confirm the dialog with OK or Apply; Cancel discards their
@@ -249,9 +250,13 @@ save them.</p>
 <td>How often the magnifier refreshes tracking and the magnified view. Pointer tracking always
 runs at this rate. Focus, caret, review, and navigator positions are refreshed immediately when
 NVDA reports a change, and otherwise re-checked at most five times per second (every 200 ms) to
-follow movement that fires no NVDA event, such as mouse-wheel scrolling; a single unusually slow
-position query temporarily suspends that safety re-check for one second. Lower values react faster
-and use more CPU; higher values are lighter.</td>
+follow movement that fires no NVDA event, such as mouse-wheel scrolling. Movement detected only by
+this re-check is treated as scrolling: while the tracked position stays inside the magnified view,
+the view does not move (so scrolling a list with the wheel no longer drags the view along with the
+focused item); once the position reaches the edge of the view, the view pans just enough to keep
+it visible instead of re-centering. Changes that NVDA reports as events move the view immediately
+as before. A single unusually slow position query temporarily suspends that safety re-check for
+one second. Lower values react faster and use more CPU; higher values are lighter.</td>
 </tr>
 <tr>
 <td>Overview idle time (ms)</td>
@@ -301,14 +306,24 @@ Outlines are drawn on top of all windows, never take focus, never block mouse cl
 background fill in this version. By default the focused object gets a red, 3-pixel solid outline
 with a 5-pixel margin; you can change that default and add rules for specific targets, object
 roles, applications, and window classes.</p>
+<p>In browse mode the navigator object follows the virtual caret: moving the browse cursor to a
+heading (for example with the quick navigation keys) outlines the whole heading element, while the
+browse-mode outline marks the caret character, usually its first character. This mirrors NVDA's
+built-in Visual Highlight. When “Hide extra caret outline in editable fields” is enabled, the
+implicit review and navigator outlines that follow the caret are hidden only inside editable fields
+(outside an active browse-mode document); browse-mode documents keep their element outlines.</p>
 
-<h3 id="highlight-settings">Highlighter settings (Vision → Visual Tools Highlight)</h3>
-<p>Open NVDA menu → Preferences → Settings → <strong>Vision</strong> → <strong>Visual Tools
-Highlight</strong>. The panel contains the enable checkbox, the <em>Default outline</em> group, the
-<em>Behavior</em> group, and the <em>Rules</em> group. The <strong>Enable outline
-highlighting</strong> checkbox, styling, behavior and rule changes are applied when you confirm
+<h3 id="highlight-settings">Highlighter settings (Visual Tools)</h3>
+<p>Open NVDA menu → Preferences → Settings → <strong>Visual Tools</strong>. The
+<em>Outline Highlighting</em> section of the panel contains the enable checkbox, the
+<em>Highlighted targets</em> group, the <em>Default outline</em> group, the <em>Behavior</em>
+group, and the <em>Rules</em> group. The <strong>Enable outline highlighting</strong> checkbox,
+the highlighted target switches, styling, behavior and rule changes are applied when you confirm
 the dialog with OK or Apply; Cancel discards all changes. If stored rules cannot be loaded, the
-Rules controls are disabled and existing rules are left unchanged.</p>
+Rules controls are disabled and existing rules are left unchanged. Settings are stored in the
+same configuration keys as in previous versions, so nothing is lost when updating. Under
+Settings → <strong>Vision</strong> → <strong>Visual Tools Highlight</strong> a redirect note
+points to the new location.</p>
 
 <table>
 <thead>
@@ -323,6 +338,35 @@ Rules controls are disabled and existing rules are left unchanged.</p>
 suppressed for the current session. If the add-on highlighter cannot start, NVDA restores the
 built-in one and announces “Visual Tools highlighting could not start; built-in Visual Highlight
 restored.”</td>
+</tr>
+<tr>
+<td>Highlight system focus</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Draws the outline around the object with system focus. Uncheck to switch this target off
+completely: it is no longer queried or drawn, and neither the default outline nor any rule applies
+to it.</td>
+</tr>
+<tr>
+<td>Highlight navigator object</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Draws the outline around the navigator object (in browse mode, the whole element at the virtual
+caret, such as a heading). Uncheck to switch this target off completely.</td>
+</tr>
+<tr>
+<td>Highlight browse mode cursor</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Draws the outline around the browse-mode virtual caret (usually a single character) and around
+math expressions when navigating math (NVDA 2026.3 and later). Uncheck to switch this target off
+completely, including math outlines.</td>
+</tr>
+<tr>
+<td>Highlight review cursor</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Draws the outline around the review cursor. Uncheck to switch this target off completely.</td>
 </tr>
 <tr>
 <td>Color (#RRGGBB)</td>
@@ -358,8 +402,9 @@ draws the outline directly on the object's rectangle.</td>
 <td>Checkbox</td>
 <td>When focus is in an editable control (such as an edit field, combo box, spin button, or any
 control reporting an editable state), hides the browse-mode or review caret outline inside that
-field so it does not add a small square inside the field; the field's focus outline remains
-visible. Uncheck it to always show every outline.</td>
+field so it does not add a small square inside the field; the implicit review and navigator
+outlines that follow the caret are hidden there too. The field's focus outline remains visible, and
+browse-mode documents keep their element outlines. Uncheck it to always show every outline.</td>
 </tr>
 </tbody>
 </table>
@@ -717,7 +762,8 @@ external speech; explicit resume takes reading speech ownership again.</p>
 
 <h3 id="reading-settings">Reading settings (Visual Tools)</h3>
 <p>The Reading section is embedded in the existing <strong>Settings → Visual Tools</strong>
-category, below the magnifier options. It contains the following controls:</p>
+category, below the magnifier options and the Outline Highlighting section. It contains the
+following controls:</p>
 <table>
 <thead>
 <tr><th scope="col">Setting</th><th scope="col">Default</th><th scope="col">Description</th></tr>
@@ -800,6 +846,11 @@ share the outline renderer; releasing one feature does not restore the built-in 
 add-on visual remains active. Read from Here with highlight granularity None and Document Reader
 do not use the shared outline renderer; Ticker uses it while its strip is visible.</li>
 </ul>
+<p>Enabling the add-on magnifier or outline highlighter in <em>Settings → Visual Tools</em> while
+the corresponding NVDA built-in feature is active asks for confirmation first: choosing No keeps
+the built-in feature on and leaves the add-on feature disabled. The add-on highlighter also
+stops NVDA's built-in Visual Highlight if it is started while the add-on highlighter is
+running.</p>
 <p>NVDA's built-in settings are never permanently changed to off by taking over; the add-on
 remembers whether each built-in feature was on before it took over. If you turn the built-in
 magnifier or Visual Highlight back on while the matching add-on feature is active, the add-on

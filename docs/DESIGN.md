@@ -460,11 +460,20 @@ combine the target with a role for "blue navigator buttons".
 When two targets produce the same rectangle, only one outline is drawn, in the order
 focus > navigator > browse > review. Overlapping targets cannot show two outlines at once.
 
-Review and derived-navigator outlines refresh only for explicit review navigation (`Context.REVIEW`).
-Caret/mouse-following review updates clear both, because the implicit navigator is often a text leaf
-at the caret and would draw a small square inside ordinary edit fields. Review is event-driven and is
-not position-polled for the same reason. Focus entering an ordinary edit/spin field also clears both
-before drawing its focus outline.
+Review moves (`post_reviewMove`) arrive with a context: explicit review navigation uses
+`Context.REVIEW`; caret/mouse-following updates use `Context.CARET` / `Context.MOUSE`. Explicit
+review moves update both the review and navigator outlines. Caret/mouse-following updates keep the
+navigator outline updated like NVDA's built-in Visual Highlight — in browse mode the navigator
+object is the element at the virtual caret (for example the whole heading reached with quick
+navigation), so it gets its own outline next to the browse-mode caret outline (the virtual caret
+character) — and update the implicit review outline too. In browse mode the review caret rectangle
+usually coincides with the browse-mode caret rectangle, so the renderer draws that rectangle once
+(focus > navigator > browse > review deduplication). When focus is editable outside an active
+browse-mode tree interceptor and `suppressCaretOutlineInEditableFields` is enabled, both implicit
+outlines are cleared instead (they would appear as small squares inside the field); editable-field
+suppression never applies inside an active tree interceptor. Review is event-driven and is not
+position-polled inside edit fields for the same reason. Focus entering an ordinary edit/spin field
+also clears both before drawing its focus outline.
 
 For browse-mode and math rects, the role lookup uses the caret object (`api.getCaretObject()`) when
 available; math rects arrive without an object, so they use the `math` target rules or the default.
@@ -547,6 +556,10 @@ Use `config.conf["vision"]["nvdaVisualToolsHighlighter"]` so settings are profil
     defaultWidth = 3
     defaultStyle = "solid"
     defaultMargin = 5
+    highlightFocus = true
+    highlightNavigator = true
+    highlightBrowseMode = true
+    highlightReview = true
     suppressCaretOutlineInEditableFields = true
     [[[rules]]]
       [[[[rule1]]]]
@@ -575,7 +588,9 @@ role names on load.
 
 `suppressCaretOutlineInEditableFields` defaults to true. When enabled, browse/review caret rectangles
 are not drawn if the focused object is an editable field and the caret rectangle lies within its focus
-rectangle; the focus outline and document browse-mode highlighting are unchanged.
+rectangle, and implicit review/navigator outlines that follow the caret are hidden in that case too;
+the focus outline and document browse-mode highlighting (including the whole-element navigator
+outline) are unchanged.
 
 **Storage validation (v0.5 evidence):** `configSpec.py` declares only `enabled = boolean` under
 `[vision][[__many__]]`. The built-in stores extra scalar keys (`highlightFocus`, …) and NVDA validates
@@ -841,6 +856,12 @@ active add-on announces the full-screen-only limitation, and the inactive add-on
 - `enabled` (bool; managed by the vision framework).
 - `schemaVersion` (int, currently 1; unsupported values log a warning and use version 1 defaults).
 - `defaultColor`, `defaultWidth`, `defaultStyle`, `defaultMargin`.
+- `highlightFocus`, `highlightNavigator`, `highlightBrowseMode`, `highlightReview` (bool; default
+  true). Each switches one drawing target off completely: a disabled target is not queried by
+  events or the position poll, its existing outline is removed, and the default outline/rules do
+  not apply to it. `highlightBrowseMode` also covers math navigation because math is drawn in the
+  `BROWSEMODE` context. Missing keys default to true so existing configurations keep highlighting
+  every target after updating.
 - `suppressCaretOutlineInEditableFields` (bool; default true).
 - `rules`: ordered by `priority`; fields as in §6.6. Rules are parsed and sorted by priority before
   the 200-rule cap is applied, and overflow/invalid entries are reported as warnings and skipped.

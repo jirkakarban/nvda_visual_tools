@@ -142,6 +142,7 @@ foreach ($item in @("manifest.ini", "globalPlugins", "visionEnhancementProviders
   if (Test-Path $src) { Copy-Item $src (Join-Path $addonDir $item) -Recurse -Force }
 }
 Get-ChildItem $addonDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
+Update-StagedAddonCatalog -AddonDir $addonDir
 $probeDir = Join-Path $cfg "addons\vtReadingM7Probe"
 Copy-Item (Join-Path $PSScriptRoot "reading_probe") $probeDir -Recurse -Force
 Get-ChildItem $probeDir -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force

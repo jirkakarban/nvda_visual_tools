@@ -44,6 +44,29 @@ def panSourceRect(left, top, width, height, displayWidth, displayHeight, dxPerce
 	return newLeft, newTop, width, height
 
 
+def includeSourceRect(x, y, left, top, width, height, displayWidth, displayHeight):
+	"""Shift the source rectangle minimally so it contains a point, clamped to the display.
+
+	Used for scroll drift: when a tracked position that moved without any NVDA event (for
+	example the focused item of a wheel-scrolled list) reaches the edge of the magnified
+	view, the view follows with the smallest shift that keeps the position visible instead
+	of jumping to re-center it.
+	"""
+	newLeft = left
+	newTop = top
+	if x < left:
+		newLeft = x
+	elif x >= left + width:
+		newLeft = x - width + 1
+	if y < top:
+		newTop = y
+	elif y >= top + height:
+		newTop = y - height + 1
+	newLeft = _clamp(newLeft, 0, displayWidth - width)
+	newTop = _clamp(newTop, 0, displayHeight - height)
+	return newLeft, newTop, width, height
+
+
 def edgeSourceRect(edge, width, height, displayWidth, displayHeight):
 	"""Return the source rectangle aligned to a display edge."""
 	left = 0

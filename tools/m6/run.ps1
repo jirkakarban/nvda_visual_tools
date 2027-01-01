@@ -97,6 +97,7 @@ foreach ($item in @("manifest.ini", "globalPlugins", "visionEnhancementProviders
   $src = Join-Path (Join-Path $repo "addon") $item
   if (Test-Path $src) { Copy-Item $src (Join-Path $addonDir $item) -Recurse -Force }
 }
+Update-StagedAddonCatalog -AddonDir $addonDir
 
 $probeDir = Join-Path $cfg "addons\vtReadingProbe"
 if (Test-Path $probeDir) { Remove-Item $probeDir -Recurse -Force }

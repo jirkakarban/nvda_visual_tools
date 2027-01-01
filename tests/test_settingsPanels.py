@@ -42,6 +42,9 @@ _WX_CONSTANTS = {
 	"NOT_FOUND": -1,
 	"OK": 4,
 	"CANCEL": 8,
+	"YES_NO": 256,
+	"YES": 9,
+	"NO": 10,
 	"ICON_WARNING": 512,
 	"ICON_ERROR": 1024,
 	"SYS_COLOUR_BTNFACE": 15,
@@ -447,9 +450,14 @@ def _loadSettingsModules():
 	guiStub = types.ModuleType("gui")
 	guiStub.guiHelper = guiHelperStub
 	guiStub.messageBoxes = []
+	guiStub.messageBoxCalls = []
+	guiStub.messageBoxResult = None
 
 	def _messageBox(message, title="", style=0, parent=None):
 		guiStub.messageBoxes.append((message, title))
+		guiStub.messageBoxCalls.append((message, title, style, parent))
+		result = guiStub.messageBoxResult
+		return result() if callable(result) else result
 
 	guiStub.messageBox = _messageBox
 
@@ -589,6 +597,14 @@ class FakeCoordinator:
 		self.magnifier = magnifier if magnifier is not None else FakeMagnifier()
 		self.reading = reading
 		self.calls = []
+		self.builtInMagnifierActive = False
+		self.builtInHighlighterActive = False
+
+	def isBuiltInMagnifierActive(self):
+		return self.builtInMagnifierActive
+
+	def isBuiltInHighlighterActive(self):
+		return self.builtInHighlighterActive
 
 	def setMagnifierEnabled(self, enabled):
 		self.calls.append(("setMagnifierEnabled", bool(enabled)))
@@ -656,6 +672,8 @@ class SettingsPanelsTestCase(unittest.TestCase):
 		builtins.pgettext = lambda context, value: value
 		_resetWidgets()
 		guiStub.messageBoxes.clear()
+		guiStub.messageBoxCalls.clear()
+		guiStub.messageBoxResult = None
 		uiStub.messages.clear()
 		_resetConf()
 		sharedMod.setCoordinator(None)
@@ -725,26 +743,68 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 		self.parent = FakeWidget()
 		self.sizer = FakeBoxSizer(wxStub.VERTICAL)
 
-	def _makePanel(self):
-		panel = sp.HighlighterSettingsPanel(self.parent, self.providerControl)
-		panel.makeSettings(self.sizer)
-		return panel
+	def _makeSection(self, providerControl=None):
+		return sp.HighlighterSettingsSection(
+			self.parent,
+			self.sizer,
+			coordinator=self.coordinator,
+			providerControl=providerControl or self.providerControl,
+		)
 
-	def test_make_settings_builds_default_outline_and_rule_controls(self):
-		panel = self._makePanel()
-		self.assertFalse(panel._rulesLoadFailed)
-		self.assertEqual(panel.colorText.value, "#FF0000")
-		self.assertEqual(panel.widthSpin.value, 3)
-		self.assertEqual(panel.styleChoice.selection, 0)
-		self.assertEqual(panel.marginSpin.value, 5)
-		self.assertTrue(panel.suppressCaretCheck.value)
-		self.assertFalse(panel.enabledCheck.value)
-		self.assertEqual(panel.ruleList.name, "Outline rules")
-		self.assertEqual(len(panel._ruleButtons), 3)
+	def test_build_creates_default_outline_and_rule_controls(self):
+		section = self._makeSection()
+		self.assertFalse(section._rulesLoadFailed)
+		self.assertEqual(section.colorText.value, "#FF0000")
+		self.assertEqual(section.widthSpin.value, 3)
+		self.assertEqual(section.styleChoice.selection, 0)
+		self.assertEqual(section.marginSpin.value, 5)
+		self.assertTrue(section.suppressCaretCheck.value)
+		for check in (
+			section.highlightFocusCheck,
+			section.highlightNavigatorCheck,
+			section.highlightBrowseModeCheck,
+			section.highlightReviewCheck,
+		):
+			self.assertTrue(check.value)
+		self.assertFalse(section.enabledCheck.value)
+		self.assertEqual(section.ruleList.name, "Outline rules")
+		self.assertEqual(len(section._ruleButtons), 3)
 		self.assertEqual(
-			[button.label for button in panel._ruleButtons],
+			[button.label for button in section._ruleButtons],
 			["&Add", "&Edit", "&Remove"],
 		)
+		# The section's box is added to the host sizer when no outer helper is given.
+		self.assertTrue(any(item is section.boxSizer for item in self.sizer.items))
+
+	def test_target_switches_read_and_save_config(self):
+		_resetConf(
+			vision={
+				"nvdaVisualToolsHighlighter": {
+					"highlightFocus": False,
+					"highlightNavigator": True,
+					"highlightBrowseMode": False,
+					"highlightReview": False,
+				},
+			},
+		)
+		instance = FakeProviderInstance()
+		self.providerControl.instance = instance
+		section = self._makeSection()
+		self.assertFalse(section.highlightFocusCheck.value)
+		self.assertTrue(section.highlightNavigatorCheck.value)
+		self.assertFalse(section.highlightBrowseModeCheck.value)
+		self.assertFalse(section.highlightReviewCheck.value)
+		section.highlightFocusCheck.SetValue(True)
+		section.highlightNavigatorCheck.SetValue(False)
+		section.highlightBrowseModeCheck.SetValue(True)
+		section.highlightReviewCheck.SetValue(True)
+		self.assertTrue(section.onSave())
+		saved = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertTrue(saved["highlightFocus"])
+		self.assertFalse(saved["highlightNavigator"])
+		self.assertTrue(saved["highlightBrowseMode"])
+		self.assertTrue(saved["highlightReview"])
+		self.assertEqual(instance.refreshCalls, 1)
 
 	def test_valid_rules_populate_and_enable_the_rule_list(self):
 		_resetConf(
@@ -755,25 +815,25 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 				},
 			},
 		)
-		panel = self._makePanel()
-		self.assertFalse(panel._rulesLoadFailed)
-		self.assertEqual(len(panel.ruleList.items), 1)
-		self.assertTrue(panel.ruleList.enabled)
-		self.assertEqual(panel.ruleList.selection, 0)
-		self.assertIn("System focus", panel.ruleList.items[0])
-		self.assertIn("#00FF00", panel.ruleList.items[0])
-		self.assertEqual(panel.colorText.value, "#123456")
+		section = self._makeSection()
+		self.assertFalse(section._rulesLoadFailed)
+		self.assertEqual(len(section.ruleList.items), 1)
+		self.assertTrue(section.ruleList.enabled)
+		self.assertEqual(section.ruleList.selection, 0)
+		self.assertIn("System focus", section.ruleList.items[0])
+		self.assertIn("#00FF00", section.ruleList.items[0])
+		self.assertEqual(section.colorText.value, "#123456")
 
 	def test_rules_section_that_is_not_a_mapping_disables_rule_controls(self):
 		_resetConf(
 			vision={"nvdaVisualToolsHighlighter": {"rules": "corrupt-not-a-mapping"}},
 		)
-		panel = self._makePanel()
-		self.assertTrue(panel._rulesLoadFailed)
-		self.assertEqual(panel._rules, [])
-		self.assertFalse(panel.ruleList.enabled)
-		self.assertGreaterEqual(panel.ruleList.disableCalls, 1)
-		for button in panel._ruleButtons:
+		section = self._makeSection()
+		self.assertTrue(section._rulesLoadFailed)
+		self.assertEqual(section._rules, [])
+		self.assertFalse(section.ruleList.enabled)
+		self.assertGreaterEqual(section.ruleList.disableCalls, 1)
+		for button in section._ruleButtons:
 			self.assertFalse(button.enabled)
 			self.assertGreaterEqual(button.disableCalls, 1)
 
@@ -785,9 +845,9 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 				},
 			},
 		)
-		panel = self._makePanel()
-		self.assertTrue(panel._rulesLoadFailed)
-		self.assertFalse(panel.ruleList.enabled)
+		section = self._makeSection()
+		self.assertTrue(section._rulesLoadFailed)
+		self.assertFalse(section.ruleList.enabled)
 
 	def test_on_save_writes_defaults_rules_and_refreshes_the_provider(self):
 		_resetConf(
@@ -802,19 +862,20 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 		)
 		instance = FakeProviderInstance()
 		self.providerControl.instance = instance
-		panel = self._makePanel()
-		self.assertTrue(panel.enabledCheck.value)
-		panel.colorText.SetValue("#0000FF")
-		panel.widthSpin.SetValue(7)
-		panel.onSave()
-		section = conf.data["vision"]["nvdaVisualToolsHighlighter"]
-		self.assertEqual(section["defaultColor"], "#0000FF")
-		self.assertEqual(section["defaultWidth"], 7)
-		self.assertEqual(section["schemaVersion"], 1)
-		self.assertEqual(set(section["rules"]), {"rule1", "rule2"})
-		self.assertEqual(section["rules"]["rule1"]["color"], "#00FF00")
-		self.assertEqual(section["rules"]["rule2"]["context"], "")
-		self.assertEqual(conf.saveCalls, 1)
+		section = self._makeSection()
+		self.assertTrue(section.enabledCheck.value)
+		section.colorText.SetValue("#0000FF")
+		section.widthSpin.SetValue(7)
+		self.assertTrue(section.onSave())
+		saved = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertEqual(saved["defaultColor"], "#0000FF")
+		self.assertEqual(saved["defaultWidth"], 7)
+		self.assertEqual(saved["schemaVersion"], 1)
+		self.assertEqual(set(saved["rules"]), {"rule1", "rule2"})
+		self.assertEqual(saved["rules"]["rule1"]["color"], "#00FF00")
+		self.assertEqual(saved["rules"]["rule2"]["context"], "")
+		# The host panel performs the single config.conf.save(); the section never saves.
+		self.assertEqual(conf.saveCalls, 0)
 		self.assertEqual(instance.refreshCalls, 1)
 		# The checkbox matched the running provider; no enable toggle was requested.
 		self.assertEqual(self.coordinator.calls, [])
@@ -822,13 +883,87 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 	def test_on_save_enable_request_routes_through_the_coordinator(self):
 		instance = FakeProviderInstance()
 		self.providerControl.instance = instance
-		panel = self._makePanel()
-		self.assertTrue(panel.enabledCheck.value)
-		panel.enabledCheck.SetValue(False)
-		panel.onSave()
+		section = self._makeSection()
+		self.assertTrue(section.enabledCheck.value)
+		section.enabledCheck.SetValue(False)
+		self.assertTrue(section.onSave())
 		self.assertIn(("setHighlighterEnabled", False, self.providerControl), self.coordinator.calls)
 		# The checkbox reflects the real provider state even after a failed toggle.
-		self.assertTrue(panel.enabledCheck.value)
+		self.assertTrue(section.enabledCheck.value)
+
+	def test_enable_toggle_confirms_before_suppressing_active_builtin(self):
+		self.coordinator.builtInHighlighterActive = True
+		guiStub.messageBoxResult = wxStub.NO
+		section = self._makeSection()
+		self.assertFalse(section.enabledCheck.value)
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
+		message, title, style, parent = guiStub.messageBoxCalls[0]
+		self.assertEqual(title, "Built-in Visual Highlight is active")
+		self.assertIn("built-in Visual Highlight", message)
+		self.assertIn("will turn off", message)
+		self.assertEqual(style, wxStub.YES_NO | wxStub.ICON_WARNING)
+		self.assertIs(parent, self.parent)
+		self.assertFalse(section.enabledCheck.value)
+		self.assertEqual(self.coordinator.calls, [])
+
+	def test_enable_toggle_accepts_confirmed_builtin_suppression(self):
+		self.coordinator.builtInHighlighterActive = True
+		guiStub.messageBoxResult = wxStub.YES
+		section = self._makeSection()
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertTrue(section.enabledCheck.value)
+		self.assertTrue(section._builtInSuppressionConfirmed)
+		# Re-toggling within the same dialog does not ask again.
+		section.enabledCheck.SetValue(False)
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
+
+	def test_enable_toggle_without_active_builtin_does_not_confirm(self):
+		section = self._makeSection()
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertTrue(section.enabledCheck.value)
+		self.assertEqual(guiStub.messageBoxCalls, [])
+
+	def test_enable_toggle_restoring_initial_state_does_not_confirm(self):
+		instance = FakeProviderInstance()
+		self.providerControl.instance = instance
+		self.coordinator.builtInHighlighterActive = True
+		section = self._makeSection()
+		self.assertTrue(section.enabledCheck.value)
+		section.enabledCheck.SetValue(False)
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertEqual(guiStub.messageBoxCalls, [])
+
+	def test_confirmation_dialog_failure_fails_closed(self):
+		self.coordinator.builtInHighlighterActive = True
+
+		def broken(*args, **kwargs):
+			raise RuntimeError("synthetic dialog failure")
+
+		guiStub.messageBoxResult = broken
+		section = self._makeSection()
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertFalse(section.enabledCheck.value)
+
+	def test_builtin_state_probe_failure_still_confirms(self):
+		section = self._makeSection()
+
+		def broken():
+			raise RuntimeError("synthetic probe failure")
+
+		self.coordinator.isBuiltInHighlighterActive = broken
+		guiStub.messageBoxResult = wxStub.NO
+		section.enabledCheck.SetValue(True)
+		section._onEnabledToggled(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
+		self.assertFalse(section.enabledCheck.value)
 
 	def test_on_save_does_not_overwrite_stored_rules_when_loading_failed(self):
 		_resetConf(
@@ -839,48 +974,111 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 				},
 			},
 		)
-		panel = self._makePanel()
-		self.assertTrue(panel._rulesLoadFailed)
-		panel.colorText.SetValue("#00AA55")
-		panel.onSave()
-		section = conf.data["vision"]["nvdaVisualToolsHighlighter"]
-		self.assertEqual(section["rules"], "corrupt-not-a-mapping")
-		self.assertEqual(section["defaultColor"], "#00AA55")
-		self.assertEqual(conf.saveCalls, 1)
+		section = self._makeSection()
+		self.assertTrue(section._rulesLoadFailed)
+		section.colorText.SetValue("#00AA55")
+		self.assertTrue(section.onSave())
+		saved = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertEqual(saved["rules"], "corrupt-not-a-mapping")
+		self.assertEqual(saved["defaultColor"], "#00AA55")
+		self.assertEqual(conf.saveCalls, 0)
 
 	def test_on_save_creates_a_missing_provider_section(self):
 		# NVDA always provides the "vision" section; only the provider key may be absent.
 		_resetConf(vision={})
-		panel = self._makePanel()
-		panel.onSave()
-		section = conf.data["vision"]["nvdaVisualToolsHighlighter"]
-		self.assertEqual(section["schemaVersion"], 1)
-		self.assertEqual(section["defaultColor"], "#FF0000")
-		self.assertEqual(section["rules"], {})
-		self.assertEqual(conf.saveCalls, 1)
+		section = self._makeSection()
+		self.assertTrue(section.onSave())
+		saved = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertEqual(saved["schemaVersion"], 1)
+		self.assertEqual(saved["defaultColor"], "#FF0000")
+		self.assertEqual(saved["rules"], {})
+		self.assertEqual(conf.saveCalls, 0)
 
 	def test_cancel_discards_without_writing_highlighter_settings(self):
 		_resetConf(vision={"nvdaVisualToolsHighlighter": {"defaultColor": "#FF0000"}})
-		panel = self._makePanel()
-		panel.colorText.SetValue("#0000FF")
-		# HighlighterSettingsPanel inherits the base no-op onDiscard: cancelling the
-		# dialog must not persist any pending edit.
-		panel.onDiscard()
-		section = conf.data["vision"]["nvdaVisualToolsHighlighter"]
-		self.assertEqual(section["defaultColor"], "#FF0000")
+		section = self._makeSection()
+		section.colorText.SetValue("#0000FF")
+		# Cancelling must not persist any pending edit.
+		self.assertIsNone(section.onDiscard())
+		saved = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertEqual(saved["defaultColor"], "#FF0000")
 		self.assertEqual(conf.saveCalls, 0)
 
 	def test_is_valid_rejects_an_invalid_color_with_a_message_box(self):
-		panel = self._makePanel()
-		panel.colorText.SetValue("oops")
-		self.assertFalse(panel.isValid())
+		section = self._makeSection()
+		section.colorText.SetValue("oops")
+		self.assertFalse(section.isValid())
 		self.assertEqual(len(guiStub.messageBoxes), 1)
 		message, title = guiStub.messageBoxes[0]
 		self.assertIn("#RRGGBB", message)
 		self.assertEqual(title, "Invalid color")
-		panel.colorText.SetValue("#00FF00")
-		self.assertTrue(panel.isValid())
+		section.colorText.SetValue("#00FF00")
+		self.assertTrue(section.isValid())
 		self.assertEqual(len(guiStub.messageBoxes), 1)
+
+	def test_section_defaults_to_the_vision_handler_control(self):
+		section = sp.HighlighterSettingsSection(self.parent, self.sizer)
+		self.assertIsInstance(section._providerControl, sp._VisionHandlerProviderControl)
+		# Without a vision module the control fails closed: nothing appears enabled.
+		self.assertFalse(section.enabledCheck.value)
+
+	def test_vision_handler_control_fails_closed_without_a_vision_module(self):
+		control = sp._VisionHandlerProviderControl()
+		self.assertIsNone(control.getProviderInstance())
+		self.assertFalse(control.startProvider())
+		self.assertFalse(control.terminateProvider())
+
+	def test_vision_handler_control_routes_through_vision_handler(self):
+		calls = []
+
+		def record(name, result=None):
+			calls.append(name)
+			return result
+
+		fakeVision = types.SimpleNamespace(
+			handler=SimpleNamespace(
+				getProviderInfo=lambda pid: record("getProviderInfo", "info"),
+				getProviderInstance=lambda info: record("getProviderInstance", "instance"),
+				initializeProvider=lambda info: record("initializeProvider"),
+				terminateProvider=lambda info: record("terminateProvider"),
+			),
+		)
+		old = sys.modules.get("vision")
+		sys.modules["vision"] = fakeVision
+		try:
+			control = sp._VisionHandlerProviderControl()
+			self.assertEqual(control.getProviderInstance(), "instance")
+			self.assertTrue(control.startProvider())
+			self.assertTrue(control.terminateProvider())
+		finally:
+			if old is None:
+				sys.modules.pop("vision", None)
+			else:
+				sys.modules["vision"] = old
+		self.assertEqual(
+			calls,
+			[
+				"getProviderInfo",
+				"getProviderInstance",
+				"getProviderInfo",
+				"initializeProvider",
+				"getProviderInfo",
+				"terminateProvider",
+			],
+		)
+
+	def test_redirect_stub_panel_points_to_the_main_settings_panel(self):
+		panel = sp.HighlighterSettingsPanel(self.parent, self.providerControl)
+		panel.makeSettings(self.sizer)
+		# The stub exposes no editable controls; the settings live in the main panel.
+		self.assertFalse(hasattr(panel, "colorText"))
+		self.assertFalse(hasattr(panel, "ruleList"))
+		pointers = [
+			widget
+			for widget in _createdWidgets
+			if "Settings → Visual Tools" in str(getattr(widget, "label", ""))
+		]
+		self.assertTrue(pointers)
 
 
 class RuleDialogTests(SettingsPanelsTestCase):
@@ -981,8 +1179,43 @@ class VisualToolsPanelTests(SettingsPanelsTestCase):
 		self.assertEqual(panel.modeRadio.selection, 0)
 		self.assertEqual(panel.intervalSpin.value, 30)
 		self.assertTrue(panel.readingSection is not None)
+		# The highlighter settings are embedded as a section with its own controls.
+		self.assertTrue(panel.highlighterSection is not None)
+		self.assertEqual(panel.highlighterSection.colorText.value, "#FF0000")
+		self.assertEqual(panel.highlighterSection.widthSpin.value, 3)
+		self.assertEqual(panel.highlighterSection.ruleList.name, "Outline rules")
 		self.assertEqual(panel.diagnostics.name, "Diagnostics")
 		self.assertIn("Active: no", panel.diagnostics.label)
+
+	def test_highlighter_section_is_built_before_reading_section(self):
+		self._makePanel()
+		labels = [getattr(widget, "label", "") for widget in _createdWidgets]
+		self.assertIn("&Enable outline highlighting", labels)
+		self.assertIn("Follow the reading position with the magnifier", labels)
+		self.assertLess(
+			labels.index("&Enable outline highlighting"),
+			labels.index("Follow the reading position with the magnifier"),
+		)
+
+	def test_on_save_persists_embedded_highlighter_values_with_a_single_config_save(self):
+		_resetConf(nvda={"magnifier": {}, "reading": {}}, vision={"nvdaVisualToolsHighlighter": {}})
+		panel = self._makePanel()
+		panel.highlighterSection.colorText.SetValue("#0000FF")
+		panel.highlighterSection.widthSpin.SetValue(9)
+		panel.onSave()
+		saved = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertEqual(saved["defaultColor"], "#0000FF")
+		self.assertEqual(saved["defaultWidth"], 9)
+		self.assertEqual(saved["schemaVersion"], 1)
+		# Exactly one config save: the host saves on behalf of all embedded sections.
+		self.assertEqual(conf.saveCalls, 1)
+
+	def test_is_valid_rejects_an_invalid_embedded_highlighter_color(self):
+		panel = self._makePanel()
+		panel.highlighterSection.colorText.SetValue("junk")
+		self.assertFalse(panel.isValid())
+		panel.highlighterSection.colorText.SetValue("#00FF00")
+		self.assertTrue(panel.isValid())
 
 	def test_make_settings_without_a_coordinator_uses_safe_defaults(self):
 		sharedMod.setCoordinator(None)
@@ -1057,6 +1290,76 @@ class VisualToolsPanelTests(SettingsPanelsTestCase):
 		panel.enabledCheck.SetValue(True)
 		panel._onEnableChanged(None)
 		self.assertEqual(uiStub.messages, ["The magnifier settings could not be applied."])
+
+	def test_enable_checkbox_confirms_before_suppressing_active_builtin(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		self.coordinator.builtInMagnifierActive = True
+		guiStub.messageBoxResult = wxStub.NO
+		panel = self._makePanel()
+		self.assertFalse(panel.enabledCheck.value)
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
+		message, title, style, parent = guiStub.messageBoxCalls[0]
+		self.assertEqual(title, "Built-in magnifier is active")
+		self.assertIn("built-in magnifier", message)
+		self.assertIn("will turn off", message)
+		self.assertEqual(style, wxStub.YES_NO | wxStub.ICON_WARNING)
+		self.assertIs(parent, panel)
+		self.assertFalse(panel.enabledCheck.value)
+		self.assertEqual(self.coordinator.calls, [])
+
+	def test_enable_checkbox_accepts_confirmed_builtin_suppression(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		self.coordinator.builtInMagnifierActive = True
+		guiStub.messageBoxResult = wxStub.YES
+		panel = self._makePanel()
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertTrue(panel.enabledCheck.value)
+		self.assertIn(("setMagnifierEnabled", True), self.coordinator.calls)
+
+	def test_enable_checkbox_without_active_builtin_does_not_confirm(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		panel = self._makePanel()
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertEqual(guiStub.messageBoxCalls, [])
+		self.assertIn(("setMagnifierEnabled", True), self.coordinator.calls)
+
+	def test_magnifier_confirmation_dialog_failure_fails_closed(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		self.coordinator.builtInMagnifierActive = True
+
+		def broken(*args, **kwargs):
+			raise RuntimeError("synthetic dialog failure")
+
+		guiStub.messageBoxResult = broken
+		panel = self._makePanel()
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertFalse(panel.enabledCheck.value)
+		self.assertEqual(self.coordinator.calls, [])
+
+	def test_magnifier_state_probe_failure_still_confirms(self):
+		self.settings.enabled = False
+		self.magnifier.isActive = False
+		panel = self._makePanel()
+
+		def broken():
+			raise RuntimeError("synthetic probe failure")
+
+		self.coordinator.isBuiltInMagnifierActive = broken
+		guiStub.messageBoxResult = wxStub.NO
+		panel.enabledCheck.SetValue(True)
+		panel._onEnableChanged(None)
+		self.assertEqual(len(guiStub.messageBoxCalls), 1)
+		self.assertFalse(panel.enabledCheck.value)
+		self.assertEqual(self.coordinator.calls, [])
 
 
 if __name__ == "__main__":

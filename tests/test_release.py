@@ -348,12 +348,19 @@ class ManifestTests(unittest.TestCase):
 		panels = (ROOT / "addon/globalPlugins/nvdaVisualTools/settingsPanels.py").read_text(
 			encoding="utf-8",
 		)
-		# Only the magnifier panel applies enable immediately and reverts on Cancel.
-		self.assertEqual(panels.count("\tdef onDiscard(self):"), 1)
+		# Only the magnifier panel applies enable immediately and reverts on Cancel; the
+		# embedded highlighter section has an explicit no-op onDiscard and only asks for
+		# confirmation when its checkbox is checked while the built-in is active.
+		self.assertEqual(panels.count("\tdef onDiscard(self):"), 2)
+		self.assertIn("Cancel is a safe no-op", panels)
 		self.assertEqual(panels.count("\tdef _onEnableChanged(self, event):"), 1)
-		self.assertEqual(panels.count("self.enabledCheck.Bind(wx.EVT_CHECKBOX"), 1)
+		self.assertEqual(panels.count("self.enabledCheck.Bind(wx.EVT_CHECKBOX"), 2)
+		self.assertIn("def _onEnabledToggled(self, event):", panels)
 		self.assertNotIn("_initialEnabled", panels)
 		self.assertIn("def _applyEnabledState(self, enabled):", panels)
+		# Both enable paths confirm before suppressing an active NVDA built-in feature.
+		self.assertIn("_confirmBuiltInTakeover(self, \"magnifier\")", panels)
+		self.assertIn("_confirmBuiltInTakeover(self._parent, \"highlighter\")", panels)
 
 	def test_global_plugin_gestures_are_unique(self):
 		plugin = ROOT / "addon/globalPlugins/nvdaVisualTools/__init__.py"
@@ -392,7 +399,25 @@ class ManifestTests(unittest.TestCase):
 			encoding="utf-8",
 		)
 		self.assertIn("readingSettingsPanel.ReadingSettingsSection", panels)
-		self.assertIn("Magnifier and reading settings", panels)
+		self.assertIn("Magnifier, reading, and outline highlighting settings", panels)
+		# The highlighter settings are embedded in the same panel, writing the same
+		# vision config keys as before the move (configuration compatibility).
+		self.assertIn("HighlighterSettingsSection", panels)
+		self.assertIn('base = ("vision", "nvdaVisualToolsHighlighter")', panels)
+		# Outline highlighting is presented before the reading modes in the panel.
+		self.assertLess(
+			panels.index("self.highlighterSection = HighlighterSettingsSection("),
+			panels.index("self.readingSection = readingSettingsPanel.ReadingSettingsSection("),
+		)
+		# The provider entry under Settings → Vision stays as a redirect stub.
+		self.assertIn(
+			"Outline highlighting is now configured under Settings → Visual Tools.",
+			panels,
+		)
+		provider = (
+			ROOT / "addon/visionEnhancementProviders/nvdaVisualToolsHighlighter.py"
+		).read_text(encoding="utf-8")
+		self.assertIn("def getSettingsPanelClass", provider)
 		readingPanel = (
 			ROOT / "addon/globalPlugins/nvdaVisualTools/readingSettingsPanel.py"
 		).read_text(encoding="utf-8")
@@ -516,6 +541,11 @@ class DocumentationTests(unittest.TestCase):
 			"NVDA+shift+w",
 			"Enable Visual Tools magnifier",
 			"Enable outline highlighting",
+			"Highlighted targets",
+			"Highlight system focus",
+			"Highlight navigator object",
+			"Highlight browse mode cursor",
+			"Highlight review cursor",
 			"Hide extra caret outline in editable fields",
 			"Restore built-in magnifier and highlight",
 			"Selected color",
@@ -551,6 +581,11 @@ class DocumentationTests(unittest.TestCase):
 			"NVDA+shift+w",
 			"Povolit lupu Vizuálních nástrojů",
 			"Povolit zvýrazňování obrysů",
+			"Zvýrazňované cíle",
+			"Zvýraznit systémový fokus",
+			"Zvýraznit prohlížený objekt",
+			"Zvýraznit kurzor v režimu prohlížení",
+			"Zvýraznit čtecí kurzor",
 			"Skrýt další obrys kurzoru v editačních polích",
 			"Obnovit vestavěnou lupu a zvýraznění na obrazovce",
 			"Vybraná barva",
@@ -631,6 +666,44 @@ class CatalogTests(unittest.TestCase):
 		)
 		pot = POT.read_text(encoding="utf-8")
 		self.assertIn('msgid "Magnifier tracking unavailable"', pot)
+
+	def test_highlighter_sections_and_builtin_warnings_are_localized(self):
+		poEntries = _parse_po(PO)
+		potEntries = _parse_po(POT)
+		expected = {
+			(None, "Outline Highlighting"): "Zvýrazňování obrysů",
+			(None, "Highlighted targets"): "Zvýrazňované cíle",
+			(None, "Highlight &system focus"): "Zvýraznit &systémový fokus",
+			(None, "Highlight &navigator object"): "Zvýraznit prohlížený &objekt",
+			(None, "Highlight &browse mode cursor"): "Zvýraznit kurzor v režimu &prohlížení",
+			(None, "Highlight &review cursor"): "Zvýraznit č&tecí kurzor",
+			(None, "Built-in magnifier is active"): "Vestavěná lupa je aktivní",
+			(None, "Built-in Visual Highlight is active"): "Vestavěné zvýraznění na obrazovce je aktivní",
+		}
+		for key, translation in expected.items():
+			self.assertEqual(poEntries[key].get("msgstr"), translation)
+			self.assertIn(key, potEntries)
+			self.assertEqual(potEntries[key].get("msgstr"), "")
+		magnifierMessage = poEntries[
+			(
+				None,
+				"NVDA's built-in magnifier is active. Enabling the Visual Tools magnifier will turn off "
+				"the built-in magnifier for this session. It will be restored when you disable the "
+				"Visual Tools magnifier or exit NVDA.\n\nDo you want to continue?",
+			)
+		].get("msgstr")
+		self.assertTrue(magnifierMessage.startswith("Vestavěná lupa NVDA je aktivní."))
+		self.assertIn("Chcete pokračovat?", magnifierMessage)
+		highlighterMessage = poEntries[
+			(
+				None,
+				"NVDA's built-in Visual Highlight is active. Enabling the Visual Tools highlighter will "
+				"turn off the built-in Visual Highlight for this session. It will be restored when you "
+				"disable the Visual Tools highlighter or exit NVDA.\n\nDo you want to continue?",
+			)
+		].get("msgstr")
+		self.assertTrue(highlighterMessage.startswith("Vestavěné zvýraznění na obrazovce NVDA je aktivní."))
+		self.assertIn("Chcete pokračovat?", highlighterMessage)
 
 	def test_czech_catalog_has_no_replacement_mark_corruption(self):
 		text = PO.read_text(encoding="utf-8")

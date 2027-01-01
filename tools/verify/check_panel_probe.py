@@ -71,6 +71,20 @@ def normalize(text):
 	return re.sub(r"\s+", " ", (text or "").replace("&", "")).strip()
 
 
+MAGNIFIER_DIALOG_MESSAGE = (
+	"NVDA's built-in magnifier is active. Enabling the Visual Tools magnifier will turn off "
+	"the built-in magnifier for this session. It will be restored when you disable the "
+	"Visual Tools magnifier or exit NVDA.\n\n"
+	"Do you want to continue?"
+)
+HIGHLIGHTER_DIALOG_MESSAGE = (
+	"NVDA's built-in Visual Highlight is active. Enabling the Visual Tools highlighter will "
+	"turn off the built-in Visual Highlight for this session. It will be restored when you "
+	"disable the Visual Tools highlighter or exit NVDA.\n\n"
+	"Do you want to continue?"
+)
+
+
 def require_text(texts, expected, where, failures):
 	normalized = [normalize(text) for text in texts]
 	want = normalize(expected)
@@ -122,9 +136,40 @@ def main():
 			failures.append(f"Visual Tools panel missing control: {name}")
 	visualTexts = visual.get("texts") or []
 	if normalize(visual.get("description")) != normalize(
-		expected("Magnifier and reading settings for the Visual Tools add-on"),
+		expected("Magnifier, reading, and outline highlighting settings for the Visual Tools add-on"),
 	):
 		failures.append(f"unexpected Visual Tools panel description: {visual.get('description')!r}")
+	sectionOrder = [normalize(label) for label in (visual.get("sectionOrder") or [])]
+	wantOutline = normalize(expected("Outline Highlighting"))
+	wantReading = normalize(expected("Reading"))
+	if wantOutline not in sectionOrder or wantReading not in sectionOrder:
+		failures.append(
+			f"Visual Tools panel section labels missing or unexpected: {visual.get('sectionOrder')!r}",
+		)
+	elif sectionOrder.index(wantOutline) > sectionOrder.index(wantReading):
+		failures.append(
+			"Outline Highlighting section must come before Reading: "
+			f"{visual.get('sectionOrder')!r}",
+		)
+	translations = data.get("translations") or {}
+	for msgid in (
+		"Outline Highlighting",
+		"Highlighted targets",
+		"Highlight &system focus",
+		"Highlight &navigator object",
+		"Highlight &browse mode cursor",
+		"Highlight &review cursor",
+		"Built-in magnifier is active",
+		"Built-in Visual Highlight is active",
+		MAGNIFIER_DIALOG_MESSAGE,
+		HIGHLIGHTER_DIALOG_MESSAGE,
+	):
+		got = translations.get(msgid)
+		want = msgid if args.lang == "en" else translate(po, msgid)
+		if normalize(got) != normalize(want):
+			failures.append(
+				f"runtime translation mismatch for {msgid[:48]!r}: got {got!r}, expected {want!r}",
+			)
 	for msgid, context in (
 		("&Enable Visual Tools magnifier", None),
 		("Magnifier", None),
@@ -174,7 +219,23 @@ def main():
 		("Overview idle time (ms)", None),
 		("Announce tracking failures", None),
 		("Only the full-screen magnifier view is available in Visual Tools.", None),
-		("Outline highlighting is configured under Settings → Vision → Visual Tools Highlight.", None),
+		("Outline Highlighting", None),
+		("&Enable outline highlighting", None),
+		("Highlighted targets", None),
+		("Highlight &system focus", None),
+		("Highlight &navigator object", None),
+		("Highlight &browse mode cursor", None),
+		("Highlight &review cursor", None),
+		("Default outline", None),
+		("Behavior", None),
+		("Rules", None),
+		("Color (#RRGGBB)", None),
+		("Width (px)", None),
+		("Style", "outline style"),
+		("Margin (px)", "outline style"),
+		("Hide extra caret outline in editable fields", None),
+		("Selected color", None),
+		("Choose…", None),
 	):
 		require_text(visualTexts, expected(msgid, context), "Visual Tools panel", failures)
 	diagTemplate = expected("Active: {active}\nLast error: {error}\nConflict check: {conflict}")
@@ -288,43 +349,88 @@ def main():
 	if "\ufffd" in readingDiag:
 		failures.append("reading diagnostics contain replacement characters")
 
-	highlighter = data.get("highlighterPanel") or {}
-	if highlighter.get("class") != "HighlighterSettingsPanel":
-		failures.append(f"wrong highlighter panel class: {highlighter.get('class')!r}")
-	if normalize(highlighter.get("title")) != normalize(expected("Visual Tools Highlight")):
-		failures.append(f"unexpected highlighter panel title: {highlighter.get('title')!r}")
-	for name, present in (highlighter.get("hasControls") or {}).items():
-		if not present:
-			failures.append(f"highlighter panel missing control: {name}")
-	highTexts = highlighter.get("texts") or []
-	for msgid, context in (
-		("&Enable outline highlighting", None),
-		("Default outline", None),
-		("Behavior", None),
-		("Rules", None),
-		("Color (#RRGGBB)", None),
-		("Width (px)", None),
-		("Style", "outline style"),
-		("Margin (px)", "outline style"),
-		("Hide extra caret outline in editable fields", None),
-		("Selected color", None),
-		("Choose…", None),
+	highlighterSection = visual.get("highlighterSection") or {}
+	if not highlighterSection.get("present"):
+		failures.append("Visual Tools panel is missing the embedded highlighter section")
+	else:
+		if highlighterSection.get("class") != "HighlighterSettingsSection":
+			failures.append(
+				f"wrong highlighter section class: {highlighterSection.get('class')!r}",
+			)
+		if highlighterSection.get("providerControlClass") != "_VisionHandlerProviderControl":
+			failures.append(
+				"embedded highlighter section does not use the vision handler control: "
+				f"{highlighterSection.get('providerControlClass')!r}",
+			)
+		if normalize(highlighterSection.get("boxLabel")) != normalize(
+			expected("Outline Highlighting"),
+		):
+			failures.append(
+				f"unexpected highlighter section label: {highlighterSection.get('boxLabel')!r}",
+			)
+		for name, present in (highlighterSection.get("controls") or {}).items():
+			if not present:
+				failures.append(f"highlighter section missing control: {name}")
+		targetStates = highlighterSection.get("targetStates") or {}
+		for name in (
+			"highlightFocusCheck",
+			"highlightNavigatorCheck",
+			"highlightBrowseModeCheck",
+			"highlightReviewCheck",
+		):
+			if targetStates.get(name) is not True:
+				failures.append(
+					f"highlighter target {name} should default to enabled: {targetStates!r}",
+				)
+		if normalize(highlighterSection.get("ruleListName")) != normalize(
+			expected("Outline rules"),
+		):
+			failures.append(
+				f"rule list accessible name mismatch: {highlighterSection.get('ruleListName')!r}",
+			)
+		if highlighterSection.get("rulesLoadFailed"):
+			failures.append("highlighter rule list failed to load in clean config")
+		buttons = [normalize(label) for label in (highlighterSection.get("buttonLabels") or [])]
+		expectedButtons = [
+			normalize(expected("&Add")),
+			normalize(expected("&Edit")),
+			normalize(expected("&Remove")),
+		]
+		if buttons != expectedButtons:
+			failures.append(
+				f"unexpected rule button labels: {buttons!r}, expected {expectedButtons!r}",
+			)
+		if highlighterSection.get("colorValue") != "#FF0000":
+			failures.append(
+				f"unexpected default color field value: {highlighterSection.get('colorValue')!r}",
+			)
+		if highlighterSection.get("widthRange") != [1, 20]:
+			failures.append(
+				f"unexpected width range: {highlighterSection.get('widthRange')!r}",
+			)
+		if len(highlighterSection.get("styleChoices") or []) != 5:
+			failures.append(
+				f"unexpected style choices: {highlighterSection.get('styleChoices')!r}",
+			)
+
+	stub = data.get("highlighterStubPanel") or {}
+	if stub.get("class") != "HighlighterSettingsPanel":
+		failures.append(f"wrong highlighter stub class: {stub.get('class')!r}")
+	if normalize(stub.get("title")) != normalize(expected("Visual Tools Highlight")):
+		failures.append(f"unexpected highlighter stub title: {stub.get('title')!r}")
+	if normalize(stub.get("description")) != normalize(
+		expected("Outline highlighting settings have moved"),
 	):
-		require_text(highTexts, expected(msgid, context), "highlighter panel", failures)
-	if normalize(highlighter.get("ruleListName")) != normalize(expected("Outline rules")):
-		failures.append(f"rule list accessible name mismatch: {highlighter.get('ruleListName')!r}")
-	if highlighter.get("rulesLoadFailed"):
-		failures.append("highlighter rule list failed to load in clean config")
-	buttons = [normalize(label) for label in (highlighter.get("buttonLabels") or [])]
-	expectedButtons = [normalize(expected("&Add")), normalize(expected("&Edit")), normalize(expected("&Remove"))]
-	if buttons != expectedButtons:
-		failures.append(f"unexpected rule button labels: {buttons!r}, expected {expectedButtons!r}")
-	if highlighter.get("colorValue") != "#FF0000":
-		failures.append(f"unexpected default color field value: {highlighter.get('colorValue')!r}")
-	if highlighter.get("widthRange") != [1, 20]:
-		failures.append(f"unexpected width range: {highlighter.get('widthRange')!r}")
-	if len(highlighter.get("styleChoices") or []) != 5:
-		failures.append(f"unexpected style choices: {highlighter.get('styleChoices')!r}")
+		failures.append(f"unexpected highlighter stub description: {stub.get('description')!r}")
+	for name, present in (stub.get("editableControls") or {}).items():
+		if present:
+			failures.append(f"highlighter stub unexpectedly exposes editable control: {name}")
+	require_text(
+		stub.get("texts") or [],
+		expected("Outline highlighting is now configured under Settings → Visual Tools."),
+		"highlighter stub",
+		failures,
+	)
 
 	dialog = data.get("ruleDialog") or {}
 	if normalize(dialog.get("title")) != normalize(expected("Outline rule")):
