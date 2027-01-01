@@ -51,8 +51,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\build.ps1 -Version 1.0
 ```
 
 The `.github/workflows/ci.yml` workflow runs the unit/static checks and builds the bundle on
-Windows. Do not commit generated artifacts such as `*.nvda-addon`, `*.mo`, `__pycache__/`, logs,
-or temporary test output.
+Windows. Every workflow run uploads the built bundle as an Actions artifact (30-day retention;
+download requires a GitHub account). After each merge to `master` (or a manual `workflow_dispatch`
+run on `master`), CI also updates the rolling `snapshot` GitHub prerelease with
+`nvdaVisualTools-snapshot.nvda-addon`. Snapshot builds use the manifest version and are not
+official tagged releases. Do not commit generated artifacts such as `*.nvda-addon`, `*.mo`,
+`__pycache__/`, logs, or temporary test output.
 
 ## Code and review expectations
 
