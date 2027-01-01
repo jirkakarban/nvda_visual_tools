@@ -110,6 +110,12 @@ The version defaults to `addon/manifest.ini`; `-Version` is optional but must ma
 The output is `nvdaVisualTools-<version>.nvda-addon` in the repo root. Everything outside `addon/`
 is automatically excluded except `COPYING.txt`, which is included when present.
 
+CI uploads the built bundle as a workflow artifact on every run (including pull requests). After
+each merge to `master`, it also refreshes the rolling
+[`snapshot` prerelease](https://github.com/jirkakarban/nvda_visual_tools/releases/tag/snapshot) with
+`nvdaVisualTools-snapshot.nvda-addon`; the commit SHA and workflow run are recorded in the release
+notes. Use tagged releases for official builds.
+
 ## Automated verification
 
 Fast unit/static/release checks (no NVDA required; includes a temporary bundle build and content
