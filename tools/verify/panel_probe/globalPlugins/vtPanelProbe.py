@@ -171,6 +171,10 @@ def _highlighterSectionSummary(section):
 			name: hasattr(section, name)
 			for name in (
 				"enabledCheck",
+				"highlightFocusCheck",
+				"highlightNavigatorCheck",
+				"highlightBrowseModeCheck",
+				"highlightReviewCheck",
 				"colorText",
 				"widthSpin",
 				"styleChoice",
@@ -178,6 +182,16 @@ def _highlighterSectionSummary(section):
 				"suppressCaretCheck",
 				"ruleList",
 			)
+		},
+		"targetStates": {
+			name: bool(getattr(section, name).GetValue())
+			for name in (
+				"highlightFocusCheck",
+				"highlightNavigatorCheck",
+				"highlightBrowseModeCheck",
+				"highlightReviewCheck",
+			)
+			if hasattr(section, name) and hasattr(getattr(section, name), "GetValue")
 		},
 		"ruleListName": section.ruleList.GetName() if hasattr(section, "ruleList") else "",
 		"buttonLabels": [button.GetLabel() for button in getattr(section, "_ruleButtons", [])],
@@ -193,6 +207,11 @@ def _highlighterSectionSummary(section):
 
 _TRANSLATION_MSGS = (
 	"Outline Highlighting",
+	"Highlighted targets",
+	"Highlight &system focus",
+	"Highlight &navigator object",
+	"Highlight &browse mode cursor",
+	"Highlight &review cursor",
 	"Built-in magnifier is active",
 	"Built-in Visual Highlight is active",
 	"NVDA's built-in magnifier is active. Enabling the Visual Tools magnifier will turn off "

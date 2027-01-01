@@ -154,6 +154,11 @@ def main():
 	translations = data.get("translations") or {}
 	for msgid in (
 		"Outline Highlighting",
+		"Highlighted targets",
+		"Highlight &system focus",
+		"Highlight &navigator object",
+		"Highlight &browse mode cursor",
+		"Highlight &review cursor",
 		"Built-in magnifier is active",
 		"Built-in Visual Highlight is active",
 		MAGNIFIER_DIALOG_MESSAGE,
@@ -216,6 +221,11 @@ def main():
 		("Only the full-screen magnifier view is available in Visual Tools.", None),
 		("Outline Highlighting", None),
 		("&Enable outline highlighting", None),
+		("Highlighted targets", None),
+		("Highlight &system focus", None),
+		("Highlight &navigator object", None),
+		("Highlight &browse mode cursor", None),
+		("Highlight &review cursor", None),
 		("Default outline", None),
 		("Behavior", None),
 		("Rules", None),
@@ -361,6 +371,17 @@ def main():
 		for name, present in (highlighterSection.get("controls") or {}).items():
 			if not present:
 				failures.append(f"highlighter section missing control: {name}")
+		targetStates = highlighterSection.get("targetStates") or {}
+		for name in (
+			"highlightFocusCheck",
+			"highlightNavigatorCheck",
+			"highlightBrowseModeCheck",
+			"highlightReviewCheck",
+		):
+			if targetStates.get(name) is not True:
+				failures.append(
+					f"highlighter target {name} should default to enabled: {targetStates!r}",
+				)
 		if normalize(highlighterSection.get("ruleListName")) != normalize(
 			expected("Outline rules"),
 		):

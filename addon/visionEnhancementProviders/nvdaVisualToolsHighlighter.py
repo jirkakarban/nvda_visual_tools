@@ -46,6 +46,15 @@ CONTEXT_KINDS = {
 	Context.BROWSEMODE: "browse",
 }
 
+#: Config key per drawing context that can be switched off completely in the settings panel.
+#: Math navigation is drawn as BROWSEMODE, so the browse-mode switch covers it too.
+CONTEXT_CONFIG_KEYS = {
+	Context.FOCUS: "highlightFocus",
+	Context.NAVIGATOR: "highlightNavigator",
+	Context.BROWSEMODE: "highlightBrowseMode",
+	Context.REVIEW: "highlightReview",
+}
+
 #: M7-T4: object outlines use the add-on shared render service. The service owns one lazy
 #: render thread, never terminates the shared GDI+ token, and keeps all windows/HDCs on its thread.
 
@@ -122,18 +131,29 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		return HighlighterSettingsPanel
 
 	def refreshSettings(self):
+		previouslyDisabled = {
+			context
+			for context in CONTEXT_CONFIG_KEYS
+			if not self._isContextEnabled(context)
+		}
 		self._loadSettings()
+		for context in CONTEXT_CONFIG_KEYS:
+			if not self._isContextEnabled(context):
+				self._setItem(context, None, None)
 		if self._suppressCaretOutlineInEditableFields:
 			for context, item in list(self._items.items()):
 				if self._shouldSuppressCaretOutline(context, item[0], item[2]):
-					del self._items[context]
-					self._visibleRects.pop(context, None)
-					self._clipRects.pop(context, None)
-					self._windowHidden.pop(context, None)
-					self._targets.pop(context, None)
+					self._setItem(context, None, None, kind=item[2])
 		else:
 			self._updateContext(Context.BROWSEMODE)
 			self._updateContext(Context.REVIEW)
+		for context in CONTEXT_CONFIG_KEYS:
+			if context in previouslyDisabled and self._isContextEnabled(context):
+				if context in (Context.NAVIGATOR, Context.REVIEW) and (
+					self._shouldSuppressImplicitOutlines()
+				):
+					continue
+				self._updateContext(context)
 		for context, item in list(self._items.items()):
 			rect, _style, kind = item
 			style = objectTypes.resolveStyle(
@@ -172,6 +192,7 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 		self._resolvedFocusHwnd = None
 		self._resolvedFocusObject = None
 		self._suppressCaretOutlineInEditableFields = True
+		self._contextEnabled = {context: True for context in CONTEXT_CONFIG_KEYS}
 		self._suspended = False
 		self._curtainHidden = False
 		self._loadSettings()
@@ -240,6 +261,15 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			shared.readValue(base + ("suppressCaretOutlineInEditableFields",), True),
 			True,
 		)
+		contextEnabled = getattr(self, "_contextEnabled", None)
+		if not isinstance(contextEnabled, dict):
+			contextEnabled = {}
+		for context, key in CONTEXT_CONFIG_KEYS.items():
+			contextEnabled[context] = shared.toBool(
+				shared.readValue(base + (key,), True),
+				True,
+			)
+		self._contextEnabled = contextEnabled
 		rawRules = shared.readValue(base + ("rules",), {})
 		validRoles = set(controlTypes.Role.__members__)
 		self._rules, errors = objectTypes.parseRules(rawRules, validRoles)
@@ -319,6 +349,24 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 	def _isEditableFocus(self):
 		obj = self._focusObject()
 		return obj is not None and self._isEditableObject(obj)
+
+	def _inBrowseMode(self, obj=None):
+		try:
+			target = obj if obj is not None else self._focusObject()
+			return bool(api.isObjectInActiveTreeInterceptor(target))
+		except Exception:
+			return False
+
+	def _isContextEnabled(self, context):
+		return bool(getattr(self, "_contextEnabled", {}).get(context, True))
+
+	def _shouldSuppressImplicitOutlines(self):
+		"""Caret-following review/navigator outlines are hidden inside editable fields."""
+		return (
+			self._suppressCaretOutlineInEditableFields
+			and self._isEditableFocus()
+			and not self._inBrowseMode()
+		)
 
 	def _editableFocusRect(self):
 		if not self._suppressCaretOutlineInEditableFields:
@@ -771,15 +819,26 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 
 	def handleReviewMove(self, context=Context.REVIEW):
 		self._idlePollStreak = 0
-		if context == Context.REVIEW or not self._suppressCaretOutlineInEditableFields:
+		if context == Context.REVIEW:
 			self._updateContext(Context.REVIEW)
 			self._updateContext(Context.NAVIGATOR)
-		else:
-			# Review followed the caret or mouse. The navigator is only implicit here
-			# (often a text leaf at the caret), so do not draw review/navigator squares
-			# inside ordinary edit fields.
+			return
+		# Review followed the caret or the mouse (Context.CARET / Context.MOUSE).
+		# Inside an editable field, the implicit review/navigator outlines are small
+		# squares at the caret and are suppressed when requested.
+		if self._shouldSuppressImplicitOutlines():
 			self._setItem(Context.REVIEW, None, None)
 			self._setItem(Context.NAVIGATOR, None, None)
+			return
+		# Like NVDA's built-in Visual Highlight, keep the navigator-object outline updated
+		# when review follows the caret: in browse mode the navigator object is the
+		# element at the virtual caret (for example the whole heading reached with quick
+		# navigation), so it gets its own outline next to the browse-mode caret outline.
+		self._updateContext(Context.NAVIGATOR)
+		if self._suppressCaretOutlineInEditableFields:
+			self._setItem(Context.REVIEW, None, None)
+		else:
+			self._updateContext(Context.REVIEW)
 
 	def handleBrowseModeMove(self, obj):
 		self._idlePollStreak = 0
@@ -788,6 +847,10 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 
 	def handleMathNavigation(self, rect):
 		self._idlePollStreak = 0
+		if not self._isContextEnabled(Context.BROWSEMODE):
+			self._mathAnchor = None
+			self._setItem(Context.BROWSEMODE, None, None, kind="math")
+			return
 		if rect is None:
 			self._mathAnchor = None
 			self._updateContext(Context.BROWSEMODE)
@@ -796,6 +859,9 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 			self._setItem(Context.BROWSEMODE, rect, None, kind="math")
 
 	def _updateContext(self, context, obj=None):
+		if not self._isContextEnabled(context):
+			self._setItem(context, None, None)
+			return
 		if context == Context.FOCUS and obj is None:
 			obj = self._focusObject()
 			if obj is None:
@@ -837,6 +903,8 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 	def _setItem(self, context, rect, obj, kind=None):
 		if kind is None:
 			kind = CONTEXT_KINDS.get(context, "focus")
+		if rect is not None and not self._isContextEnabled(context):
+			rect = None
 		if rect is not None and self._shouldSuppressCaretOutline(context, rect, kind):
 			rect = None
 		if rect is None:

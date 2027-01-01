@@ -759,6 +759,13 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 		self.assertEqual(section.styleChoice.selection, 0)
 		self.assertEqual(section.marginSpin.value, 5)
 		self.assertTrue(section.suppressCaretCheck.value)
+		for check in (
+			section.highlightFocusCheck,
+			section.highlightNavigatorCheck,
+			section.highlightBrowseModeCheck,
+			section.highlightReviewCheck,
+		):
+			self.assertTrue(check.value)
 		self.assertFalse(section.enabledCheck.value)
 		self.assertEqual(section.ruleList.name, "Outline rules")
 		self.assertEqual(len(section._ruleButtons), 3)
@@ -768,6 +775,36 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 		)
 		# The section's box is added to the host sizer when no outer helper is given.
 		self.assertTrue(any(item is section.boxSizer for item in self.sizer.items))
+
+	def test_target_switches_read_and_save_config(self):
+		_resetConf(
+			vision={
+				"nvdaVisualToolsHighlighter": {
+					"highlightFocus": False,
+					"highlightNavigator": True,
+					"highlightBrowseMode": False,
+					"highlightReview": False,
+				},
+			},
+		)
+		instance = FakeProviderInstance()
+		self.providerControl.instance = instance
+		section = self._makeSection()
+		self.assertFalse(section.highlightFocusCheck.value)
+		self.assertTrue(section.highlightNavigatorCheck.value)
+		self.assertFalse(section.highlightBrowseModeCheck.value)
+		self.assertFalse(section.highlightReviewCheck.value)
+		section.highlightFocusCheck.SetValue(True)
+		section.highlightNavigatorCheck.SetValue(False)
+		section.highlightBrowseModeCheck.SetValue(True)
+		section.highlightReviewCheck.SetValue(True)
+		self.assertTrue(section.onSave())
+		saved = conf.data["vision"]["nvdaVisualToolsHighlighter"]
+		self.assertTrue(saved["highlightFocus"])
+		self.assertFalse(saved["highlightNavigator"])
+		self.assertTrue(saved["highlightBrowseMode"])
+		self.assertTrue(saved["highlightReview"])
+		self.assertEqual(instance.refreshCalls, 1)
 
 	def test_valid_rules_populate_and_enable_the_rule_list(self):
 		_resetConf(

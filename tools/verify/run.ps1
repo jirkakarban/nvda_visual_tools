@@ -15,12 +15,14 @@
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1 -NvdaExe "D:\NVDA\nvda.exe"
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1 -IncludeSoak
     powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1 -IncludeSoak -SoakSeconds 300
+    powershell -NoProfile -ExecutionPolicy Bypass -File tools\verify\run.ps1 -IncludeBrowseProbe
 #>
 param(
   [string]$NvdaExe = "C:\Program Files\NVDA\nvda.exe",
   [switch]$SkipUnit,
   [switch]$SkipLive,
   [switch]$IncludeSoak,
+  [switch]$IncludeBrowseProbe,
   [int]$SoakSeconds = 0,
   [double]$MaxSoakCpuPercent = 15.0,
   [int]$WaitSeconds = 10,
@@ -228,6 +230,18 @@ if (-not $SkipLive) {
       "-Lang", $lang, "-NvdaExe", $NvdaExe
     ))
     Clear-LiveArtifacts
+  }
+
+  # Optional browser-based check: needs Microsoft Edge and opens a temporary browser window.
+  if ($IncludeBrowseProbe) {
+    $browseProbe = Join-Path $repo "tools\verify\browse-probe.ps1"
+    foreach ($mode in @("addon", "builtin")) {
+      [void](Invoke-ChildStep -Name "browse-probe-$mode" -FilePath $powershell -Arguments @(
+        "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", $browseProbe,
+        "-Mode", $mode, "-NvdaExe", $NvdaExe
+      ))
+      Clear-LiveArtifacts
+    }
   }
 }
 

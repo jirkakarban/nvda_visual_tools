@@ -54,6 +54,19 @@ and GitHub release tags.
 - Adaptive highlighter polling: outline positions are re-checked at 100 ms while content moves and
   decay to 200/400 ms after consecutive idle polls, resetting instantly on any movement or NVDA
   event.
+- Browse-mode outline highlighting now matches NVDA's built-in Visual Highlight: when the
+  navigator object follows the virtual caret (for example after pressing h to jump to a heading on
+  a web page), the navigator outline covers the whole element (the heading) while the browse-mode
+  outline marks the caret character. Previously the navigator outline was cleared on every
+  caret/review-follow move while "Hide extra caret outline in editable fields" was enabled, leaving
+  only the first-character outline. That suppression now applies only to editable focus outside
+  browse mode.
+- New Highlighted targets options in the highlighter settings: checkboxes to switch off system
+  focus, navigator object, browse mode cursor (including math navigation), and review cursor
+  outlining completely, like NVDA's built-in Visual Highlight checkboxes. A disabled target is no
+  longer queried or drawn and its previous outline disappears immediately; rules and the default
+  outline do not apply to it. Existing configurations default to all targets enabled (config keys
+  `highlightFocus`, `highlightNavigator`, `highlightBrowseMode`, `highlightReview`).
 - Debounced settings saving for zoom/filter/follow-toggle keystrokes (one coalesced config write
   instead of a synchronous save per keypress).
 - Announced when the tracked position moves to another display (the full-screen magnification API

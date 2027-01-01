@@ -564,6 +564,42 @@ class HighlighterSettingsSection:
 		self.enabledCheck.Bind(wx.EVT_CHECKBOX, self._onEnabledToggled)
 
 		base = ("vision", "nvdaVisualToolsHighlighter")
+		# Translators: Label of the group box with checkboxes that enable or disable each
+		# highlight target (system focus, navigator object, browse mode cursor, review cursor).
+		targetsBox = wx.StaticBoxSizer(wx.VERTICAL, boxControl, label=_("Highlighted targets"))
+		targetsBoxControl = targetsBox.GetStaticBox()
+		targetsHelper = guiHelper.BoxSizerHelper(targetsBoxControl, sizer=targetsBox)
+		for attribute, key, label in (
+			(
+				"highlightFocusCheck",
+				"highlightFocus",
+				# Translators: Checkbox to enable the outline for the system focus.
+				_("Highlight &system focus"),
+			),
+			(
+				"highlightNavigatorCheck",
+				"highlightNavigator",
+				# Translators: Checkbox to enable the outline for the navigator object.
+				_("Highlight &navigator object"),
+			),
+			(
+				"highlightBrowseModeCheck",
+				"highlightBrowseMode",
+				# Translators: Checkbox to enable the outline for the browse mode cursor
+				# (math navigation is drawn as browse mode too).
+				_("Highlight &browse mode cursor"),
+			),
+			(
+				"highlightReviewCheck",
+				"highlightReview",
+				# Translators: Checkbox to enable the outline for the review cursor.
+				_("Highlight &review cursor"),
+			),
+		):
+			check = targetsHelper.addItem(wx.CheckBox(targetsBoxControl, label=label))
+			check.SetValue(shared.toBool(shared.readValue(base + (key,), True), True))
+			setattr(self, attribute, check)
+		helper.addItem(targetsBox, flag=wx.EXPAND)
 		styleBox = wx.StaticBoxSizer(wx.VERTICAL, boxControl, label=_("Default outline"))
 		styleBoxControl = styleBox.GetStaticBox()
 		styleHelper = guiHelper.BoxSizerHelper(styleBoxControl, sizer=styleBox)
@@ -829,6 +865,13 @@ class HighlighterSettingsSection:
 			shared.writeValue(base + ("defaultWidth",), self.widthSpin.GetValue())
 			shared.writeValue(base + ("defaultStyle",), STYLE_KEYS[self.styleChoice.GetSelection()])
 			shared.writeValue(base + ("defaultMargin",), self.marginSpin.GetValue())
+			for key, check in (
+				("highlightFocus", self.highlightFocusCheck),
+				("highlightNavigator", self.highlightNavigatorCheck),
+				("highlightBrowseMode", self.highlightBrowseModeCheck),
+				("highlightReview", self.highlightReviewCheck),
+			):
+				shared.writeValue(base + (key,), bool(check.GetValue()))
 			shared.writeValue(
 				base + ("suppressCaretOutlineInEditableFields",),
 				self.suppressCaretCheck.GetValue(),

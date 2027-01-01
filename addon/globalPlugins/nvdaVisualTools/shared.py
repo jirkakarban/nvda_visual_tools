@@ -101,6 +101,10 @@ HIGHLIGHTER_PROVIDER_SPEC = {
 		'option("solid", "dash", "dot", "dash-dot", "dash-dot-dot", default="solid")'
 	),
 	"defaultMargin": "integer(min=0, max=20, default=5)",
+	"highlightFocus": "boolean(default=True)",
+	"highlightNavigator": "boolean(default=True)",
+	"highlightBrowseMode": "boolean(default=True)",
+	"highlightReview": "boolean(default=True)",
 	"suppressCaretOutlineInEditableFields": "boolean(default=True)",
 	"schemaVersion": "integer(min=1, max=1, default=1)",
 }

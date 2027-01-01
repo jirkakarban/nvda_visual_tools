@@ -306,17 +306,25 @@ systémový fokus, prohlížený objekt, čtecí kurzor, kurzor režimu prohlí�
 kliknutí myší a v této verzi nemají výplň pozadí. Ve výchozím nastavení má zaměřený objekt červený
 plný obrys o šířce 3 px s okrajem 5 px; výchozí styl můžete změnit a přidat pravidla pro konkrétní
 cíle, role objektů, aplikace a třídy oken.</p>
+<p>V režimu prohlížení následuje prohlížený objekt virtuální kurzor: přesun čtecího kurzoru na
+nadpis (například klávesami rychlé navigace) obtáhne celý prvek nadpisu, zatímco obrys režimu
+prohlížení označuje znak na pozici kurzoru, obvykle jeho první znak. To odpovídá vestavěnému
+Zvýraznění NVDA. Je-li zapnuto „Skrýt další obrys kurzoru v editačních polích“, jsou implicitní
+obrysy čtecího kurzoru a prohlíženého objektu, které kurzor následují, skryté jen uvnitř
+editovatelných polí (mimo aktivní dokument režimu prohlížení); dokumenty v režimu prohlížení
+zůstávají nedotčeny.</p>
 
 <h3 id="highlight-settings">Nastavení zvýrazňování (Vizuální nástroje)</h3>
 <p>Otevřete Nabídka NVDA → Předvolby → Nastavení → <strong>Vizuální nástroje</strong>. Sekce
-<em>Zvýrazňování obrysů</em> v panelu obsahuje zaškrtávací políčko pro povolení,
-skupinu <em>Výchozí obrys</em>, skupinu <em>Chování</em> a skupinu <em>Pravidla</em>. Zaškrtávací
-políčko <strong>Povolit zvýrazňování obrysů</strong>, změny stylu, chování a pravidel se použijí
-po potvrzení dialogu tlačítkem OK nebo Použít; tlačítko Zrušit všechny změny zahodí. Pokud
-uložená pravidla nelze načíst, ovládací prvky skupiny Pravidla se zakážou a stávající pravidla
-zůstanou beze změny. Nastavení se ukládají do stejných klíčů konfigurace jako v předchozích
-verzích, takže při aktualizaci se nic neztratí. V Nastavení → <strong>Vizuální</strong> →
-<strong>Zvýraznění vizuálních nástrojů</strong> zůstává poznámka odkazující na nové umístění.</p>
+<em>Zvýrazňování obrysů</em> v panelu obsahuje zaškrtávací políčko pro povolení, skupinu
+<em>Zvýrazňované cíle</em>, skupinu <em>Výchozí obrys</em>, skupinu <em>Chování</em> a skupinu
+<em>Pravidla</em>. Zaškrtávací políčko <strong>Povolit zvýrazňování obrysů</strong>, přepínače
+zvýrazňovaných cílů, změny stylu, chování a pravidel se použijí po potvrzení dialogu tlačítkem OK
+nebo Použít; tlačítko Zrušit všechny změny zahodí. Pokud uložená pravidla nelze načíst, ovládací
+prvky skupiny Pravidla se zakážou a stávající pravidla zůstanou beze změny. Nastavení se ukládají
+do stejných klíčů konfigurace jako v předchozích verzích, takže při aktualizaci se nic neztratí.
+V Nastavení → <strong>Vizuální</strong> → <strong>Zvýraznění vizuálních nástrojů</strong>
+zůstává poznámka odkazující na nové umístění.</p>
 
 <table>
 <thead>
@@ -331,6 +339,34 @@ verzích, takže při aktualizaci se nic neztratí. V Nastavení → <strong>Viz
 aktuální relaci potlačené. Pokud se zvýrazňování doplňku nepodaří spustit, NVDA obnoví vestavěné a
 oznámí „Zvýrazňování vizuálních nástrojů se nepodařilo spustit; vestavěné zvýraznění na obrazovce
 bylo obnoveno.“</td>
+</tr>
+<tr>
+<td>Zvýraznit systémový fokus</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Kreslí obrys kolem objektu se systémovým fokusem. Zrušením zaškrtnutí tento cíl zcela vypnete:
+už se nedotazuje ani nekreslí a nevztahuje se na něj výchozí obrys ani žádné pravidlo.</td>
+</tr>
+<tr>
+<td>Zvýraznit prohlížený objekt</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Kreslí obrys kolem prohlíženého objektu (v režimu prohlížení celý prvek na pozici virtuálního
+kurzoru, například nadpis). Zrušením zaškrtnutí tento cíl zcela vypnete.</td>
+</tr>
+<tr>
+<td>Zvýraznit kurzor v režimu prohlížení</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Kreslí obrys kolem virtuálního kurzoru režimu prohlížení (obvykle jeden znak) a kolem
+matematických výrazů při navigaci v matematice (NVDA 2026.3 a novější). Zrušením zaškrtnutí tento
+cíl zcela vypnete, včetně obrysů matematiky.</td>
+</tr>
+<tr>
+<td>Zvýraznit čtecí kurzor</td>
+<td>Zapnuto</td>
+<td>Zaškrtávací políčko</td>
+<td>Kreslí obrys kolem čtecího kurzoru. Zrušením zaškrtnutí tento cíl zcela vypnete.</td>
 </tr>
 <tr>
 <td>Barva (#RRGGBB)</td>
@@ -366,8 +402,10 @@ kreslí obrys přímo na obdélníku objektu.</td>
 <td>Zaškrtávací políčko</td>
 <td>Když je fokus v editovatelném ovládacím prvku (například textové pole, rozbalovací seznam,
 číselník nebo jakýkoli prvek hlásící editovatelný stav), skryje obrys kurzoru režimu prohlížení
-nebo čtecího kurzoru uvnitř tohoto pole, aby uvnitř pole nepřidával malý čtvereček; obrys fokusu
-pole zůstane viditelný. Zrušte zaškrtnutí, pokud chcete vždy zobrazovat všechny obrysy.</td>
+nebo čtecího kurzoru uvnitř tohoto pole, aby uvnitř pole nepřidával malý čtvereček; skryjí se tam
+také implicitní obrysy čtecího kurzoru a prohlíženého objektu, které kurzor následují. Obrys
+fokusu pole zůstane viditelný a dokumenty v režimu prohlížení si obrysy prvků ponechají. Zrušte
+zaškrtnutí, pokud chcete vždy zobrazovat všechny obrysy.</td>
 </tr>
 </tbody>
 </table>

@@ -690,6 +690,27 @@ msgstr "&Povolit zvýrazňování obrysů"
 msgid "Outline Highlighting"
 msgstr "Zvýrazňování obrysů"
 
+# Translators: Label of the group box with highlight target checkboxes.
+msgid "Highlighted targets"
+msgstr "Zvýrazňované cíle"
+
+# Translators: Checkbox to enable the outline for the system focus.
+msgid "Highlight &system focus"
+msgstr "Zvýraznit &systémový fokus"
+
+# Translators: Checkbox to enable the outline for the navigator object.
+msgid "Highlight &navigator object"
+msgstr "Zvýraznit prohlížený &objekt"
+
+# Translators: Checkbox to enable the outline for the browse mode cursor
+# (math navigation is drawn as browse mode too).
+msgid "Highlight &browse mode cursor"
+msgstr "Zvýraznit kurzor v režimu &prohlížení"
+
+# Translators: Checkbox to enable the outline for the review cursor.
+msgid "Highlight &review cursor"
+msgstr "Zvýraznit č&tecí kurzor"
+
 msgid "Default outline"
 msgstr "Výchozí obrys"
 

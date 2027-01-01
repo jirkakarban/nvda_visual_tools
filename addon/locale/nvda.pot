@@ -649,6 +649,21 @@ msgstr ""
 msgid "Outline Highlighting"
 msgstr ""
 
+msgid "Highlighted targets"
+msgstr ""
+
+msgid "Highlight &system focus"
+msgstr ""
+
+msgid "Highlight &navigator object"
+msgstr ""
+
+msgid "Highlight &browse mode cursor"
+msgstr ""
+
+msgid "Highlight &review cursor"
+msgstr ""
+
 msgid "Default outline"
 msgstr ""
 

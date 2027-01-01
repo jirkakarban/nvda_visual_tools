@@ -60,6 +60,8 @@ class FakeContext(IntEnum):
 	NAVIGATOR = 2
 	REVIEW = 3
 	BROWSEMODE = 4
+	CARET = 5
+	MOUSE = 6
 
 
 def _load_provider_module():
@@ -256,6 +258,7 @@ def _make_provider():
 	provider._resolvedFocusHwnd = None
 	provider._resolvedFocusObject = None
 	provider._suppressCaretOutlineInEditableFields = False
+	provider._contextEnabled = {context: True for context in module.CONTEXT_CONFIG_KEYS}
 	provider._lastClipRefresh = 0.0
 	provider._suspended = False
 	provider._curtainHidden = False
@@ -542,6 +545,260 @@ class CaretSuppressionTests(unittest.TestCase):
 		self.assertFalse(
 			provider._shouldSuppressCaretOutline(FakeContext.BROWSEMODE, inner, "browse"),
 		)
+
+
+class ReviewMoveContextTests(unittest.TestCase):
+	"""post_reviewMove context semantics: explicit review vs caret/mouse-following moves.
+
+	NVDA notifies review-position changes with Context.REVIEW for explicit review moves and
+	with Context.CARET / Context.MOUSE when the review cursor follows the caret or mouse.
+	Browse-mode caret navigation arrives as Context.CARET; the navigator object then is the
+	element at the virtual caret (e.g. a whole heading), so its outline must follow just as
+	NVDA's built-in Visual Highlight does.
+	"""
+
+	def setUp(self):
+		_reset_win_user()
+		self.rects = {
+			FakeContext.FOCUS: FakeRect(210, 110, 690, 490),
+			FakeContext.NAVIGATOR: FakeRect(250, 150, 600, 200),
+			FakeContext.BROWSEMODE: FakeRect(250, 150, 270, 200),
+			FakeContext.REVIEW: FakeRect(250, 150, 270, 200),
+		}
+		self.oldGetContextRect = nvdaCompatStub.visionUtil.getContextRect
+		nvdaCompatStub.visionUtil.getContextRect = (
+			lambda context, obj=None: self.rects.get(context)
+		)
+		self.addCleanup(
+			setattr, nvdaCompatStub.visionUtil, "getContextRect", self.oldGetContextRect
+		)
+		self.oldInTree = module.api.isObjectInActiveTreeInterceptor
+		module.api.isObjectInActiveTreeInterceptor = lambda obj: False
+		self.addCleanup(
+			setattr, module.api, "isObjectInActiveTreeInterceptor", self.oldInTree
+		)
+
+	def _provider(self, *, editableFocus=False, inBrowseMode=False, suppress=True):
+		provider = _make_provider()
+		provider._suppressCaretOutlineInEditableFields = suppress
+		provider._objectForContext = lambda context, obj: FakeTarget()
+		provider._isEditableFocus = lambda: editableFocus
+		if inBrowseMode:
+			module.api.isObjectInActiveTreeInterceptor = lambda obj: True
+		return provider
+
+	def test_browse_mode_caret_move_keeps_element_and_caret_outlines(self):
+		provider = self._provider(inBrowseMode=True)
+		provider.handleBrowseModeMove(FakeTarget())
+		provider.handleReviewMove(FakeContext.CARET)
+		self.assertIn(FakeContext.BROWSEMODE, provider._items)
+		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+		# The navigator outline covers the whole element (heading), while the browse-mode
+		# outline stays on the virtual caret character.
+		self.assertEqual(
+			provider._items[FakeContext.NAVIGATOR][0], self.rects[FakeContext.NAVIGATOR]
+		)
+		self.assertEqual(
+			provider._items[FakeContext.BROWSEMODE][0], self.rects[FakeContext.BROWSEMODE]
+		)
+		self.assertNotEqual(
+			provider._items[FakeContext.NAVIGATOR][0],
+			provider._items[FakeContext.BROWSEMODE][0],
+		)
+		self.assertNotIn(FakeContext.REVIEW, provider._items)
+
+	def test_browse_mode_document_with_editable_state_is_not_suppressed(self):
+		# Some browsers expose their browse-mode document as editable text; inside an
+		# active, non-pass-through tree interceptor the navigator outline must stay.
+		provider = self._provider(editableFocus=True, inBrowseMode=True)
+		provider.handleReviewMove(FakeContext.CARET)
+		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+		self.assertNotIn(FakeContext.REVIEW, provider._items)
+
+	def test_non_browse_caret_move_updates_navigator_outline(self):
+		provider = self._provider()
+		provider.handleReviewMove(FakeContext.CARET)
+		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+		self.assertEqual(
+			provider._items[FakeContext.NAVIGATOR][0], self.rects[FakeContext.NAVIGATOR]
+		)
+		self.assertNotIn(FakeContext.REVIEW, provider._items)
+
+	def test_caret_move_in_editable_field_hides_implicit_review_and_navigator(self):
+		provider = self._provider(editableFocus=True)
+		for context, kind in (
+			(FakeContext.REVIEW, "review"),
+			(FakeContext.NAVIGATOR, "navigator"),
+		):
+			provider._items[context] = (
+				FakeRect(250, 150, 270, 200),
+				provider._defaultStyle,
+				kind,
+			)
+		for context in (FakeContext.CARET, FakeContext.MOUSE):
+			provider.handleReviewMove(context)
+			self.assertNotIn(FakeContext.REVIEW, provider._items)
+			self.assertNotIn(FakeContext.NAVIGATOR, provider._items)
+
+	def test_caret_move_with_suppression_off_updates_review_and_navigator(self):
+		provider = self._provider(editableFocus=True, suppress=False)
+		provider.handleReviewMove(FakeContext.CARET)
+		self.assertIn(FakeContext.REVIEW, provider._items)
+		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+
+	def test_explicit_review_move_updates_review_and_navigator(self):
+		provider = self._provider(editableFocus=True)
+		provider.handleReviewMove(FakeContext.REVIEW)
+		self.assertIn(FakeContext.REVIEW, provider._items)
+		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+
+
+class ContextTargetToggleTests(unittest.TestCase):
+	"""Per-target switches: a disabled target is neither queried nor drawn."""
+
+	def setUp(self):
+		_reset_win_user()
+		self.rects = {
+			FakeContext.FOCUS: FakeRect(210, 110, 690, 490),
+			FakeContext.NAVIGATOR: FakeRect(250, 150, 600, 200),
+			FakeContext.BROWSEMODE: FakeRect(250, 150, 270, 200),
+			FakeContext.REVIEW: FakeRect(250, 150, 270, 200),
+		}
+		self.calls = []
+		self.oldGetContextRect = nvdaCompatStub.visionUtil.getContextRect
+
+		def getContextRect(context, obj=None):
+			self.calls.append(context)
+			return self.rects.get(context)
+
+		nvdaCompatStub.visionUtil.getContextRect = getContextRect
+		self.addCleanup(
+			setattr, nvdaCompatStub.visionUtil, "getContextRect", self.oldGetContextRect
+		)
+		self.oldInTree = module.api.isObjectInActiveTreeInterceptor
+		module.api.isObjectInActiveTreeInterceptor = lambda obj: False
+		self.addCleanup(
+			setattr, module.api, "isObjectInActiveTreeInterceptor", self.oldInTree
+		)
+		self.oldFocus = module.api.getFocusObject
+		module.api.getFocusObject = lambda: FakeTarget()
+		self.addCleanup(setattr, module.api, "getFocusObject", self.oldFocus)
+		self.oldReadValue = module.shared.readValue
+		self.addCleanup(setattr, module.shared, "readValue", self.oldReadValue)
+
+	def _provider(self, **disabled):
+		provider = _make_provider()
+		for name, value in disabled.items():
+			provider._contextEnabled[getattr(FakeContext, name)] = value
+		return provider
+
+	def test_load_settings_reads_target_switches_with_true_defaults(self):
+		provider = _make_provider()
+		provider._loadSettings()
+		for context in module.CONTEXT_CONFIG_KEYS:
+			self.assertTrue(provider._isContextEnabled(context))
+		values = {
+			("vision", "nvdaVisualToolsHighlighter", "highlightNavigator"): False,
+			("vision", "nvdaVisualToolsHighlighter", "highlightBrowseMode"): False,
+			("vision", "nvdaVisualToolsHighlighter", "highlightReview"): False,
+		}
+		module.shared.readValue = lambda path, default=None: values.get(tuple(path), default)
+		provider._loadSettings()
+		self.assertTrue(provider._isContextEnabled(FakeContext.FOCUS))
+		self.assertFalse(provider._isContextEnabled(FakeContext.NAVIGATOR))
+		self.assertFalse(provider._isContextEnabled(FakeContext.BROWSEMODE))
+		self.assertFalse(provider._isContextEnabled(FakeContext.REVIEW))
+
+	def test_disabled_focus_is_not_queried_and_existing_outline_is_cleared(self):
+		provider = self._provider(FOCUS=False)
+		provider._items[FakeContext.FOCUS] = (
+			self.rects[FakeContext.FOCUS],
+			provider._defaultStyle,
+			"focus",
+		)
+		provider.handleFocusChange(FakeTarget())
+		self.assertNotIn(FakeContext.FOCUS, provider._items)
+		self.assertNotIn(FakeContext.FOCUS, self.calls)
+
+	def test_disabled_navigator_keeps_browse_caret_outline(self):
+		module.api.isObjectInActiveTreeInterceptor = lambda obj: True
+		provider = self._provider(NAVIGATOR=False)
+		provider._suppressCaretOutlineInEditableFields = True
+		provider.handleBrowseModeMove(FakeTarget())
+		provider.handleReviewMove(FakeContext.CARET)
+		self.assertIn(FakeContext.BROWSEMODE, provider._items)
+		self.assertNotIn(FakeContext.NAVIGATOR, provider._items)
+		self.assertNotIn(FakeContext.NAVIGATOR, self.calls)
+		# Re-enabling the target restores the element outline on the next move.
+		provider._contextEnabled[FakeContext.NAVIGATOR] = True
+		provider.handleReviewMove(FakeContext.CARET)
+		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+		self.assertEqual(
+			provider._items[FakeContext.NAVIGATOR][0], self.rects[FakeContext.NAVIGATOR]
+		)
+
+	def test_disabled_review_keeps_navigator_on_explicit_review_move(self):
+		provider = self._provider(REVIEW=False)
+		provider.handleReviewMove(FakeContext.REVIEW)
+		self.assertNotIn(FakeContext.REVIEW, provider._items)
+		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+		self.assertNotIn(FakeContext.REVIEW, self.calls)
+
+	def test_disabled_browse_mode_also_removes_math_outline(self):
+		provider = self._provider(BROWSEMODE=False)
+		provider.handleBrowseModeMove(FakeTarget())
+		self.assertNotIn(FakeContext.BROWSEMODE, provider._items)
+		self.assertNotIn(FakeContext.BROWSEMODE, self.calls)
+		self.calls.clear()
+		provider.handleMathNavigation(FakeRect(250, 150, 600, 200))
+		self.assertNotIn(FakeContext.BROWSEMODE, provider._items)
+		self.assertIsNone(provider._mathAnchor)
+		self.assertNotIn(FakeContext.BROWSEMODE, self.calls)
+		# Re-enabled: math navigation is drawn again under the browse-mode target.
+		provider._contextEnabled[FakeContext.BROWSEMODE] = True
+		provider.handleMathNavigation(FakeRect(250, 150, 600, 200))
+		self.assertIn(FakeContext.BROWSEMODE, provider._items)
+		self.assertEqual(provider._items[FakeContext.BROWSEMODE][2], "math")
+		self.assertEqual(
+			provider._items[FakeContext.BROWSEMODE][0], FakeRect(250, 150, 600, 200)
+		)
+
+	def test_set_item_refuses_disabled_context(self):
+		provider = self._provider(REVIEW=False)
+		provider._setItem(
+			FakeContext.REVIEW, self.rects[FakeContext.REVIEW], FakeTarget()
+		)
+		self.assertNotIn(FakeContext.REVIEW, provider._items)
+
+	def test_refresh_settings_clears_disabled_targets_and_restores_reenabled(self):
+		provider = _make_provider()
+		provider._objectForContext = lambda context, obj: FakeTarget()
+		for context in (
+			FakeContext.FOCUS,
+			FakeContext.NAVIGATOR,
+			FakeContext.BROWSEMODE,
+			FakeContext.REVIEW,
+		):
+			provider._setItem(context, self.rects[context], FakeTarget())
+			self.assertIn(context, provider._items)
+		values = {
+			("vision", "nvdaVisualToolsHighlighter", "highlightNavigator"): False,
+			("vision", "nvdaVisualToolsHighlighter", "highlightReview"): False,
+		}
+		module.shared.readValue = lambda path, default=None: values.get(tuple(path), default)
+		provider.refreshSettings()
+		self.assertIn(FakeContext.FOCUS, provider._items)
+		self.assertNotIn(FakeContext.NAVIGATOR, provider._items)
+		self.assertIn(FakeContext.BROWSEMODE, provider._items)
+		self.assertNotIn(FakeContext.REVIEW, provider._items)
+		# Re-enabling both targets queries and draws them again immediately.
+		module.shared.readValue = lambda path, default=None: default
+		self.calls.clear()
+		provider.refreshSettings()
+		self.assertIn(FakeContext.NAVIGATOR, provider._items)
+		self.assertIn(FakeContext.REVIEW, provider._items)
+		self.assertIn(FakeContext.NAVIGATOR, self.calls)
+		self.assertIn(FakeContext.REVIEW, self.calls)
 
 
 class AdaptivePollTests(unittest.TestCase):

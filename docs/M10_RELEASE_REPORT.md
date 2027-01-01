@@ -110,8 +110,101 @@
 > `nvdaVisualTools-1.0.0.nvda-addon` (198,695 bytes, 38 entries, SHA-256
 > `1e427b93b4d79b50987287a88cd1f90be6fda9d95e05418ee692190c93e687dd`). EN/CS help and the
 > changelog describe the refined behavior. Not yet verified: the exact mouse-wheel scenario in the
-> user's Czech NVDA session and other real applications (Word, browsers) — pending manual
+> user's Czech NVDA session and other real applications (Word, browsers) - pending manual
 > retesting with the rebuilt bundle.
+
+> **Browse-mode outline of whole elements (2026-12-31, user feedback):** in browse mode the
+> add-on outlined only the first character when quick navigation moved to a heading (for example
+> with `h` on a web page), while NVDA's built-in Visual Highlight outlines the whole heading.
+> Investigation against installed NVDA 2026.3.3 (bytecode of `vision/util.pyc`,
+> `NVDAHighlighter.pyc`, `visionHandler.pyc`, `browseMode.pyc` plus live baseline
+> `browse-probe.ps1 -Mode builtin` in Edge) showed that NVDA's browse mode uses two contexts:
+> `NAVIGATOR` is the element at the virtual caret (`getObjectRect(api.getNavigatorObject())` —
+> for a heading the whole heading rectangle) and `BROWSEMODE` is the virtual caret character
+> (`getCaretRect` expands the collapsed caret by one character). The built-in updates
+> `NAVIGATOR` on every `post_reviewMove`, including `Context.CARET` (which NVDA 2026.3 sends when
+> the browse-mode caret moves through `api.setReviewPosition(isCaret=True)`), so quick navigation
+> gets a whole-heading outline next to the first-character outline. The add-on's
+> `handleReviewMove` had treated every non-`Context.REVIEW` review move as edit-field
+> review-following and cleared both `REVIEW` and `NAVIGATOR` whenever
+> `suppressCaretOutlineInEditableFields` was enabled (the default), wiping the whole-element
+> navigator outline in browse mode; only the `BROWSEMODE` character outline remained.
+> Fix: `handleReviewMove` now keeps the `NAVIGATOR` outline updated on `CARET`/`MOUSE`
+> review-follow moves just like the built-in, hides the implicit review/navigator outlines only
+> when focus is editable and not in an active browse mode tree interceptor (so Chromium's UIA
+> document, which reports editable-text capabilities, still highlights headings), and leaves
+> explicit review moves unchanged. No settings, configuration keys, or translatable strings
+> changed. Verified by **464 unit tests** (+6 `ReviewMoveContextTests`: browse-mode caret move
+> keeps element and caret outlines, editable-state browse documents are not suppressed,
+> non-browse caret move updates navigator, editable-field caret/mouse moves hide implicit
+> outlines, suppression-off updates review+navigator, explicit review updates both). New live
+> probe `tools\verify\browse-probe.ps1` (test-only add-on `tools\verify\browse_probe`, checker
+> `tools\verify\check_browse_probe.py`; optional suite steps via `run.ps1 -IncludeBrowseProbe`,
+> opening a local heading fixture in Edge's isolated incognito profile and invoking
+> `treeInterceptor.script_nextHeading(None)`) passes in both `addon` and `builtin` modes across
+> both Chromium browse backends seen on this machine (`ChromiumUIATreeInterceptor` and
+> `ChromeVBuf`); live results match exactly: `NAVIGATOR` 78,222→817,266 (whole heading) and
+> `BROWSEMODE` 78,222→102,266 (first character) for the first heading, moving to the second
+> heading on the next move, with the debug log showing `contexts=NAVIGATOR,FOCUS,BROWSEMODE`.
+> Built-in rendering cross-check (same probe, `-Mode builtin`, extended with `paintedRects`,
+> `contextStyles` and `-ScreenshotPath`): installed NVDA 2026.3.3 `NVDAHighlighter._getDrawRects`
+> iterates all enabled contexts and only merges FOCUS with NAVIGATOR when their rectangles are
+> equal (`FOCUS_NAVIGATOR`); `_paint` draws a rectangle for every returned context. Live
+> built-in state after `h`: enabledContexts `FOCUS,NAVIGATOR,BROWSEMODE`; paintedRects `FOCUS`
+> 0,0→1920,1080, `NAVIGATOR` 78,222→817,266 (whole heading), `BROWSEMODE` 78,222→102,266 (first
+> character); styles: NAVIGATOR solid pink RGB(255,2,102) width 5 margin 5, BROWSEMODE solid
+> yellow RGB(255,222,3) width 2 margin 2, FOCUS dashed blue RGB(3,54,255) width 5 margin 5.
+> Screenshots of heading 1 in both modes (`%TEMP%\opencode\vt-browse-shots\builtin-heading1.png`
+> and `addon-heading1.png`) confirm the built-in shows the pink whole-heading outline and the
+> yellow first-character outline at the same time (plus the dashed focus outline); the add-on
+> draws the same two rectangles (nested red under its single default style, styleable separately
+> with Target = Navigator object / Browse mode rules). The character outline is expected
+> built-in behavior, not an add-on artifact.
+> EN/CS help and changelog updated. Full verification: `tools\verify\run.ps1` **28/28 PASS**
+> (logs: `%TEMP%\opencode\vt-verify-run-20270101-212251\`); bundle
+> rebuilt `nvdaVisualTools-1.0.0.nvda-addon` (199,392 bytes, 38 entries, SHA-256
+> `cb81b2540a7634b6ba8e655eb6190e7c6a7e515635360e10552cd62daaeba014`). Probe cleanup note: the
+> isolated Edge profile directory is deleted best-effort; endpoint protection can keep individual
+> browser data-store files locked under `%TEMP%\opencode\vt-verify\edge-profile-*`. Not yet
+> verified manually in the user's own browser/NVDA session or in Firefox/other browsers.
+
+> **Per-target highlighter switches (2027-01-01, user feedback):** NVDA's built-in Visual
+> Highlight has checkboxes to switch individual highlight types off completely; the add-on only
+> had rules that changed outline style. Added a **Highlighted targets** group to Settings →
+> Visual Tools → Outline Highlighting with four checkboxes: *Highlight system focus*,
+> *Highlight navigator object*, *Highlight browse mode cursor* (also covers math navigation,
+> which is drawn in the browse-mode context), and *Highlight review cursor*. Config keys added
+> to the existing `vision/nvdaVisualToolsHighlighter` section: `highlightFocus`,
+> `highlightNavigator`, `highlightBrowseMode`, `highlightReview` (booleans in
+> `shared.HIGHLIGHTER_PROVIDER_SPEC`, default `True`; existing configs keep every target
+> enabled after updating with no migration). A disabled target is no longer queried by events
+> or the position poll, its existing outline is removed immediately, and neither the default
+> outline nor rules apply to it; changes are applied live on OK/Apply via `refreshSettings`
+> (disabled outlines cleared, newly re-enabled targets re-queried immediately, implicit
+> navigator/review outlines still respecting editable-field suppression). Five new localized
+> strings (group label and four checkbox labels) added to `nvda.pot`/`nvda.po` with Czech
+> translations (`Zvýrazňované cíle`, `Zvýraznit systémový fokus`, `Zvýraznit prohlížený
+> objekt`, `Zvýraznit kurzor v režimu prohlížení`, `Zvýraznit čtecí kurzor`), aligned with
+> NVDA's built-in Czech Visual Highlight wording (`Highlight system fo&cus` →
+> `Zvýraznit &systémový fokus`, etc.) and re-rendered in a live Czech NVDA preview; catalog
+> now has **289 translated messages** (`msgfmt --check` pass). EN/CS help, `docs/DESIGN.md` and
+> `CHANGELOG.md` updated. Verification: **472 unit tests pass** (+8: `ContextTargetToggleTests`
+> covering config defaults/load, disabled focus not queried/cleared, disabled navigator keeping
+> the browse caret outline, disabled review keeping the navigator outline, disabled browse mode
+> removing math too, `_setItem` refusal, and `refreshSettings` clearing/re-enabling; plus
+> `HighlighterPanelTests` target switch read/save persistence); live panel probes EN and CS
+> PASS (new controls, labels, default enabled states and runtime translations); a live
+> NVDA+Edge run with `highlightFocus=False`, `highlightNavigator=False`,
+> `highlightBrowseMode=True`, `highlightReview=False` drew only the `BROWSEMODE` outline at the
+> heading character (no focus/navigator items; debug log shows only `contexts=BROWSEMODE`).
+> Full suite `tools\verify\run.ps1 -IncludeBrowseProbe` **30/30 PASS** (logs:
+> `%TEMP%\opencode\vt-verify-run-20270101-215251\`, includes `browse-probe-addon` and
+> `browse-probe-builtin` both PASS; run before the wording-only Czech translation update).
+> After the wording update, unit tests (472) and panel probes EN/CS were re-run and pass.
+> Bundle rebuilt `nvdaVisualTools-1.0.0.nvda-addon`
+> (200,777 bytes, 38 entries, SHA-256
+> `dfdb1441f7ba1c6edb9209e536b9720994f264e31afb0a90fa80cbfa25727b37`). Not yet manually
+> verified in the user's own NVDA session.
 
 ## 1. Environment
 

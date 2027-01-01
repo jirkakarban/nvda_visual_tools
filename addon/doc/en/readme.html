@@ -306,13 +306,19 @@ Outlines are drawn on top of all windows, never take focus, never block mouse cl
 background fill in this version. By default the focused object gets a red, 3-pixel solid outline
 with a 5-pixel margin; you can change that default and add rules for specific targets, object
 roles, applications, and window classes.</p>
+<p>In browse mode the navigator object follows the virtual caret: moving the browse cursor to a
+heading (for example with the quick navigation keys) outlines the whole heading element, while the
+browse-mode outline marks the caret character, usually its first character. This mirrors NVDA's
+built-in Visual Highlight. When “Hide extra caret outline in editable fields” is enabled, the
+implicit review and navigator outlines that follow the caret are hidden only inside editable fields
+(outside an active browse-mode document); browse-mode documents keep their element outlines.</p>
 
 <h3 id="highlight-settings">Highlighter settings (Visual Tools)</h3>
 <p>Open NVDA menu → Preferences → Settings → <strong>Visual Tools</strong>. The
 <em>Outline Highlighting</em> section of the panel contains the enable checkbox, the
-<em>Default outline</em> group, the <em>Behavior</em> group, and the <em>Rules</em> group. The
-<strong>Enable outline
-highlighting</strong> checkbox, styling, behavior and rule changes are applied when you confirm
+<em>Highlighted targets</em> group, the <em>Default outline</em> group, the <em>Behavior</em>
+group, and the <em>Rules</em> group. The <strong>Enable outline highlighting</strong> checkbox,
+the highlighted target switches, styling, behavior and rule changes are applied when you confirm
 the dialog with OK or Apply; Cancel discards all changes. If stored rules cannot be loaded, the
 Rules controls are disabled and existing rules are left unchanged. Settings are stored in the
 same configuration keys as in previous versions, so nothing is lost when updating. Under
@@ -332,6 +338,35 @@ points to the new location.</p>
 suppressed for the current session. If the add-on highlighter cannot start, NVDA restores the
 built-in one and announces “Visual Tools highlighting could not start; built-in Visual Highlight
 restored.”</td>
+</tr>
+<tr>
+<td>Highlight system focus</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Draws the outline around the object with system focus. Uncheck to switch this target off
+completely: it is no longer queried or drawn, and neither the default outline nor any rule applies
+to it.</td>
+</tr>
+<tr>
+<td>Highlight navigator object</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Draws the outline around the navigator object (in browse mode, the whole element at the virtual
+caret, such as a heading). Uncheck to switch this target off completely.</td>
+</tr>
+<tr>
+<td>Highlight browse mode cursor</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Draws the outline around the browse-mode virtual caret (usually a single character) and around
+math expressions when navigating math (NVDA 2026.3 and later). Uncheck to switch this target off
+completely, including math outlines.</td>
+</tr>
+<tr>
+<td>Highlight review cursor</td>
+<td>On</td>
+<td>Checkbox</td>
+<td>Draws the outline around the review cursor. Uncheck to switch this target off completely.</td>
 </tr>
 <tr>
 <td>Color (#RRGGBB)</td>
@@ -367,8 +402,9 @@ draws the outline directly on the object's rectangle.</td>
 <td>Checkbox</td>
 <td>When focus is in an editable control (such as an edit field, combo box, spin button, or any
 control reporting an editable state), hides the browse-mode or review caret outline inside that
-field so it does not add a small square inside the field; the field's focus outline remains
-visible. Uncheck it to always show every outline.</td>
+field so it does not add a small square inside the field; the implicit review and navigator
+outlines that follow the caret are hidden there too. The field's focus outline remains visible, and
+browse-mode documents keep their element outlines. Uncheck it to always show every outline.</td>
 </tr>
 </tbody>
 </table>
