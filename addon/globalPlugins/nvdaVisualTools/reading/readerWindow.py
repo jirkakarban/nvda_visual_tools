@@ -12,7 +12,12 @@ addonHandler.initTranslation()
 import wx  # noqa: E402
 from logHandler import log  # noqa: E402
 
-from .model import ReaderDocument, ReaderMode  # noqa: E402
+from .model import (  # noqa: E402
+	ReaderDocument,
+	ReaderMode,
+	readerOffsetForUtf16Offset,
+	utf16OffsetForReaderOffset,
+)
 
 _COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -385,17 +390,22 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 
 	def setHighlight(self, start, end, attr=None):
 		textCtrl = self.textCtrl
-		length = len(textCtrl.GetValue())
+		text = textCtrl.GetValue()
+		length = len(text)
 		start = max(0, min(int(start), length))
 		end = max(0, min(int(end), length))
 		if end <= start:
+			return False
+		nativeStart = utf16OffsetForReaderOffset(text, start)
+		nativeEnd = utf16OffsetForReaderOffset(text, end)
+		if nativeEnd <= nativeStart:
 			return False
 		try:
 			if self._highlightRange is not None and self._baseAttr is not None:
 				oldStart, oldEnd = self._highlightRange
 				textCtrl.SetStyle(oldStart, oldEnd, self._baseAttr)
-			textCtrl.SetStyle(start, end, attr or self._highlightAttr)
-			self._highlightRange = (start, end)
+			textCtrl.SetStyle(nativeStart, nativeEnd, attr or self._highlightAttr)
+			self._highlightRange = (nativeStart, nativeEnd)
 			return True
 		except Exception:
 			log.debugWarning("Visual Tools: could not highlight reader word", exc_info=True)
@@ -416,11 +426,13 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 		self._highlightRange = None
 
 	def setManualCaret(self, offset):
-		length = len(self.textCtrl.GetValue())
+		text = self.textCtrl.GetValue()
+		length = len(text)
 		offset = max(0, min(int(offset), length))
+		nativeOffset = utf16OffsetForReaderOffset(text, offset)
 		self._settingCaret = True
 		try:
-			self.textCtrl.SetInsertionPoint(offset)
+			self.textCtrl.SetInsertionPoint(nativeOffset)
 		except Exception:
 			log.debugWarning(
 				"Visual Tools: setManualCaret failed",
@@ -431,14 +443,19 @@ class ReaderWindow(wx.Frame if getattr(wx, "Frame", None) is not None else objec
 
 	def insertionPoint(self):
 		try:
-			return int(self.textCtrl.GetInsertionPoint())
+			text = self.textCtrl.GetValue()
+			return readerOffsetForUtf16Offset(text, int(self.textCtrl.GetInsertionPoint()))
 		except Exception:
 			return 0
 
 	def showPosition(self, offset):
 		try:
-			length = len(self.textCtrl.GetValue())
-			self.textCtrl.ShowPosition(max(0, min(int(offset), max(0, length - 1))))
+			text = self.textCtrl.GetValue()
+			length = len(text)
+			offset = max(0, min(int(offset), length))
+			nativeOffset = utf16OffsetForReaderOffset(text, offset)
+			nativeLength = utf16OffsetForReaderOffset(text, length)
+			self.textCtrl.ShowPosition(max(0, min(nativeOffset, max(0, nativeLength - 1))))
 		except Exception:
 			log.debugWarning(
 				"Visual Tools: showPosition failed",

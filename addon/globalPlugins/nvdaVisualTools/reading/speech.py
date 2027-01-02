@@ -124,6 +124,7 @@ class SpeechEngine:
 		self._modalDialogDepth = 0
 		self._externalSpeechEpoch = 0
 		self._suppressSpeechCanceled = 0
+		self._suppressPauseNotifications = 0
 		self._ownsUtterance = False
 		self._ownsPause = False
 		self._activeToken = None
@@ -419,6 +420,22 @@ class SpeechEngine:
 			return False, "no_utterance"
 		return True, "ok"
 
+	def _releaseOwnedPause(self):
+		"""Clear a global pause this engine owns without notifying the controller."""
+		if not self._ownsPause:
+			return
+		self._ownsPause = False
+		self._expectOwnPause += 1
+		self._suppressPauseNotifications += 1
+		try:
+			self._speech.pauseSpeech(False)
+		except Exception:
+			if self._expectOwnPause > 0:
+				self._expectOwnPause -= 1
+		finally:
+			self._suppressPauseNotifications = max(0, self._suppressPauseNotifications - 1)
+			self._expectOwnPause = 0
+
 	def cancel_owned(self):
 		if not self._ownsUtterance and not self._ownsPause:
 			return False
@@ -426,7 +443,7 @@ class SpeechEngine:
 		self._activeSynth = None
 		self._activeWordCount = 0
 		self._ownsUtterance = False
-		self._ownsPause = False
+		self._releaseOwnedPause()
 		self._expectOwnPause = 0
 		self._suppressSpeechCanceled += 1
 		try:
@@ -444,7 +461,7 @@ class SpeechEngine:
 		self._activeSynth = None
 		self._activeWordCount = 0
 		self._ownsUtterance = False
-		self._ownsPause = False
+		self._releaseOwnedPause()
 		self._expectOwnPause = 0
 		self._suppressSpeechCanceled += 1
 		try:
@@ -496,6 +513,9 @@ class SpeechEngine:
 			self._ownsPause = switch
 		else:
 			self._ownsPause = False
+		if self._suppressPauseNotifications > 0:
+			self._ownsPause = False
+			return
 		self._notify("on_speech_paused", switch, owned)
 
 	def _onSynthChanged(self, synth=None, audioOutputDevice=None, isFallback=False, **kwargs):

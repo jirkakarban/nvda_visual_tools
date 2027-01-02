@@ -148,6 +148,41 @@ def normalizedReaderOffset(text, offset):
 	return len(normalizeReaderText(text[:offset]))
 
 
+def utf16OffsetForReaderOffset(text, offset):
+	"""Convert a Python codepoint offset into a native UTF-16 code-unit position."""
+	if not isinstance(text, str):
+		return 0
+	try:
+		offset = int(offset)
+	except Exception:
+		return 0
+	offset = max(0, min(offset, len(text)))
+	if offset <= 0:
+		return 0
+	return len(text[:offset].encode("utf-16-le")) // 2
+
+
+def readerOffsetForUtf16Offset(text, offset):
+	"""Convert a native UTF-16 code-unit position into a Python codepoint offset."""
+	if not isinstance(text, str) or not text:
+		return 0
+	try:
+		offset = int(offset)
+	except Exception:
+		return 0
+	if offset <= 0:
+		return 0
+	raw = text.encode("utf-16-le")
+	unitCount = len(raw) // 2
+	if offset >= unitCount:
+		return len(text)
+	prefix = raw[: offset * 2]
+	try:
+		return len(prefix.decode("utf-16-le", errors="ignore"))
+	except Exception:
+		return 0
+
+
 @dataclass(frozen=True)
 class ReaderBlock:
 	"""One whitelisted Document Reader block; no content is stored or serialized."""
@@ -211,17 +246,20 @@ class ReaderDocument:
 		chunks = tuple(getattr(snapshot, "chunks", ()) or ())
 		self._entries = []
 		self._chunks = chunks
-		parts = []
-		position = 0
+		combined = "".join(getattr(chunk, "text", "") or "" for chunk in chunks)
+		self._sourceText = combined
+		normalizedAll = normalizeReaderText(combined)
+		rawPosition = 0
 		for chunk in chunks:
 			original = getattr(chunk, "text", "") or ""
-			normalized = normalizeReaderText(original)
-			start = position
-			end = start + len(normalized)
-			self._entries.append((chunk, normalized, start, end))
-			parts.append(normalized)
-			position = end
-		self._text = "".join(parts)
+			rawStart = rawPosition
+			rawEnd = rawStart + len(original)
+			rawPosition = rawEnd
+			start = normalizedReaderOffset(combined, rawStart)
+			end = normalizedReaderOffset(combined, rawEnd)
+			normalized = normalizedAll[start:end]
+			self._entries.append((chunk, normalized, start, end, rawStart))
+		self._text = normalizedAll
 		self._blocks = self._normalizeBlocks(tuple(getattr(snapshot, "blocks", ()) or ()))
 
 	def __repr__(self):
@@ -280,7 +318,7 @@ class ReaderDocument:
 		return tuple(blocks)
 
 	def _entryIndexFor(self, chunk):
-		for index, (candidate, _normalized, _start, _end) in enumerate(self._entries):
+		for index, (candidate, _normalized, _start, _end, _rawStart) in enumerate(self._entries):
 			if candidate is chunk:
 				return index
 		return -1
@@ -289,21 +327,20 @@ class ReaderDocument:
 		index = self._entryIndexFor(chunk)
 		if index < 0:
 			return None
-		_entry, _normalized, start, end = self._entries[index]
+		_entry, _normalized, start, end, _rawStart = self._entries[index]
 		return start, end
 
 	def wordRange(self, chunk, wordIndex):
 		index = self._entryIndexFor(chunk)
 		if index < 0:
 			return None
-		entry, _normalized, start, _end = self._entries[index]
+		entry, _normalized, _start, _end, rawStart = self._entries[index]
 		words = getattr(entry, "words", ()) or ()
 		if not isinstance(wordIndex, int) or wordIndex < 0 or wordIndex >= len(words):
 			return None
 		span = words[wordIndex]
-		original = getattr(entry, "text", "") or ""
-		normalizedStart = start + normalizedReaderOffset(original, span.start)
-		normalizedEnd = start + normalizedReaderOffset(original, span.end)
+		normalizedStart = normalizedReaderOffset(self._sourceText, rawStart + span.start)
+		normalizedEnd = normalizedReaderOffset(self._sourceText, rawStart + span.end)
 		if normalizedEnd <= normalizedStart:
 			return None
 		return normalizedStart, normalizedEnd
@@ -327,26 +364,24 @@ class ReaderDocument:
 			offset = 0
 		offset = max(0, min(offset, len(self._text)))
 		chosen = len(self._entries) - 1
-		for index, (_chunk, _normalized, start, end) in enumerate(self._entries):
+		for index, (_chunk, _normalized, start, end, _rawStart) in enumerate(self._entries):
 			if start <= offset < end or (offset == end and index == len(self._entries) - 1):
 				chosen = index
 				break
 			if offset < start:
 				chosen = max(0, index - 1) if index > 0 else 0
 				break
-		chunk, _normalized, start, _end = self._entries[chosen]
+		chunk, _normalized, _start, _end, rawStart = self._entries[chosen]
 		words = getattr(chunk, "words", ()) or ()
 		if not words:
 			return chosen, 0
-		original = getattr(chunk, "text", "") or ""
-		local = max(0, offset - start)
 		chosenWord = len(words) - 1
 		for wordIndex, span in enumerate(words):
-			wordStart = normalizedReaderOffset(original, span.start)
-			wordEnd = normalizedReaderOffset(original, span.end)
-			if wordStart <= local < wordEnd:
+			wordStart = normalizedReaderOffset(self._sourceText, rawStart + span.start)
+			wordEnd = normalizedReaderOffset(self._sourceText, rawStart + span.end)
+			if wordStart <= offset < wordEnd:
 				return chosen, wordIndex
-			if local < wordStart:
+			if offset < wordStart:
 				chosenWord = wordIndex
 				break
 		return chosen, max(0, chosenWord)

@@ -29,7 +29,10 @@ class Coordinator:
 		self.magnifier = MagnifierController(
 			self.settings,
 			onUnexpectedStop=self._onMagnifierUnexpectedStop,
+			onCurtainCleared=self._onCurtainCleared,
 		)
+		self._deferredBuiltInMagnifierStart = False
+		self._deferredBuiltInMagnifierPersist = False
 		self._suppressMagnifier = False
 		self._snapshotMagnifier = None
 		self._suppressHighlighter = False
@@ -178,6 +181,7 @@ class Coordinator:
 			textInfos=nvdaCompat.textInfos,
 			kind=resolved.kind,
 			object=resolved.object,
+			controlTypes=nvdaCompat.controlTypes,
 		)
 
 	def _createReadingPresenter(self, controller, mode=None):
@@ -472,6 +476,20 @@ class Coordinator:
 		self._restoreBuiltInMagnifier(start=True, persist=True)
 		log.warning("Visual Tools magnifier stopped unexpectedly; built-in magnifier restored")
 
+	def _onCurtainCleared(self):
+		if self._terminated or not self._deferredBuiltInMagnifierStart:
+			return
+		persist = self._deferredBuiltInMagnifierPersist
+		self._deferredBuiltInMagnifierStart = False
+		self._deferredBuiltInMagnifierPersist = False
+		if self.settings.enabled or self.magnifier.isActive:
+			return
+		if nvdaCompat.screenCurtainEnabled():
+			self._deferredBuiltInMagnifierStart = True
+			self._deferredBuiltInMagnifierPersist = persist
+			return
+		self._restoreBuiltInMagnifier(start=True, persist=persist)
+
 	def setMagnifierEnabled(self, enabled):
 		if enabled:
 			if self.magnifier.isActive:
@@ -599,6 +617,8 @@ class Coordinator:
 
 	def _takeOverMagnifier(self):
 		self._activeProfileKey = self._currentProfileKey()
+		self._deferredBuiltInMagnifierStart = False
+		self._deferredBuiltInMagnifierPersist = False
 		if self._suppressMagnifier:
 			self._stopActiveBuiltInMagnifier()
 			return
@@ -632,19 +652,30 @@ class Coordinator:
 		self._magnifierSnapshots.pop(self._activeProfileKey, None)
 		config.conf["magnifier"]["enabled"] = target
 		active = self._builtInMagnificationActive()
+		if not target or not start:
+			self._deferredBuiltInMagnifierStart = False
+			self._deferredBuiltInMagnifierPersist = False
 		if not target:
 			if active:
 				self._stopActiveBuiltInMagnifier()
 		elif start and not active:
 			if nvdaCompat.screenCurtainEnabled():
 				# Screen Curtain also uses the full-screen magnification API, so the built-in
-				# magnifier cannot start right now. Restore its config value without a warning
-				# or a doomed start command; the add-on still announces the start error.
-				log.debug("Visual Tools: built-in magnifier not started while screen curtain is active")
+				# magnifier cannot start right now. Restore its config value and start it once
+				# the curtain clears.
+				self._deferredBuiltInMagnifierStart = True
+				self._deferredBuiltInMagnifierPersist = (
+					self._deferredBuiltInMagnifierPersist or bool(persist)
+				)
+				log.debug("Visual Tools: built-in magnifier start deferred while screen curtain is active")
 			elif self.magnifier.detectsWindowsMagnifier():
+				self._deferredBuiltInMagnifierStart = False
+				self._deferredBuiltInMagnifierPersist = False
 				log.warning("Visual Tools: Windows Magnifier is running; not starting the built-in magnifier")
 				self._announceRestoreFailure("magnifier")
 			else:
+				self._deferredBuiltInMagnifierStart = False
+				self._deferredBuiltInMagnifierPersist = False
 				try:
 					globalCommands.commands.script_toggleMagnifier(None)
 				except Exception:
@@ -1309,26 +1340,41 @@ class Coordinator:
 
 	# --- secure desktop --------------------------------------------------------------------
 
+	def _setSecureDesktopHookReady(self, ready):
+		setter = getattr(nvdaCompat, "setSecureDesktopHookRegistered", None)
+		if callable(setter):
+			try:
+				setter(bool(ready))
+			except Exception:
+				log.debugWarning("Visual Tools: could not update secure desktop hook state", exc_info=True)
+
 	def _registerSecureDesktop(self):
 		if self._secureDesktopRegistered:
+			self._setSecureDesktopHookReady(True)
 			return
 		if nvdaCompat.secureDesktop is None:
+			self._setSecureDesktopHookReady(False)
 			log.warning("Visual Tools: secure desktop hook unavailable; input transform remapping disabled")
 			return
 		try:
 			nvdaCompat.secureDesktop.post_secureDesktopStateChange.register(self._onSecureDesktop)
 			self._secureDesktopRegistered = True
+			self._setSecureDesktopHookReady(True)
 		except Exception:
+			self._secureDesktopRegistered = False
+			self._setSecureDesktopHookReady(False)
 			log.error("Visual Tools: secure desktop hook failed", exc_info=True)
 
 	def _unregisterSecureDesktop(self):
 		if not self._secureDesktopRegistered:
+			self._setSecureDesktopHookReady(False)
 			return
 		try:
 			nvdaCompat.secureDesktop.post_secureDesktopStateChange.unregister(self._onSecureDesktop)
 		except Exception:
 			log.debugWarning("Visual Tools: could not unregister secure desktop hook", exc_info=True)
 		self._secureDesktopRegistered = False
+		self._setSecureDesktopHookReady(False)
 
 	def _onSecureDesktop(self, isSecureDesktop):
 		instance = self._activeHighlighterInstance()
@@ -1537,6 +1583,19 @@ class Coordinator:
 						else:
 							self._terminateActiveBuiltInHighlighter()
 							config.conf["vision"]["NVDAHighlighter"]["enabled"] = False
+			if highlighterEnabled:
+				# An already-active provider survived the profile switch; reload its cached
+				# rules, styles, target switches and suppression options for the new profile.
+				instance = self._activeHighlighterInstance()
+				refresh = getattr(instance, "refreshSettings", None) if instance is not None else None
+				if callable(refresh):
+					try:
+						refresh()
+					except Exception:
+						log.error(
+							"Visual Tools: could not refresh highlighter after profile switch",
+							exc_info=True,
+						)
 			self._writeSnapshot()
 		except Exception:
 			log.debugWarning("Visual Tools: profile switch handling failed", exc_info=True)

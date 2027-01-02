@@ -315,6 +315,8 @@ def _load_fullscreen_module():
 		"magUninitializeCalls": 0,
 		"failTransform": False,
 		"failInputWinError": None,
+		"failUninitialize": False,
+		"secureDesktopHookReady": True,
 	}
 
 	class FakeMagnification:
@@ -325,6 +327,8 @@ def _load_fullscreen_module():
 
 		def MagUninitialize(self):
 			state["magUninitializeCalls"] += 1
+			if state["failUninitialize"]:
+				raise OSError("uninitialize failed")
 
 		def MagSetFullscreenColorEffect(self, effect):
 			state["colorCalls"].append(effect)
@@ -353,6 +357,7 @@ def _load_fullscreen_module():
 	nvdaCompat.magSetFullscreenTransform = magSetFullscreenTransform
 	nvdaCompat.magSetInputTransform = magSetInputTransform
 	nvdaCompat.secureDesktop = object()
+	nvdaCompat.secureDesktopHookReady = lambda: state["secureDesktopHookReady"]
 
 	pkg = types.ModuleType("vt_fs")
 	pkg.__path__ = []
@@ -409,6 +414,8 @@ def _reset_mag_state():
 	MAG_STATE["magUninitializeCalls"] = 0
 	MAG_STATE["failTransform"] = False
 	MAG_STATE["failInputWinError"] = None
+	MAG_STATE["failUninitialize"] = False
+	MAG_STATE["secureDesktopHookReady"] = True
 
 
 def _ready_api():
@@ -429,8 +436,14 @@ class MagApiTests(unittest.TestCase):
 	def test_conflict_scan_skips_own_process_windows(self):
 		import ctypes
 
-		classes = {11: "MagUIClass", 22: "SomeMagnifierApp", 33: "Button"}
-		processes = {11: 100, 22: 200, 33: 100}
+		classes = {
+			11: "MagUIClass",
+			22: "ScreenMagnifierUIWnd",
+			33: "Button",
+			44: "SomeMagnifierApp",
+			55: "MagUIClass",
+		}
+		processes = {11: 100, 22: 200, 33: 100, 44: 200, 55: 200}
 
 		class FakeUser32:
 			def GetClassNameW(self, hwnd, buffer, size):
@@ -442,7 +455,7 @@ class MagApiTests(unittest.TestCase):
 				return 1
 
 			def EnumWindows(self, callback, lparam):
-				for hwnd in (11, 22, 33):
+				for hwnd in (11, 22, 33, 44, 55):
 					if not callback(hwnd, lparam):
 						break
 				return 1
@@ -464,7 +477,7 @@ class MagApiTests(unittest.TestCase):
 		# The Magnification API creates its host window (MagUIClass) inside this process
 		# once the full-screen transform is active; a running magnifier must never
 		# self-detect through it. Only foreign Magnifier-like windows count.
-		self.assertEqual(matches, ["SomeMagnifierApp"])
+		self.assertEqual(matches, ["ScreenMagnifierUIWnd", "MagUIClass"])
 
 	def test_initialize_clears_state_and_reads_display(self):
 		api = fullscreen.MagApi()
@@ -526,6 +539,51 @@ class MagApiTests(unittest.TestCase):
 		api.setTransform(250, 120, 60, 768, 432)
 		self.assertEqual(MAG_STATE["inputCalls"], [True])
 		self.assertEqual(MAG_STATE["transformCalls"], [(2.0, 100, 50), (2.5, 120, 60)])
+
+	def test_failed_input_update_after_success_disables_or_rolls_back_without_stale_mapping(self):
+		api = _ready_api()
+		api.setTransform(200, 100, 50, 960, 540)
+		self.assertTrue(api._inputTransformActive)
+		# First failure leaves the previous mapping active; disable also fails in this
+		# fault injection, so the visual transform must roll back and the error propagate.
+		MAG_STATE["failInputWinError"] = 5
+		with self.assertRaises(OSError):
+			api.setTransform(250, 120, 60, 768, 432)
+		self.assertEqual(api._lastTransform, (2.0, 100, 50, 960, 540))
+		self.assertTrue(api._inputTransformActive)
+		self.assertTrue(api._inputTransformSupported)
+		self.assertEqual(MAG_STATE["transformCalls"][-1], (2.0, 100, 50))
+		self.assertEqual(MAG_STATE["inputCalls"][-1], False)
+		# Once disabling succeeds, reset must explicitly turn the mapping off.
+		MAG_STATE["failInputWinError"] = None
+		self.assertTrue(api.reset())
+		self.assertFalse(api._inputTransformActive)
+		self.assertEqual(MAG_STATE["inputCalls"][-1], False)
+		self.assertEqual(MAG_STATE["magUninitializeCalls"], 1)
+
+	def test_failed_uninitialize_is_retried_and_not_forgotten(self):
+		api = _ready_api()
+		MAG_STATE["failUninitialize"] = True
+		self.assertFalse(api.reset())
+		self.assertTrue(api._needsUninitialize)
+		self.assertTrue(api._needsCleanup)
+		MAG_STATE["failUninitialize"] = False
+		self.assertTrue(api.reset())
+		self.assertFalse(api._needsUninitialize)
+		self.assertFalse(api._needsCleanup)
+		self.assertEqual(MAG_STATE["magUninitializeCalls"], 2)
+
+	def test_secure_desktop_hook_registration_failure_disables_input_transform(self):
+		nvdaCompatStub.secureDesktopHookReady = lambda: False
+		try:
+			api = fullscreen.MagApi()
+			api._readDisplaySize = lambda: (1920, 1080)
+			api.initialize()
+			self.assertFalse(api._inputTransformSupported)
+			api.setTransform(200, 100, 50, 960, 540)
+			self.assertEqual(MAG_STATE["inputCalls"], [])
+		finally:
+			nvdaCompatStub.secureDesktopHookReady = lambda: MAG_STATE["secureDesktopHookReady"]
 
 	def test_color_effect_dedupes(self):
 		api = _ready_api()

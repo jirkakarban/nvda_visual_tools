@@ -611,6 +611,39 @@ class MagnifierLifecycleTests(unittest.TestCase):
 		self.assertEqual(controller2._api.releaseCalls, 1)
 		self.assertEqual(controller2._api.resetCalls, 0)
 
+	def test_curtain_clear_restart_failure_notifies_unexpected_stop(self):
+		settings = _settings(enabled=True)
+		unexpected = []
+		controller = baseModule.MagnifierController(
+			settings,
+			onUnexpectedStop=lambda: unexpected.append(True),
+		)
+		controller._api = FakeMagApi()
+		controller._api.initialize = lambda: (_ for _ in ()).throw(
+			RuntimeError("synthetic initialization failure")
+		)
+		controller._curtainStopped = True
+		STATE["curtain"] = False
+		controller._checkCurtain()
+		self.assertFalse(controller.isActive)
+		self.assertEqual(unexpected, [True])
+		self.assertTrue(settings.lastError)
+		self.assertTrue(any("magnifier" in message.lower() for message in STATE["messages"]))
+
+	def test_curtain_clear_calls_curtain_callback_even_when_disabled(self):
+		cleared = []
+		settings = _settings(enabled=False)
+		controller = baseModule.MagnifierController(
+			settings,
+			onCurtainCleared=lambda: cleared.append(True),
+		)
+		controller._api = FakeMagApi()
+		controller._curtainStopped = True
+		STATE["curtain"] = False
+		controller._checkCurtain()
+		self.assertEqual(cleared, [True])
+		self.assertFalse(controller._curtainStopped)
+
 	def test_shutdown_without_curtain_resets_api_and_cancels_timers(self):
 		settings = _settings(enabled=True)
 		controller = baseModule.MagnifierController(settings)

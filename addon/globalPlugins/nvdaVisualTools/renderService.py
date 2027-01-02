@@ -14,6 +14,27 @@ import threading
 from logHandler import log
 
 _TASK_MESSAGE = 0x8001
+_QS_ALLINPUT = 0x04FF
+_WAIT_OBJECT_0 = 0
+_WAIT_TIMEOUT = 0x102
+_WAIT_FAILED = 0xFFFFFFFF
+
+
+def _waitForRenderInput(timeoutMs=50):
+	try:
+		user32 = ctypes.windll.user32
+		function = user32.MsgWaitForMultipleObjects
+		function.argtypes = [
+			ctypes.c_uint,
+			ctypes.c_void_p,
+			ctypes.c_int,
+			ctypes.c_uint,
+			ctypes.c_uint,
+		]
+		function.restype = ctypes.c_uint
+		return int(function(0, None, 0, int(timeoutMs), _QS_ALLINPUT))
+	except Exception:
+		return _WAIT_FAILED
 
 
 def _loadCompatAndWinApi():
@@ -75,6 +96,7 @@ class RenderLease:
 		self.windowClass = windowClass
 		self._lock = threading.Lock()
 		self._snapshot = ()
+		self._updateQueued = False
 		self._visible = False
 		self._releaseRequested = False
 		self._releasedEvent = threading.Event()
@@ -125,7 +147,16 @@ class RenderLease:
 			if self._releaseRequested or self._releasedEvent.is_set():
 				return False
 			self._snapshot = snapshot
-		return self.service._submit(self._doUpdate)
+			if self._updateQueued:
+				# Coalesce rapid updates: the already queued task will paint the latest
+				# snapshot, so a stalled renderer cannot accumulate text-bearing tasks.
+				return True
+			self._updateQueued = True
+		if not self.service._submit(self._doUpdate):
+			with self._lock:
+				self._updateQueued = False
+			return False
+		return True
 
 	def show(self):
 		with self._lock:
@@ -207,13 +238,18 @@ class RenderLease:
 		return window
 
 	def _doUpdate(self):
-		if not self._isStillWanted():
+		with self._lock:
+			self._updateQueued = False
+			wanted = not self._releaseRequested and not self._releasedEvent.is_set()
+		if not wanted:
 			return
 		window = self._ensureWindow()
 		if window is None or self._errorType is not None:
 			return
+		with self._lock:
+			snapshot = self._snapshot
 		try:
-			window.update(self.snapshot)
+			window.update(snapshot)
 		except Exception:
 			self._errorType = "update_failed"
 
@@ -249,11 +285,17 @@ class RenderLease:
 				window.destroy()
 			except Exception:
 				log.debugWarning("Visual Tools: could not destroy a render window", exc_info=True)
+		with self._lock:
+			self._snapshot = ()
+			self._updateQueued = False
 		self._releasedEvent.set()
 		self.service._onLeaseReleased(self)
 
 	def _finishWithoutThread(self):
-		self._window = None
+		with self._lock:
+			self._window = None
+			self._snapshot = ()
+			self._updateQueued = False
 		self._releasedEvent.set()
 
 
@@ -266,6 +308,8 @@ class RenderService:
 		self._threadId = None
 		self._threadReady = False
 		self._done = threading.Event()
+		self._quitRequested = False
+		self._wakeFailureLogged = False
 		self._tasks = queue.Queue()
 		self._windows = {}
 		self._leases = []
@@ -349,7 +393,22 @@ class RenderService:
 					callback(lease)
 				except Exception:
 					log.debugWarning("Visual Tools: render lease acquire listener failed", exc_info=True)
-		self._ensureThreadStarted()
+		if not self._ensureThreadStarted():
+			with self._lock:
+				try:
+					self._leases.remove(lease)
+				except ValueError:
+					pass
+				errorType = self._threadErrorType
+				if errorType is None:
+					errorType = "service_shutdown" if self._shutdown else "thread_start_failed"
+				if lease._errorType is None:
+					lease._errorType = errorType
+				lease._snapshot = ()
+				lease._updateQueued = False
+				lease._releasedEvent.set()
+				listener = self._listener
+			self._notifyReleased(listener, lease)
 		return lease
 
 	def acquireLeaseReasons(self):
@@ -380,6 +439,7 @@ class RenderService:
 			if thread is not None and thread.is_alive():
 				return True
 			self._done.clear()
+			self._quitRequested = False
 			thread = threading.Thread(
 				target=self._threadMain,
 				name="nvdaVisualToolsRender",
@@ -443,19 +503,24 @@ class RenderService:
 		self._notifyReleased(listener, lease)
 
 	def _postWake(self, threadId):
-		try:
-			ctypes.windll.user32.PostThreadMessageW(threadId, _TASK_MESSAGE, 0, 0)
-			return
-		except Exception:
-			log.debugWarning("Visual Tools: render wake post failed", exc_info=True)
-		try:
-			# One immediate retry: a dropped wake would strand every queued task (including
-			# lease releases) until the next submit, because only a received task message
-			# drains the queue. A thread that actually died releases its leases itself in
-			# its finally block.
-			ctypes.windll.user32.PostThreadMessageW(threadId, _TASK_MESSAGE, 0, 0)
-		except Exception:
-			log.error("Visual Tools: render wake retry failed; queued tasks deferred", exc_info=True)
+		result = 0
+		for attempt in range(2):
+			try:
+				result = ctypes.windll.user32.PostThreadMessageW(threadId, _TASK_MESSAGE, 0, 0)
+			except Exception:
+				result = 0
+				if attempt == 0:
+					log.debugWarning("Visual Tools: render wake post failed", exc_info=True)
+			if result:
+				self._wakeFailureLogged = False
+				return True
+		# The message loop also polls with a short timeout, so queued updates, hides and
+		# release tasks still drain even when the wake post reports failure (a zero BOOL
+		# return does not raise a Python exception).
+		if not self._wakeFailureLogged:
+			self._wakeFailureLogged = True
+			log.error("Visual Tools: render wake post failed; relying on timed queue drain")
+		return False
 
 	def _threadMain(self):
 		self._threadId = threading.get_ident()
@@ -475,8 +540,20 @@ class RenderService:
 				self._threadErrorType = self._threadErrorType or "winuser_unavailable"
 				return
 			while True:
+				self._drainTasks()
+				if self._quitRequested:
+					break
+				waitResult = _waitForRenderInput(50)
+				if waitResult == _WAIT_FAILED:
+					self._threadErrorType = self._threadErrorType or "render_thread_failed"
+					break
+				if waitResult != _WAIT_OBJECT_0:
+					continue
 				result = winUser.getMessage(ctypes.byref(message), None, 0, 0)
-				if result <= 0:
+				if result < 0:
+					self._threadErrorType = self._threadErrorType or "render_thread_failed"
+					break
+				if result == 0:
 					break
 				if message.message == _TASK_MESSAGE:
 					self._drainTasks()
@@ -692,13 +769,19 @@ class RenderService:
 		released = []
 		threadError = self._threadErrorType
 		for lease, window in windows:
-			lease._window = None
+			with lease._lock:
+				lease._window = None
+				lease._snapshot = ()
+				lease._updateQueued = False
 			try:
 				window.destroy()
 			except Exception:
 				log.debugWarning("Visual Tools: could not destroy a render window on shutdown", exc_info=True)
 		for lease in leases:
-			lease._window = None
+			with lease._lock:
+				lease._window = None
+				lease._snapshot = ()
+				lease._updateQueued = False
 			if threadError is not None and not lease.releaseRequested and lease._errorType is None:
 				lease._errorType = threadError
 			if not lease._releasedEvent.is_set():
@@ -735,10 +818,9 @@ class RenderService:
 			self._notifyReleased(listener, lease)
 
 	def _doQuit(self):
-		try:
-			ctypes.windll.user32.PostQuitMessage(0)
-		except Exception:
-			log.debugWarning("Visual Tools: could not post the render-thread quit message", exc_info=True)
+		# The render loop checks this flag directly, so shutdown never depends on a
+		# successful PostQuitMessage/wakeup call.
+		self._quitRequested = True
 
 	def waitForShutdown(self, timeout=2.0):
 		return self._done.wait(timeout=timeout)

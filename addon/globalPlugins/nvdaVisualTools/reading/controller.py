@@ -639,11 +639,26 @@ class ReadingController:
 	def _scheduleCurtainTimer(self):
 		self._stopCurtainTimer()
 		if self._session.state in (ReadingState.STOPPED, ReadingState.SUSPENDED):
-			return
+			return True
 		try:
 			self._curtainTimer = self._callLater(CURTAIN_POLL_MS, self._pollCurtain)
+			return True
 		except Exception:
 			self._curtainTimer = None
+		try:
+			# One short fallback retry; if privacy polling cannot be armed, fail closed.
+			self._curtainTimer = self._callLater(1000, self._pollCurtain)
+			return True
+		except Exception:
+			self._curtainTimer = None
+			if self._logger is not None:
+				self._logger.debugWarning(
+					"Visual Tools: could not schedule screen-curtain polling; suspending reading",
+					exc_info=True,
+				)
+			if self._session.state not in (ReadingState.STOPPED, ReadingState.SUSPENDED):
+				self.suspend("screen_curtain")
+			return False
 
 	def _startTimers(self):
 		self._scheduleSpeechTimer()
@@ -993,6 +1008,8 @@ class ReadingController:
 		return True
 
 	def _startReaderFromSource(self, source):
+		if self._curtainActiveCheck():
+			return self._abortStartForCurtain()
 		genericUnavailable = _("No readable text is available at the current position.")
 		try:
 			snapshot = source.load_snapshot(
@@ -1043,6 +1060,8 @@ class ReadingController:
 		self._chunkIndex = 0
 		self._session.chunkIndex = 0
 		self._session.wordIndex = 0
+		if self._curtainActiveCheck():
+			return self._abortStartForCurtain()
 		try:
 			result = presenter.open(readerMode, offset=0, focus=True)
 			if result is False:
@@ -1060,6 +1079,8 @@ class ReadingController:
 			self._session.pausedReason = "manual"
 			self._session.errorId = ""
 			self._startTimers()
+			if self._session.state == ReadingState.SUSPENDED:
+				return False
 			self._notifyState()
 			return True
 		if readerMode == ReaderMode.AUTOMATIC:
@@ -1068,7 +1089,8 @@ class ReadingController:
 			self._session.state = ReadingState.STARTING
 			self._session.pausedReason = ""
 			self._session.errorId = ""
-			self._scheduleCurtainTimer()
+			if not self._scheduleCurtainTimer():
+				return False
 			self._scheduleReaderSpeechStart()
 			self._notifyState()
 			return True
@@ -1113,6 +1135,9 @@ class ReadingController:
 			return False
 
 	def _resumeReader(self, state):
+		if self._curtainActiveCheck():
+			self._suspendForCurtain()
+			return False
 		if self._source is None or self._snapshot is None or self._chunk is None:
 			self._announce(_("The reading position is no longer available."))
 			self.stop("source_invalid", return_to_source=False)
@@ -1359,7 +1384,14 @@ class ReadingController:
 			return reason
 		return default
 
+	def _abortStartForCurtain(self):
+		self._announce(_("Reading is not available."))
+		self._resetStopped("screen_curtain")
+		return False
+
 	def _startTickerFromSource(self, source):
+		if self._curtainActiveCheck():
+			return self._abortStartForCurtain()
 		genericUnavailable = _("No readable text is available at the current position.")
 		try:
 			snapshot = source.load_snapshot(self._settings.maxSnapshotCharacters)
@@ -1404,6 +1436,8 @@ class ReadingController:
 		self._chunkIndex = 0
 		self._session.chunkIndex = self._chunkIndex
 		self._session.wordIndex = 0
+		if self._curtainActiveCheck():
+			return self._abortStartForCurtain()
 		try:
 			openMethod = getattr(presenter, "open", None)
 			if not callable(openMethod):
@@ -1423,6 +1457,8 @@ class ReadingController:
 		self._session.errorId = ""
 		self._returnAllowed = True
 		self._startTimers()
+		if self._session.state == ReadingState.SUSPENDED:
+			return False
 		self._notifyState()
 		return True
 
@@ -1442,6 +1478,9 @@ class ReadingController:
 			or self._presenterFactory is None
 		):
 			self._announce(_("This reading mode is not available yet."))
+			return False
+		if self._curtainActiveCheck():
+			self._announce(_("Reading is not available."))
 			return False
 		self._settings = self._loadSettings()
 		self._followMagnifier = bool(self._settings.followMagnifier)
@@ -1489,11 +1528,15 @@ class ReadingController:
 		if mode == ReadingMode.READER:
 			return self._startReaderFromSource(source)
 		self._snapshot = None
+		if self._curtainActiveCheck():
+			return self._abortStartForCurtain()
 		try:
 			self._createPresenter(ReadingMode.IN_PLACE)
 		except Exception:
 			self._resetStopped("presenter_error")
 			return False
+		if self._curtainActiveCheck():
+			return self._abortStartForCurtain()
 		try:
 			chunk = self._source.next_chunk()
 		except SourceError as error:
@@ -1513,6 +1556,8 @@ class ReadingController:
 		self._chunkIndex = int(getattr(chunk, "index", 0) or 0)
 		self._session.chunkIndex = self._chunkIndex
 		self._counts["chunks"] += 1
+		if self._curtainActiveCheck():
+			return self._abortStartForCurtain()
 		if not self._showChunk(chunk, 0):
 			self._resetStopped("mapping_failed")
 			self._announce(_("The reading position could not be mapped."))
@@ -1536,6 +1581,8 @@ class ReadingController:
 		self._session.errorId = ""
 		self._returnAllowed = True
 		self._startTimers()
+		if self._session.state == ReadingState.SUSPENDED:
+			return False
 		self._notifyState()
 		return True
 
@@ -1640,6 +1687,9 @@ class ReadingController:
 		if mode == self._session.mode:
 			return True
 		if self._session.state in (ReadingState.STARTING, ReadingState.SWITCHING, ReadingState.SUSPENDED):
+			return False
+		if self._curtainActiveCheck():
+			self._suspendForCurtain()
 			return False
 		oldCheckpoint = self._captureCheckpoint()
 		oldMode = oldCheckpoint.mode
@@ -1847,6 +1897,8 @@ class ReadingController:
 				raise SourceError("mapping_failed")
 
 			def applyCommit(pendingToken=None):
+				if self._curtainActiveCheck():
+					raise SourceError("screen_curtain")
 				oldPresenterRef = self._presenter
 				if pendingToken is not None and not self._operationIsCurrent(
 					pendingToken,
@@ -2011,6 +2063,14 @@ class ReadingController:
 			def failAsync(error):
 				if operationToken is None:
 					return
+				if isinstance(error, SourceError) and error.reason == "screen_curtain":
+					if self._discardPendingOperation(operationToken, newPresenter):
+						if speechStarted:
+							self._cancelSpeechOwned()
+						self._suspendForCurtain()
+						asyncOutcome["done"] = True
+						asyncOutcome["ok"] = False
+					return
 				if not self._discardPendingOperation(operationToken, newPresenter):
 					return
 				if speechStarted:
@@ -2052,6 +2112,9 @@ class ReadingController:
 						if error is not None:
 							failAsync(error)
 							return
+						if self._curtainActiveCheck():
+							failAsync(SourceError("screen_curtain"))
+							return
 						try:
 							result = commitAsync(afterCommit, playing=True, visible=True)
 						except Exception as asyncError:
@@ -2061,6 +2124,9 @@ class ReadingController:
 							failAsync("visual_unavailable")
 
 					operationToken = self._beginPendingOperation(newPresenter, failAsync)
+					if self._curtainActiveCheck():
+						failAsync(SourceError("screen_curtain"))
+						return False
 					try:
 						scheduled = stageAsync(afterStage, 0)
 					except Exception as asyncError:
@@ -2072,17 +2138,23 @@ class ReadingController:
 					if asyncOutcome["done"]:
 						return asyncOutcome["ok"]
 					return True
+				if self._curtainActiveCheck():
+					raise SourceError("screen_curtain")
 				stageMethod = getattr(newPresenter, "stage", None)
 				if not callable(stageMethod):
 					raise RuntimeError("presenter unavailable")
 				if stageMethod(0) is False:
 					raise RuntimeError("presenter unavailable")
+				if self._curtainActiveCheck():
+					raise SourceError("screen_curtain")
 				commit = getattr(newPresenter, "commit", None)
 				if not callable(commit):
 					raise RuntimeError("presenter unavailable")
 				if commit(playing=True, visible=True) is False:
 					raise RuntimeError("presenter unavailable")
 			elif mode == ReadingMode.READER:
+				if self._curtainActiveCheck():
+					raise SourceError("screen_curtain")
 				commit = getattr(newPresenter, "commit", None)
 				if not callable(commit):
 					raise RuntimeError("presenter unavailable")
@@ -2094,6 +2166,9 @@ class ReadingController:
 			if speechStarted:
 				self._cancelSpeechOwned()
 			_releasePresenterSafely(newPresenter)
+			if isinstance(error, SourceError) and error.reason == "screen_curtain":
+				self._suspendForCurtain()
+				return False
 			reason = self._staticFailureReason(error, "mapping_failed")
 			message = self._failureMessage(reason, context="switch")
 			self._failSwitch(oldCheckpoint, reason, message)
@@ -2181,6 +2256,10 @@ class ReadingController:
 			return True
 		return bool(result)
 
+	def _suspendForCurtain(self):
+		if self._session.state not in (ReadingState.STOPPED, ReadingState.SUSPENDED):
+			self.suspend("screen_curtain")
+
 	def _pollCurtain(self):
 		self._curtainTimer = None
 		if self._session.state in (ReadingState.STOPPED, ReadingState.SUSPENDED):
@@ -2232,11 +2311,17 @@ class ReadingController:
 				self.stop("source_invalid", return_to_source=False)
 				return False
 			if self._presenter is None or self._presenterReleased:
+				if self._curtainActiveCheck():
+					self._suspendForCurtain()
+					return False
 				try:
 					self._createPresenter(ReadingMode.TICKER)
 				except Exception as error:
 					reason = self._staticFailureReason(error, "presenter_error")
 					self._announce(self._tickerFailureMessage(reason))
+					return False
+				if self._curtainActiveCheck():
+					self._suspendForCurtain()
 					return False
 				openMethod = getattr(self._presenter, "open", None)
 				try:
@@ -2255,6 +2340,9 @@ class ReadingController:
 					self._announce(self._tickerFailureMessage(reason))
 					return False
 			else:
+				if self._curtainActiveCheck():
+					self._suspendForCurtain()
+					return False
 				showStrip = getattr(self._presenter, "show_strip", None)
 				if callable(showStrip):
 					try:
@@ -2265,6 +2353,9 @@ class ReadingController:
 								"Visual Tools: resume failed",
 								exc_info=True,
 							)
+				if self._curtainActiveCheck():
+					self._suspendForCurtain()
+					return False
 				resumeClock = getattr(self._presenter, "resume_clock", None)
 				ok = False
 				if callable(resumeClock):
@@ -2301,15 +2392,24 @@ class ReadingController:
 			self.stop("source_invalid", return_to_source=False)
 			return False
 		if self._presenter is None or self._presenterReleased:
+			if self._curtainActiveCheck():
+				self._suspendForCurtain()
+				return False
 			try:
 				self._createPresenter(ReadingMode.IN_PLACE)
 			except Exception:
 				self._announce(_("Reading could not resume."))
 				return False
+			if self._curtainActiveCheck():
+				self._suspendForCurtain()
+				return False
 			if not self._showChunk(self._chunk, self._wordIndex):
 				self._releasePresenter()
 				self._announce(_("The reading position could not be mapped."))
 				return False
+		if self._curtainActiveCheck():
+			self._suspendForCurtain()
+			return False
 		self._resuming = True
 		try:
 			if self._utteranceActive and state == ReadingState.PAUSED:
@@ -3158,6 +3258,8 @@ class ReadingController:
 			self._stopSpeechTimer()
 		newPresenter = None
 		try:
+			if self._curtainActiveCheck():
+				raise SourceError("screen_curtain")
 			newSource = source.continue_after_snapshot(snapshot)
 			if oldReaderMode == ReaderMode.MANUAL:
 				targetMode = ReaderMode.MANUAL
@@ -3186,8 +3288,14 @@ class ReadingController:
 				snapshot=newSnapshot,
 			)
 			stageMethod = getattr(newPresenter, "stage", None)
-			if not callable(stageMethod) or stageMethod(targetMode, 0) is False:
+			if not callable(stageMethod):
 				raise RuntimeError("presenter unavailable")
+			if self._curtainActiveCheck():
+				raise SourceError("screen_curtain")
+			if stageMethod(targetMode, 0) is False:
+				raise RuntimeError("presenter unavailable")
+			if self._curtainActiveCheck():
+				raise SourceError("screen_curtain")
 			commit = getattr(newPresenter, "commit", None)
 			if not callable(commit) or commit(focus=True) is False:
 				raise RuntimeError("presenter unavailable")
@@ -3247,6 +3355,9 @@ class ReadingController:
 				self._presenter = oldPresenter
 				self._presenterReleased = False
 			_releasePresenterSafely(newPresenter)
+			if isinstance(error, SourceError) and error.reason == "screen_curtain":
+				self._suspendForCurtain()
+				return False
 			reason = self._staticFailureReason(error, "mapping_failed")
 			if isinstance(error, SourceError) and error.reason in ("stale", "stale_endpoint"):
 				reason = "stale_endpoint"
@@ -3278,6 +3389,9 @@ class ReadingController:
 		if self._sourcePositionInvalid():
 			self._announce(_("The reading position is no longer available."))
 			return False
+		if self._curtainActiveCheck():
+			self._suspendForCurtain()
+			return False
 		if self._session.mode == ReadingMode.READER:
 			return self._continueReaderSnapshot(snapshot, source)
 		oldCheckpoint = self._captureCheckpoint()
@@ -3296,6 +3410,18 @@ class ReadingController:
 		operationToken = None
 
 		def failContinue(error):
+			if isinstance(error, SourceError) and error.reason == "screen_curtain":
+				if operationToken is not None:
+					discarded = self._discardPendingOperation(operationToken, newPresenter)
+				else:
+					_releasePresenterSafely(newPresenter)
+					discarded = True
+				if discarded:
+					self._restoreOldSettingsFollow()
+					self._suspendForCurtain()
+					continueOutcome["done"] = True
+					continueOutcome["ok"] = False
+				return
 			if operationToken is not None:
 				if not self._discardPendingOperation(operationToken, newPresenter):
 					return
@@ -3321,6 +3447,8 @@ class ReadingController:
 			continueOutcome["ok"] = False
 
 		try:
+			if self._curtainActiveCheck():
+				raise SourceError("screen_curtain")
 			newSource = source.continue_after_snapshot(snapshot)
 			newSnapshot = newSource.load_snapshot(self._settings.maxSnapshotCharacters)
 			if newSnapshot is None or not getattr(newSnapshot, "chunks", ()):
@@ -3335,6 +3463,8 @@ class ReadingController:
 			firstChunk = newSnapshot.chunks[0]
 
 			def applyContinue(pendingToken=None):
+				if self._curtainActiveCheck():
+					raise SourceError("screen_curtain")
 				if pendingToken is not None and not self._operationIsCurrent(
 					pendingToken,
 					newPresenter,
@@ -3454,6 +3584,9 @@ class ReadingController:
 					if error is not None:
 						failContinue(error)
 						return
+					if self._curtainActiveCheck():
+						failContinue(SourceError("screen_curtain"))
+						return
 					try:
 						result = commitAsync(
 							afterContinueCommit,
@@ -3467,6 +3600,9 @@ class ReadingController:
 						failContinue("visual_unavailable")
 
 				operationToken = self._beginPendingOperation(newPresenter, failContinue)
+				if self._curtainActiveCheck():
+					failContinue(SourceError("screen_curtain"))
+					return False
 				try:
 					scheduled = stageAsync(afterContinueStage, 0)
 				except Exception as asyncError:
@@ -3478,9 +3614,13 @@ class ReadingController:
 				if continueOutcome["done"]:
 					return continueOutcome["ok"]
 				return True
+			if self._curtainActiveCheck():
+				raise SourceError("screen_curtain")
 			stageMethod = getattr(newPresenter, "stage", None)
 			if not callable(stageMethod) or stageMethod(0) is False:
 				raise RuntimeError("presenter unavailable")
+			if self._curtainActiveCheck():
+				raise SourceError("screen_curtain")
 			commit = getattr(newPresenter, "commit", None)
 			if not callable(commit):
 				raise RuntimeError("presenter unavailable")

@@ -229,14 +229,16 @@ class NVDAVisualToolsHighlighter(providerBase.VisionEnhancementProvider):
 
 	def _loadSettings(self):
 		base = _basePath()
-		schemaVersion = shared.toInt(
-			shared.readValue(base + ("schemaVersion",), 1),
-			1,
-			1,
-			1,
-		)
-		if schemaVersion != 1:
+		rawSchemaVersion = shared.readValue(base + ("schemaVersion",), 1)
+		parsedSchemaVersion = None
+		if not isinstance(rawSchemaVersion, bool):
+			try:
+				parsedSchemaVersion = int(rawSchemaVersion)
+			except Exception:
+				parsedSchemaVersion = None
+		if parsedSchemaVersion is not None and parsedSchemaVersion != 1:
 			log.warning("Visual Tools: unsupported highlighter settings schema version; using version 1 defaults")
+		schemaVersion = 1
 		color = shared.readValue(base + ("defaultColor",), "#FF0000")
 		width = shared.toInt(shared.readValue(base + ("defaultWidth",), 3), 3, 1, 20)
 		style = shared.readValue(base + ("defaultStyle",), "solid")

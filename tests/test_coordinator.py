@@ -106,9 +106,10 @@ class FakeMagnifierController:
 	failStart = False
 	failWithGeneric = False
 
-	def __init__(self, settings, onUnexpectedStop=None):
+	def __init__(self, settings, onUnexpectedStop=None, onCurtainCleared=None):
 		self.settings = settings
 		self._onUnexpectedStop = onUnexpectedStop
+		self._onCurtainCleared = onCurtainCleared
 		self.isActive = False
 		self.startCalls = 0
 		self.stopCalls = []
@@ -191,10 +192,13 @@ class FakeVisionHandler:
 
 	def reset(self, activeIds=(), instances=()):
 		self.activeIds = list(activeIds)
-		self.instances = {
-			providerId: SimpleNamespace(providerId=providerId, refreshSettings=lambda: None)
-			for providerId in instances
-		}
+		self.refreshCalls = []
+		self.instances = {}
+		for providerId in instances:
+			self.instances[providerId] = SimpleNamespace(
+				providerId=providerId,
+				refreshSettings=lambda providerId=providerId: self.refreshCalls.append(providerId),
+			)
 		self.calls = []
 
 	def getActiveProviderInfos(self):
@@ -220,7 +224,7 @@ class FakeVisionHandler:
 			self.activeIds.append(providerId)
 		self.instances[providerId] = SimpleNamespace(
 			providerId=providerId,
-			refreshSettings=lambda: None,
+			refreshSettings=lambda providerId=providerId: self.refreshCalls.append(providerId),
 		)
 		if self.conf is not None:
 			self.conf.setdefault("vision", {}).setdefault(providerId, {})["enabled"] = True
@@ -798,6 +802,13 @@ class StartupAndSuppressionTests(CoordinatorTestCase):
 		self.assertFalse(coordinator._suppressMagnifier)
 		# The built-in cannot start while the curtain owns the shared API.
 		self.assertEqual(globalCommands.toggleCalls, [])
+		self.assertTrue(coordinator._deferredBuiltInMagnifierStart)
+		# Once the curtain clears, the deferred built-in restore starts it exactly once.
+		nvdaCompatModule.magnification.effectActive = False
+		coordinator._onCurtainCleared()
+		self.assertFalse(coordinator._deferredBuiltInMagnifierStart)
+		self.assertEqual(globalCommands.toggleCalls, [None])
+		self.assertTrue(coordinator._builtInMagnificationActive())
 
 
 class ProfileSwitchTests(CoordinatorTestCase):
@@ -842,6 +853,28 @@ class ProfileSwitchTests(CoordinatorTestCase):
 		coordinator._onProfileSwitch(None)
 		self.assertFalse(coordinator._suppressMagnifier)
 		self.assertIs(conf["magnifier"]["enabled"], True)
+
+	def test_profile_switch_refreshes_an_already_active_addon_highlighter(self):
+		conf = self._install_config(
+			_base_config(
+				addonMagnifier=False,
+				addonHighlighter=True,
+				builtinMagnifier=False,
+				builtinHighlighter=False,
+			),
+		)
+		profileA = object()
+		profileB = object()
+		conf.profiles = [profileA, profileB]
+		visionModule.handler.reset(
+			activeIds=["nvdaVisualToolsHighlighter"],
+			instances=["nvdaVisualToolsHighlighter"],
+		)
+		coordinator = coordinatorModule.Coordinator()
+		coordinator.onPluginInit()
+		visionModule.handler.refreshCalls.clear()
+		coordinator._onProfileSwitch(None)
+		self.assertIn("nvdaVisualToolsHighlighter", visionModule.handler.refreshCalls)
 
 	def test_profile_switch_restores_persisted_snapshot_when_session_memory_is_empty(self):
 		conf = self._install_config(

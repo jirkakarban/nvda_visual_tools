@@ -650,6 +650,78 @@ class SourceTests(unittest.TestCase):
 			)
 		self.assertEqual(raised.exception.reason, "protected")
 
+	def test_embedded_protected_range_is_refused_before_text_is_read(self):
+		reads = []
+
+		class ProtectedFieldInfo(FakeTextInfo):
+			def copy(self):
+				info = ProtectedFieldInfo(
+					self._text,
+					self.start,
+					self.end,
+					self.obj,
+					self.failure,
+				)
+				info._reads = reads
+				return info
+
+			def moveToCodepointOffset(self, offset):
+				info = ProtectedFieldInfo(self._text, self.start + offset, self.start + offset, self.obj)
+				info._reads = reads
+				return info
+
+			def getTextWithFields(self, formatConfig=None):
+				return [
+					SimpleNamespace(command="controlStart", field={"role": "PASSWORDEDIT"}),
+					SimpleNamespace(command="controlEnd", field={}),
+				]
+
+			@property
+			def text(self):
+				reads.append((self.start, self.end))
+				return super().text
+
+		text = "ordinary text then secret"
+		start = ProtectedFieldInfo(text, 0, 0)
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS, maxChunkCharacters=200)
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			source.next_chunk()
+		self.assertEqual(raised.exception.reason, "protected")
+		self.assertEqual(reads, [])
+
+	def test_oversized_candidate_is_capped_without_materializing_full_text(self):
+		reads = []
+
+		class TrackingTextInfo(FakeTextInfo):
+			def copy(self):
+				info = TrackingTextInfo(
+					self._text,
+					self.start,
+					self.end,
+					self.obj,
+					self.failure,
+				)
+				info._reads = reads
+				return info
+
+			def moveToCodepointOffset(self, offset):
+				info = TrackingTextInfo(self._text, self.start + offset, self.start + offset, self.obj)
+				info._reads = reads
+				return info
+
+			@property
+			def text(self):
+				reads.append(self.end - self.start)
+				return super().text
+
+		text = "X" * 5000
+		start = TrackingTextInfo(text, 0, 0)
+		source = sourceMod.ReadingSource(start, textInfos=TEXTINFOS, maxChunkCharacters=10)
+		with self.assertRaises(sourceMod.SourceError) as raised:
+			source.next_chunk()
+		self.assertEqual(raised.exception.reason, "chunk_too_large")
+		self.assertEqual(reads, [])
+
 	def test_bounded_snapshot_cap_continuation_and_non_mutating_endpoint(self):
 		text = "První věta. Druhá věta. Třetí věta. Čtvrtá věta."
 		focus = FakeFocus(text)
@@ -1174,6 +1246,27 @@ class SpeechTests(unittest.TestCase):
 		self.assertEqual(env.calls["cancel"], cancelBefore + 1)
 		# The external speech sequence remains in the queue/not cancelled by cleanup.
 		self.assertIs(env.calls["speak"][-1], externalSeq)
+
+	def test_cancel_owned_releases_global_pause(self):
+		env = self._makeEngine()
+		env.engine.set_listener(
+			SimpleNamespace(
+				on_speech_paused=lambda *args: self.logs.append(("paused", args)),
+			),
+		)
+		env.engine.speak_chunk(token=1, text="Hello", words=(model.WordSpan(0, 5),))
+		ok, _reason = env.engine.pause()
+		self.assertTrue(ok)
+		self.assertTrue(env.engine.ownsPause)
+		self.assertTrue(env.state.isPaused)
+		self.assertTrue(env.engine.cancel_owned())
+		self.assertFalse(env.engine.ownsPause)
+		self.assertFalse(env.engine.ownsUtterance)
+		self.assertFalse(env.state.isPaused)
+		self.assertEqual(env.calls["pause"], [True, False])
+		self.assertTrue(env.engine.availability().available)
+		# Cleanup must not emit a synthetic pause event that auto-resumes a reading session.
+		self.assertNotIn(("paused", (False, True)), self.logs)
 
 	def test_unavailable_speech_does_not_call_speak_or_mutate_global_state(self):
 		env = self._makeEngine(mode="off")
@@ -2092,6 +2185,71 @@ class ControllerSpeechAndStateTests(ControllerTestCase):
 
 
 class ControllerLifecycleAndEventsTests(ControllerTestCase):
+	def test_start_refuses_when_screen_curtain_is_already_active(self):
+		self.curtain = True
+		sourceCalls = []
+		presenterCalls = []
+
+		class RecordingPresenter(FakeTickerPresenter):
+			def prepare(self, **kwargs):
+				presenterCalls.append("prepare")
+				super().prepare(**kwargs)
+
+		for mode in (model.ReadingMode.IN_PLACE, model.ReadingMode.TICKER, model.ReadingMode.READER):
+			localSource = FakeSource(_chunks())
+			localPresenter = RecordingPresenter()
+
+			def sourceFactory():
+				sourceCalls.append(mode)
+				return localSource
+
+			controller = self._makeController(
+				source_factory=sourceFactory,
+				presenter_factory=lambda _controller, p=localPresenter: p,
+			)
+			self.assertFalse(controller.start(mode))
+			self.assertEqual(controller.state, model.ReadingState.STOPPED)
+			self.assertEqual(presenterCalls, [])
+		self.assertEqual(sourceCalls, [])
+
+	def test_curtain_activating_during_source_setup_aborts_before_presentation(self):
+		presenterCalls = []
+
+		class RecordingPresenter(FakeTickerPresenter):
+			def prepare(self, **kwargs):
+				presenterCalls.append("prepare")
+				super().prepare(**kwargs)
+
+		for mode in (model.ReadingMode.IN_PLACE, model.ReadingMode.TICKER, model.ReadingMode.READER):
+			localPresenter = RecordingPresenter()
+
+			def sourceFactory():
+				self.curtain = True
+				return FakeSource(_chunks())
+
+			controller = self._makeController(
+				source_factory=sourceFactory,
+				presenter_factory=lambda _controller, p=localPresenter: p,
+			)
+			self.assertFalse(controller.start(mode))
+			self.assertEqual(controller.state, model.ReadingState.STOPPED)
+			self.assertEqual(presenterCalls, [])
+			self.curtain = False
+
+	def test_curtain_poll_scheduling_failure_fails_closed(self):
+		self.assertTrue(self.controller.start())
+		presenterCallsBefore = len(self.presenter.calls)
+		self.controller._curtainTimer.Stop()
+		self.controller._curtainTimer = None
+		self.controller._callLater = lambda delay, callback: (_ for _ in ()).throw(
+			RuntimeError("timer failure")
+		)
+		self.controller._startTimers()
+		self.assertEqual(self.controller.state, model.ReadingState.SUSPENDED)
+		self.assertEqual(self.controller.diagnostics()["pausedReason"], "screen_curtain")
+		self.assertEqual(len(self.presenter.calls), presenterCallsBefore + 1)
+		self.assertEqual(self.presenter.calls[-1], ("release",))
+
 	def test_curtain_watcher_tri_state_fail_closed_and_interval(self):
 		self.assertTrue(self.controller.start())
 		curtainTimer = self.controller._curtainTimer

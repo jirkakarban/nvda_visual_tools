@@ -18,6 +18,18 @@ from . import filterHandler  # noqa: E402
 from .errorHandling import MagnifierStartError  # noqa: E402
 
 
+_WINDOWS_MAGNIFIER_CLASSES = frozenset({"MagUIClass", "ScreenMagnifierUIWnd"})
+
+
+def _secureDesktopHookReady():
+	if getattr(nvdaCompat, "secureDesktop", None) is None:
+		return False
+	checker = getattr(nvdaCompat, "secureDesktopHookReady", None)
+	if callable(checker):
+		return bool(checker())
+	return True
+
+
 def _detectWindowsMagnifierWindows():
 	"""Read-only scan for the Windows Magnifier UI (M0 verified class names).
 
@@ -40,7 +52,7 @@ def _detectWindowsMagnifierWindows():
 			buffer.value = ""
 			user32.GetClassNameW(hwnd, buffer, 256)
 			name = buffer.value
-			if name == "MagUIClass" or "Magnifier" in name:
+			if name in _WINDOWS_MAGNIFIER_CLASSES:
 				user32.GetWindowThreadProcessId(hwnd, ctypes.byref(processId))
 				if processId.value == currentProcessId:
 					return True
@@ -66,11 +78,13 @@ class MagApi:
 
 	def __init__(self):
 		self._initialized = False
-		# Never call MagSetInputTransform when the secure-desktop hook is unavailable:
-		# without the hook we cannot know whether the secure desktop is active.
-		self._inputTransformSupported = bool(nvdaCompat.hasUiAccess()) and (
-			getattr(nvdaCompat, "secureDesktop", object()) is not None
-		)
+		self._needsUninitialize = False
+		self._needsCleanup = False
+		self._inputTransformActive = False
+		# Never call MagSetInputTransform when the secure-desktop hook is unavailable or
+		# failed to register: without notifications we cannot know whether the secure
+		# desktop is active.
+		self._inputTransformSupported = bool(nvdaCompat.hasUiAccess()) and _secureDesktopHookReady()
 		self._displayWidth = 0
 		self._displayHeight = 0
 		self._lastTransform = None
@@ -119,6 +133,24 @@ class MagApi:
 				# Translators: The Windows magnification API is unavailable.
 				_("The magnification API is not available on this system."),
 			)
+		if self._inputTransformActive and not self._disableInputTransform():
+			raise MagnifierStartError(
+				# Translators: The magnifier could not start.
+				_("The magnifier could not start."),
+			)
+		if self._needsUninitialize:
+			try:
+				nvdaCompat.magnification.MagUninitialize()
+			except OSError as error:
+				log.debugWarning(
+					"Visual Tools: could not balance an earlier MagInitialize before restart",
+					exc_info=True,
+				)
+				raise MagnifierStartError(
+					# Translators: The magnifier could not start.
+					_("The magnifier could not start."),
+				) from error
+			self._needsUninitialize = False
 		try:
 			nvdaCompat.magnification.MagInitialize()
 		except OSError as error:
@@ -127,15 +159,16 @@ class MagApi:
 				# Translators: The magnifier could not start because another magnifier may be running.
 				_("Cannot start the magnifier. Another magnifier application may already be running."),
 			) from error
+		self._needsUninitialize = True
+		self._needsCleanup = True
+		self._inputTransformActive = False
 		self._displayWidth, self._displayHeight = self._readDisplaySize()
 		self._initialized = True
 		self._lastTransform = None
 		self._lastFilter = None
-		# Keep the secure-desktop hook guard from __init__: without the hook we cannot
-		# know the secure desktop state, so input remapping must stay disabled.
-		self._inputTransformSupported = bool(nvdaCompat.hasUiAccess()) and (
-			getattr(nvdaCompat, "secureDesktop", object()) is not None
-		)
+		# Keep the secure-desktop hook guard from __init__: without a registered hook we
+		# cannot know the secure desktop state, so input remapping must stay disabled.
+		self._inputTransformSupported = bool(nvdaCompat.hasUiAccess()) and _secureDesktopHookReady()
 		log.info(
 			"Visual Tools: MagInitialize OK display=%sx%s uiaccess=%s",
 			self._displayWidth,
@@ -175,6 +208,18 @@ class MagApi:
 		self._lastFilter = filterName
 		return True
 
+	def _disableInputTransform(self):
+		if not self._inputTransformActive and not self._inputTransformSupported:
+			return True
+		neutral = RECT(0, 0, self._displayWidth, self._displayHeight)
+		try:
+			nvdaCompat.magSetInputTransform(False, byref(neutral), byref(neutral))
+		except OSError:
+			log.debugWarning("Visual Tools: could not disable input transform", exc_info=True)
+			return False
+		self._inputTransformActive = False
+		return True
+
 	def setTransform(self, zoomPercent, left, top, width, height):
 		if not self._initialized:
 			return
@@ -186,13 +231,35 @@ class MagApi:
 			"Visual Tools: transform ratio=%s source=(%s,%s) size=%sx%s",
 			*parameters,
 		)
+		previousParameters = self._lastTransform
 		nvdaCompat.magSetFullscreenTransform(ratio, int(left), int(top))
 		if self._inputTransformSupported:
 			source = RECT(int(left), int(top), int(left + width), int(top + height))
 			destination = RECT(0, 0, self._displayWidth, self._displayHeight)
 			try:
 				nvdaCompat.magSetInputTransform(True, byref(source), byref(destination))
+				self._inputTransformActive = True
 			except OSError as error:
+				if self._inputTransformActive:
+					# A previous mapping is still active. Never leave it pointing at an old
+					# source rectangle while the visual view moves; disable it or roll back.
+					if not self._disableInputTransform():
+						try:
+							if previousParameters is not None:
+								nvdaCompat.magSetFullscreenTransform(
+									previousParameters[0],
+									previousParameters[1],
+									previousParameters[2],
+								)
+							else:
+								nvdaCompat.magSetFullscreenTransform(1.0, 0, 0)
+						except OSError:
+							log.debugWarning(
+								"Visual Tools: could not roll back visual transform after input failure",
+								exc_info=True,
+							)
+						raise
+				self._inputTransformActive = False
 				if getattr(error, "winerror", None) == 5:
 					self._inputTransformSupported = False
 					log.debugWarning(
@@ -200,10 +267,6 @@ class MagApi:
 						"continuing without input transform.",
 					)
 				else:
-					# Degrade to running without input remapping rather than counting the
-					# failure toward the consecutive-error stop: the visual magnification
-					# still works, and a persistent input-transform fault should not tear
-					# down a working view. The transform is retried at the next start().
 					self._inputTransformSupported = False
 					log.warning(
 						"Visual Tools: MagSetInputTransform failed; continuing without input transform",
@@ -220,37 +283,44 @@ class MagApi:
 		be magnified or the input transform may still redirect input; callers must announce
 		and persist the failure so the user is not left with a silently stuck view.
 		"""
-		if not self._initialized:
+		if (
+			not self._initialized
+			and not self._needsCleanup
+			and not self._needsUninitialize
+			and not self._inputTransformActive
+		):
 			return True
 		failures = []
-		try:
-			if self._inputTransformSupported:
-				neutral = RECT(0, 0, self._displayWidth, self._displayHeight)
-				nvdaCompat.magSetInputTransform(False, byref(neutral), byref(neutral))
-		except OSError:
-			failures.append("input_transform")
-			log.debugWarning("Visual Tools: could not reset input transform", exc_info=True)
-		try:
-			nvdaCompat.magSetFullscreenTransform(1.0, 0, 0)
-		except OSError:
-			failures.append("transform")
-			log.debugWarning("Visual Tools: could not reset the magnification transform", exc_info=True)
-		try:
-			nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect("normal"))
-		except OSError:
-			failures.append("color_effect")
-			log.debugWarning("Visual Tools: could not reset the fullscreen color effect", exc_info=True)
-		try:
-			nvdaCompat.magnification.MagUninitialize()
-		except OSError:
-			failures.append("uninitialize")
-			log.debugWarning("Visual Tools: could not uninitialize the magnification API", exc_info=True)
+		if self._inputTransformSupported or self._inputTransformActive:
+			if not self._disableInputTransform():
+				failures.append("input_transform")
+		apiReady = self._initialized or self._needsUninitialize
+		if apiReady:
+			try:
+				nvdaCompat.magSetFullscreenTransform(1.0, 0, 0)
+			except OSError:
+				failures.append("transform")
+				log.debugWarning("Visual Tools: could not reset the magnification transform", exc_info=True)
+			try:
+				nvdaCompat.magnification.MagSetFullscreenColorEffect(self._colorEffect("normal"))
+			except OSError:
+				failures.append("color_effect")
+				log.debugWarning("Visual Tools: could not reset the fullscreen color effect", exc_info=True)
+			try:
+				nvdaCompat.magnification.MagUninitialize()
+				self._needsUninitialize = False
+			except OSError:
+				self._needsUninitialize = True
+				failures.append("uninitialize")
+				log.debugWarning("Visual Tools: could not uninitialize the magnification API", exc_info=True)
 		self._initialized = False
 		self._lastTransform = None
 		self._lastFilter = None
 		if failures:
+			self._needsCleanup = True
 			log.error("Visual Tools: magnifier reset incomplete: %s", ", ".join(failures))
 			return False
+		self._needsCleanup = False
 		return True
 
 	def releasePreservedInitialization(self):
@@ -261,12 +331,27 @@ class MagApi:
 		leaving our initialization unbalanced prevents the next MagInitialize from working.
 		Call this only after Screen Curtain has been disabled.
 		"""
-		if not self._initialized:
-			return
-		self._initialized = False
-		self._lastTransform = None
-		self._lastFilter = None
+		if not self._initialized and not self._needsUninitialize:
+			if (self._inputTransformSupported or self._inputTransformActive) and not self._disableInputTransform():
+				return False
+			self._inputTransformActive = False
+			self._needsCleanup = False
+			self._lastTransform = None
+			self._lastFilter = None
+			return True
+		if (self._inputTransformSupported or self._inputTransformActive) and not self._disableInputTransform():
+			return False
 		try:
 			nvdaCompat.magnification.MagUninitialize()
 		except Exception:
 			log.debugWarning("Visual Tools: MagUninitialize failed during preserved release", exc_info=True)
+			self._initialized = False
+			self._needsUninitialize = True
+			return False
+		self._initialized = False
+		self._needsUninitialize = False
+		self._needsCleanup = False
+		self._inputTransformActive = False
+		self._lastTransform = None
+		self._lastFilter = None
+		return True

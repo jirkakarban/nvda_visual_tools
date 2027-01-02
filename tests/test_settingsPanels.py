@@ -611,6 +611,7 @@ class FakeCoordinator:
 
 	def setHighlighterEnabled(self, enabled, providerControl):
 		self.calls.append(("setHighlighterEnabled", bool(enabled), providerControl))
+		return True
 
 	def restoreBuiltInFeatures(self):
 		self.calls.append(("restoreBuiltInFeatures",))
@@ -889,6 +890,16 @@ class HighlighterPanelTests(SettingsPanelsTestCase):
 		self.assertTrue(section.onSave())
 		self.assertIn(("setHighlighterEnabled", False, self.providerControl), self.coordinator.calls)
 		# The checkbox reflects the real provider state even after a failed toggle.
+		self.assertTrue(section.enabledCheck.value)
+
+	def test_on_save_returns_false_when_coordinator_rejects_enable_toggle(self):
+		instance = FakeProviderInstance()
+		self.providerControl.instance = instance
+		section = self._makeSection()
+		section.enabledCheck.SetValue(False)
+		self.coordinator.setHighlighterEnabled = lambda enabled, providerControl: False
+		self.assertFalse(section.onSave())
+		# The provider was not actually terminated, so the checkbox reflects that.
 		self.assertTrue(section.enabledCheck.value)
 
 	def test_enable_toggle_confirms_before_suppressing_active_builtin(self):
@@ -1256,6 +1267,25 @@ class VisualToolsPanelTests(SettingsPanelsTestCase):
 		# The failure is announced but does not abort applying the live magnifier.
 		self.assertEqual(self.magnifier.applyCalls, 1)
 		self.assertEqual(conf.saveCalls, 1)
+
+	def test_restore_syncs_highlighter_checkbox_before_ok_apply(self):
+		panel = self._makePanel()
+		providerControl = FakeProviderControl(FakeProviderInstance())
+		panel.highlighterSection._providerControl = providerControl
+		panel.highlighterSection.enabledCheck.SetValue(True)
+		panel.highlighterSection._enabledInitially = True
+		panel._onRestore(None)
+		self.assertIn(("restoreBuiltInFeatures",), self.coordinator.calls)
+		self.assertFalse(panel.highlighterSection.enabledCheck.value)
+		self.assertFalse(panel.highlighterSection._enabledInitially)
+		# Restore stopped the provider; a following OK must not re-enable it.
+		providerControl.instance = None
+		panel.onSave()
+		self.assertNotIn(
+			("setHighlighterEnabled", True, providerControl),
+			self.coordinator.calls,
+		)
+		self.assertFalse(panel.highlighterSection.enabledCheck.value)
 
 	def test_on_discard_restores_the_enabled_state_from_dialog_open(self):
 		panel = self._makePanel()

@@ -5,7 +5,14 @@ import re
 import time
 from dataclasses import dataclass
 
-from .model import ReaderBlock, SourceChunk, SourceSnapshot, WordSpan, normalizeReaderText
+from .model import (
+	ReaderBlock,
+	SourceChunk,
+	SourceSnapshot,
+	WordSpan,
+	normalizeReaderText,
+	normalizedReaderOffset,
+)
 
 ES_PASSWORD = 0x20
 DEFAULT_MAX_CHUNK_CHARACTERS = 1200
@@ -165,7 +172,135 @@ def isValidReviewSource(reviewObj, focusObj, foregroundObj=None):
 	return False
 
 
-def _hasUsableText(info, textInfos):
+def _capTextRange(info, maxCharacters):
+	"""Return (boundedCopy, tooLong, lengthKnown) using public TextInfo endpoints.
+
+	The endpoint operation must be invoked on the expanded range (moveToCodepointOffset
+	is relative to the range start and rejects offsets beyond its length). On backends
+	without codepoint mapping the original range is returned for compatibility.
+	"""
+	if info is None:
+		return None, False, False
+	try:
+		limit = max(1, int(maxCharacters))
+	except Exception:
+		limit = 1
+	try:
+		end = info.copy()
+		end.collapse(end=True)
+		limitPoint = info.moveToCodepointOffset(limit)
+		limitPoint.collapse()
+		comparison = end.compareEndPoints(limitPoint, "startToStart")
+		if comparison is None:
+			return info.copy(), False, False
+		if comparison > 0:
+			start = info.copy()
+			start.collapse()
+			bounded = start.copy()
+			bounded.setEndPoint(limitPoint, "endToEnd")
+			return bounded, True, True
+		return info.copy(), False, True
+	except ValueError:
+		# Offset beyond the range length: the range is no longer than the cap.
+		try:
+			return info.copy(), False, True
+		except Exception:
+			return None, False, False
+	except Exception:
+		try:
+			return info.copy(), False, False
+		except Exception:
+			return None, False, False
+
+
+def _objectChainProtected(obj, controlTypes=None):
+	if obj is None:
+		return False
+	for candidate in _chain(obj):
+		if isProtectedObject(candidate, controlTypes):
+			return True
+	return False
+
+
+def _fieldLooksProtected(field, controlTypes=None):
+	if field is None:
+		return False
+	try:
+		getter = getattr(field, "get", None)
+		if not callable(getter):
+			return False
+		for key in ("isPassword", "isProtected"):
+			try:
+				if bool(getter(key, False)):
+					return True
+			except Exception:
+				return True
+		role = getter("role", None)
+		if _roleName(role) == "PASSWORDEDIT":
+			return True
+		states = getter("states", None) or ()
+		stateEnum = getattr(controlTypes, "State", None) if controlTypes is not None else None
+		protectedState = getattr(stateEnum, "PROTECTED", None)
+		for state in states:
+			if protectedState is not None and state == protectedState:
+				return True
+			if str(getattr(state, "name", state)).upper() == "PROTECTED":
+				return True
+		control = getter("control", None)
+		if control is not None and _objectChainProtected(control, controlTypes):
+			return True
+		try:
+			style = int(getter("windowStyle", 0) or 0)
+		except Exception:
+			return True
+		if (style & ES_PASSWORD) and "EDIT" in _roleName(role):
+			return True
+		return False
+	except Exception:
+		return True
+
+
+def _rangeLooksProtected(info, controlTypes=None):
+	"""Fail-closed protected-field check before reading a candidate range's text."""
+	if info is None:
+		return False
+	for attr in ("obj", "NVDAObjectAtStart", "focusableNVDAObjectAtStart"):
+		try:
+			candidate = getattr(info, attr, None)
+		except Exception:
+			return True
+		if _objectChainProtected(candidate, controlTypes):
+			return True
+	getter = getattr(info, "getTextWithFields", None)
+	if not callable(getter):
+		return False
+	try:
+		try:
+			sequence = getter()
+		except TypeError:
+			sequence = getter({})
+	except NotImplementedError:
+		return False
+	except Exception:
+		return True
+	if sequence is None or isinstance(sequence, str):
+		return False
+	try:
+		for itemCount, item in enumerate(sequence):
+			if itemCount > 10000:
+				return True
+			if isinstance(item, str):
+				continue
+			command = getattr(item, "command", None)
+			if command in ("controlStart", "formatChange"):
+				if _fieldLooksProtected(getattr(item, "field", None), controlTypes):
+					return True
+	except Exception:
+		return True
+	return False
+
+
+def _hasUsableText(info, textInfos, maxCharacters=DEFAULT_MAX_CHUNK_CHARACTERS, controlTypes=None):
 	for unitName in ("UNIT_LINE", "UNIT_PARAGRAPH", "UNIT_READINGCHUNK", "UNIT_WORD"):
 		unit = getattr(textInfos, unitName, None)
 		if unit is None:
@@ -173,8 +308,15 @@ def _hasUsableText(info, textInfos):
 		try:
 			probe = info.copy()
 			probe.expand(unit)
-			if hasReadableText(probe.text):
+			bounded, _tooLong, _known = _capTextRange(probe, maxCharacters)
+			if bounded is None:
+				continue
+			if _rangeLooksProtected(bounded, controlTypes):
+				raise SourceError("protected")
+			if hasReadableText(bounded.text):
 				return True
+		except SourceError:
+			raise
 		except Exception:
 			continue
 	return False
@@ -213,7 +355,14 @@ def resolve_start_position(api=None, textInfos=None, controlTypes=None):
 			selectionObj = getattr(selection, "obj", focus)
 		except Exception:
 			selectionObj = focus
-		if isProtectedObject(selectionObj, controlTypes):
+		boundedSelection, _tooLong, _known = _capTextRange(
+			selection,
+			DEFAULT_MAX_CHUNK_CHARACTERS,
+		)
+		if isProtectedObject(selectionObj, controlTypes) or _rangeLooksProtected(
+			boundedSelection,
+			controlTypes,
+		):
 			raise SourceError("protected")
 		try:
 			if not bool(getattr(selection, "isCollapsed", True)):
@@ -242,7 +391,7 @@ def resolve_start_position(api=None, textInfos=None, controlTypes=None):
 			caretObj = focus
 		if isProtectedObject(caretObj, controlTypes):
 			raise SourceError("protected")
-		if _hasUsableText(caret, textInfos):
+		if _hasUsableText(caret, textInfos, controlTypes=controlTypes):
 			startInfo = caret.copy()
 			startInfo.collapse()
 			return ResolvedStart(startInfo=startInfo, kind="caret", object=caretObj)
@@ -262,7 +411,11 @@ def resolve_start_position(api=None, textInfos=None, controlTypes=None):
 			foregroundObj = api.getForegroundObject()
 		except Exception:
 			foregroundObj = None
-		if isValidReviewSource(reviewObj, focus, foregroundObj) and _hasUsableText(review, textInfos):
+		if isValidReviewSource(reviewObj, focus, foregroundObj) and _hasUsableText(
+			review,
+			textInfos,
+			controlTypes=controlTypes,
+		):
 			startInfo = review.copy()
 			startInfo.collapse()
 			return ResolvedStart(startInfo=startInfo, kind="review", object=reviewObj)
@@ -501,16 +654,23 @@ def _canonicalBlocksForChunk(text, base, raw):
 
 
 def extractStructureBlocks(chunks):
-	"""Build canonical whitelisted reader blocks over normalized chunk text."""
+	"""Build canonical whitelisted reader blocks over globally normalized text."""
+	chunks = tuple(chunks)
+	combined = "".join(getattr(chunk, "text", "") or "" for chunk in chunks)
+	normalizedAll = normalizeReaderText(combined)
 	blocks = []
-	base = 0
+	rawPosition = 0
 	for chunk in chunks:
 		original = getattr(chunk, "text", "") or ""
-		normalized = normalizeReaderText(original)
+		rawStart = rawPosition
+		rawEnd = rawStart + len(original)
+		rawPosition = rawEnd
+		start = normalizedReaderOffset(combined, rawStart)
+		end = normalizedReaderOffset(combined, rawEnd)
+		normalized = normalizedAll[start:end]
 		if normalized:
 			raw = _fieldCommandsForChunk(chunk, normalized)
-			blocks.extend(_canonicalBlocksForChunk(normalized, base, raw))
-		base += len(normalized)
+			blocks.extend(_canonicalBlocksForChunk(normalized, start, raw))
 	return tuple(blocks)
 
 
@@ -526,12 +686,16 @@ class ReadingSource:
 		kind="caret",
 		object=None,
 		generation=0,
+		controlTypes=None,
 	):
 		if startInfo is None:
 			raise SourceError("unavailable")
 		if textInfos is None:
-			_, textInfos, _ = _loadDefaults()
+			_, textInfos, defaultControlTypes = _loadDefaults()
+			if controlTypes is None:
+				controlTypes = defaultControlTypes
 		self._textInfos = textInfos
+		self._controlTypes = controlTypes
 		self._maxChunkCharacters = max(1, int(maxChunkCharacters))
 		self._startInfo = startInfo.copy()
 		self._startInfo.collapse()
@@ -626,7 +790,22 @@ class ReadingSource:
 						continue
 					rangeInfo = startPoint.copy()
 					rangeInfo.setEndPoint(endPoint, "endToEnd")
-					text = rangeInfo.text
+					bounded = rangeInfo
+					tooLong = False
+					if hasattr(rangeInfo, "moveToCodepointOffset"):
+						bounded, tooLong, _known = _capTextRange(
+							rangeInfo,
+							self._maxChunkCharacters,
+						)
+						if bounded is None:
+							continue
+					if tooLong:
+						if unitName == "UNIT_WORD":
+							raise SourceError("chunk_too_large")
+						continue
+					if _rangeLooksProtected(bounded, self._controlTypes):
+						raise SourceError("protected")
+					text = bounded.text
 					if not text:
 						continue
 					if not hasReadableText(text):
@@ -849,6 +1028,7 @@ class ReadingSource:
 			kind=self._kind,
 			object=snapshot.object if snapshot.object is not None else self.object,
 			generation=self._generation + 1,
+			controlTypes=self._controlTypes,
 		)
 
 	def source_from_range(self, rangeInfo, generation=None):
@@ -868,6 +1048,7 @@ class ReadingSource:
 			kind=self._kind,
 			object=self.object,
 			generation=self._generation + 1 if generation is None else int(generation),
+			controlTypes=self._controlTypes,
 		)
 
 	def source_after_range(self, rangeInfo, generation=None):
@@ -887,6 +1068,7 @@ class ReadingSource:
 			kind=self._kind,
 			object=self.object,
 			generation=self._generation + 1 if generation is None else int(generation),
+			controlTypes=self._controlTypes,
 		)
 
 	def resume_after_chunk(self, chunk):

@@ -402,6 +402,24 @@ def makeSnapshot():
 	)
 
 
+def makeTextSnapshot(text, chunks=None):
+	if chunks is None:
+		chunks = (makeChunk(text),)
+	else:
+		chunks = tuple(chunks)
+	return model.SourceSnapshot(
+		chunks=chunks,
+		generation=0,
+		truncated=False,
+		startInfo=SimpleNamespace(),
+		endpointInfo=SimpleNamespace(),
+		object=SimpleNamespace(windowHandle=777),
+		totalCharacters=sum(len(chunk.text) for chunk in chunks),
+		blocks=(),
+		structured=True,
+	)
+
+
 class FakeController:
 	def __init__(self):
 		self.announcements = []
@@ -484,6 +502,39 @@ class ReaderPresenterTests(unittest.TestCase):
 		self.assertEqual(self.presenter.mode, model.ReaderMode.MANUAL)
 		self.assertEqual(window.insertionPoint(), 7)
 		self.assertFalse(window.buttons["playPause"].IsEnabled())
+
+	def test_non_bmp_offsets_use_utf16_at_the_native_control_boundary(self):
+		self.snapshot = makeTextSnapshot("😀 x y")
+		self._prepare()
+		self.assertTrue(self.presenter.stage(model.ReaderMode.AUTOMATIC, offset=0))
+		self.assertTrue(self.presenter.commit(focus=True))
+		window = self.presenter.window
+		chunk = self.snapshot.chunks[0]
+		# Word 1 is "x": Python codepoint offset 2..3, UTF-16 code units 3..4.
+		self.assertTrue(self.presenter.show_position(chunk, 1))
+		self.assertEqual(window.textCtrl.styles[-1][0:2], (3, 4))
+		# Manual caret positions round-trip through native UTF-16 positions.
+		self.assertTrue(self.presenter.stage(model.ReaderMode.MANUAL, offset=2))
+		self.assertEqual(window.textCtrl.insertion, 3)
+		self.assertEqual(window.insertionPoint(), 2)
+		window.textCtrl.SetInsertionPoint(4)  # after "x" in UTF-16
+		self.assertEqual(window.insertionPoint(), 3)
+		window.showPosition(4)
+		self.assertEqual(window.textCtrl.scrollCalls[-1], 5)
+
+	def test_crlf_split_across_chunks_is_normalized_once(self):
+		snapshot = makeTextSnapshot(
+			"",
+			chunks=(makeChunk("a\r"), makeChunk("\nb")),
+		)
+		document = model.ReaderDocument(snapshot)
+		self.assertEqual(document.text, "a\nb")
+		self.assertEqual(document.wordRange(snapshot.chunks[0], 0), (0, 1))
+		self.assertEqual(document.wordRange(snapshot.chunks[1], 0), (2, 3))
+		self.snapshot = snapshot
+		self._prepare()
+		self.assertTrue(self.presenter.open(model.ReaderMode.MANUAL, offset=0, focus=True))
+		self.assertEqual(self.presenter.window.textCtrl.GetValue(), "a\nb")
 
 	def test_prepare_creates_hidden_accessible_reader_with_labelled_controls(self):
 		self._prepare()

@@ -376,6 +376,9 @@ class VisualToolsSettingsPanel(SettingsPanel):
 			ui.message(_("The magnifier settings could not be applied."))
 		self._enabledInitially = False
 		self.enabledCheck.SetValue(False)
+		highlighter = getattr(self, "highlighterSection", None)
+		if highlighter is not None:
+			highlighter.syncAfterRestore()
 		self._refreshDiagnostics()
 
 	def _conflictStatusLabel(self):
@@ -780,16 +783,23 @@ class HighlighterSettingsSection:
 		if self._rules:
 			self.ruleList.SetSelection(0)
 
+	def syncAfterRestore(self):
+		self.enabledCheck.SetValue(False)
+		self._enabledInitially = False
+		self._builtInSuppressionConfirmed = False
+
 	def _applyEnabledState(self, enabled):
 		if not self._coordinator:
-			return
+			return True
+		ok = False
 		try:
-			self._coordinator.setHighlighterEnabled(enabled, self._providerControl)
+			ok = bool(self._coordinator.setHighlighterEnabled(enabled, self._providerControl))
 		except Exception:
 			log.error("Visual Tools: could not apply highlighter enable state", exc_info=True)
 			ui.message(_("The highlighter settings could not be applied."))
 		# Reflect the real provider state even when start/terminate failed.
 		self.enabledCheck.SetValue(bool(self._providerControl.getProviderInstance()))
+		return ok
 
 	def _onAddRule(self, event):
 		if self._rulesLoadFailed:
@@ -886,7 +896,8 @@ class HighlighterSettingsSection:
 			if self._coordinator:
 				requestedEnabled = self.enabledCheck.GetValue()
 				if requestedEnabled != (self._providerControl.getProviderInstance() is not None):
-					self._applyEnabledState(requestedEnabled)
+					if not self._applyEnabledState(requestedEnabled):
+						return False
 			instance = self._providerControl.getProviderInstance()
 			if instance is not None and hasattr(instance, "refreshSettings"):
 				try:

@@ -28,6 +28,7 @@ speechCommands = None
 speechExtensions = None
 synthDriverHandler = None
 _screenCurtainUnavailableWarned = False
+_secureDesktopHookRegistered = False
 
 try:
 	from winBindings import magnification  # noqa: PLC0415
@@ -225,6 +226,15 @@ def gdiPlusTerminate():
 	if not gdiPlusAvailable():
 		return
 	return winGDI.gdiPlusTerminate()
+
+
+def setSecureDesktopHookRegistered(registered):
+	global _secureDesktopHookRegistered
+	_secureDesktopHookRegistered = bool(registered)
+
+
+def secureDesktopHookReady():
+	return _secureDesktopHookRegistered and secureDesktop is not None
 
 
 def screenCurtainEnabled():

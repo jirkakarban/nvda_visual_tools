@@ -96,10 +96,10 @@ def parseRule(raw, validRoleNames):
 		return None, "not a rule section"
 	role = _text(raw.get("role")).upper()
 	if role and validRoleNames and role not in validRoleNames:
-		return None, "unknown role %r" % role
+		return None, "unknown role"
 	context = _text(raw.get("context")).lower()
 	if context and context not in CONTEXTS:
-		return None, "unknown context %r" % context
+		return None, "unknown context"
 	return (
 		Rule(
 			priority=_toInt(raw.get("priority"), 50, 0, 10000),
@@ -126,14 +126,14 @@ def parseRules(rawRules, validRoleNames=frozenset(), maxRules=MAX_RULES):
 		entries = [(key, rawRules[key]) for key in rawRules.keys()]
 	else:
 		return rules, ["rules is not a section"]
-	for name, raw in entries:
+	for index, (_name, raw) in enumerate(entries, 1):
 		try:
 			rule, error = parseRule(raw, validRoleNames)
-		except Exception as parseError:
-			errors.append("%s: %s" % (name, parseError))
+		except Exception:
+			errors.append("rule %d: parsing failed" % index)
 			continue
 		if error:
-			errors.append("%s: %s" % (name, error))
+			errors.append("rule %d: %s" % (index, error))
 			continue
 		if rule is not None and rule.enabled:
 			rules.append(rule)

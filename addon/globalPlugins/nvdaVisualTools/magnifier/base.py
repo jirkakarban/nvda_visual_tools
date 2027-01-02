@@ -36,9 +36,10 @@ CONFLICT_RESCAN_SECONDS = 5.0
 
 
 class MagnifierController:
-	def __init__(self, settings=None, onUnexpectedStop=None):
+	def __init__(self, settings=None, onUnexpectedStop=None, onCurtainCleared=None):
 		self.settings = settings or MagnifierSettings()
 		self._onUnexpectedStop = onUnexpectedStop
+		self._onCurtainCleared = onCurtainCleared
 		self._api = MagApi()
 		self._tracker = FocusManager(self.settings)
 		# Scroll-drift detection needs to know which screen area is currently magnified.
@@ -226,6 +227,15 @@ class MagnifierController:
 		except Exception:
 			log.debugWarning("Visual Tools: unexpected-stop notification failed", exc_info=True)
 
+	def _notifyCurtainCleared(self):
+		callback = self._onCurtainCleared
+		if callback is None:
+			return
+		try:
+			callback()
+		except Exception:
+			log.debugWarning("Visual Tools: curtain-cleared notification failed", exc_info=True)
+
 	def _setOverviewZoom(self, zoom):
 		self._overviewZoom = None if zoom >= self.settings.zoomLevel else zoom
 		if self._active:
@@ -255,7 +265,11 @@ class MagnifierController:
 			)
 		if self._curtainStopped:
 			# Screen Curtain disabled and tore down the shared magnification session.
-			self._api.releasePreservedInitialization()
+			if self._api.releasePreservedInitialization() is False:
+				raise MagnifierStartError(
+					# Translators: The magnifier could not start.
+					_("The magnifier could not start."),
+				)
 		self._cancelCurtainCheck()
 		self._curtainStopped = False
 		self._api.initialize()
@@ -432,14 +446,28 @@ class MagnifierController:
 			return
 		# Screen Curtain's disable path called MagUninitialize on the shared session.
 		# Release our outstanding initialization before starting a fresh session.
-		self._api.releasePreservedInitialization()
+		if self._api.releasePreservedInitialization() is False:
+			self._scheduleCurtainCheck()
+			return
 		self._curtainStopped = False
+		self._notifyCurtainCleared()
 		if self._shutdown or not self.settings.enabled:
 			return
 		try:
 			self.start()
-		except Exception:
+		except Exception as error:
 			log.debugWarning("Visual Tools: could not restore the magnifier after the curtain", exc_info=True)
+			# Translators: The magnifier could not start.
+			message = getattr(error, "message", None) or _("The magnifier could not start.")
+			try:
+				self.settings.lastError = message
+				save = getattr(self.settings, "save", None)
+				if save is not None:
+					save()
+			except Exception:
+				log.debugWarning("Visual Tools: could not persist curtain restart failure", exc_info=True)
+			self._notifyUnexpectedStop()
+			self._announce(message)
 
 	def _schedule(self):
 		if not self._active or self._paused:

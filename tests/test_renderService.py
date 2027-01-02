@@ -10,6 +10,8 @@ import time
 import types
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -279,6 +281,131 @@ class RenderServiceTests(unittest.TestCase):
 		late = service.acquireLease("reading", Window)
 		self.assertTrue(late.isReleased)
 		self.assertEqual(late.errorType, "service_shutdown")
+
+	def test_update_tasks_are_coalesced_while_renderer_is_busy(self):
+		service, _listener = self._service()
+		records = _records()
+		entered = threading.Event()
+		proceed = threading.Event()
+		items = []
+		done = threading.Event()
+
+		class BlockingWindow:
+			def __init__(self):
+				self.handle = 4242
+				records["created"].set()
+
+			def update(self, snapshot):
+				items.append(snapshot)
+				if len(items) == 1:
+					entered.set()
+					proceed.wait(2.0)
+				if snapshot == "three":
+					done.set()
+
+			def show(self):
+				pass
+
+			def hide(self):
+				pass
+
+			def destroy(self):
+				records["destroyed"].set()
+
+		try:
+			lease = service.acquireLease("reading", BlockingWindow)
+			self.assertTrue(lease.update("one"))
+			self.assertTrue(entered.wait(2.0))
+			self.assertTrue(lease.update("two"))
+			self.assertTrue(lease.update("three"))
+			proceed.set()
+			self.assertTrue(done.wait(2.0))
+			self.assertNotIn("two", items)
+			self.assertEqual(items[-1], "three")
+			self.assertEqual(lease.snapshot, "three")
+			lease.release()
+			self.assertTrue(lease.waitReleased(2.0))
+			self.assertEqual(lease.snapshot, ())
+		finally:
+			proceed.set()
+
+	def test_thread_start_failure_marks_and_releases_lease(self):
+		class FailingThread:
+			def __init__(self, *args, **kwargs):
+				pass
+
+			def start(self):
+				raise RuntimeError("synthetic thread start failure")
+
+			def is_alive(self):
+				return False
+
+		with mock.patch.object(module.threading, "Thread", FailingThread):
+			service = module.RenderService(dispatch_to_main=lambda callback: callback())
+			listener = FakeListener()
+			service.setListener(listener)
+			lease = service.acquireLease("reading", object)
+			self.assertEqual(lease.errorType, "thread_start_failed")
+			self.assertTrue(lease.isReleased)
+			self.assertFalse(service.hasOutstandingLeases)
+			self.assertIn(lease, listener.acquired)
+			self.assertIn(lease, listener.released)
+			service.shutdown()
+			self.assertTrue(service.waitForShutdown(2.0))
+
+	def test_message_loop_error_marks_lease_and_notifies_listener(self):
+		callbacks = []
+		fakeCompat = SimpleNamespace(
+			gdiPlusAvailable=lambda: True,
+			gdiPlusTokenActive=lambda: True,
+			gdiPlusInitialize=lambda: None,
+		)
+		fakeWinUser = SimpleNamespace(
+			peekMessage=lambda *args: 0,
+			getMessage=lambda *args: -1,
+			translateMessage=lambda *args: 0,
+			dispatchMessage=lambda *args: 0,
+		)
+		with mock.patch.object(
+			module,
+			"_loadCompatAndWinApi",
+			return_value=(fakeCompat, fakeWinUser),
+		), mock.patch.object(
+			module,
+			"_waitForRenderInput",
+			return_value=module._WAIT_OBJECT_0,
+		):
+			service = module.RenderService(dispatch_to_main=callbacks.append)
+			self.addCleanup(lambda: service.waitForShutdown(2.0))
+			self.addCleanup(service.shutdown)
+			listener = FakeListener()
+			service.setListener(listener)
+			lease = service.acquireLease("reading", object)
+			self.assertTrue(service._done.wait(2.0))
+			self.assertEqual(service.threadErrorType, "render_thread_failed")
+			self.assertEqual(lease.errorType, "render_thread_failed")
+			self.assertTrue(lease.isReleased)
+			for callback in callbacks:
+				callback()
+			self.assertIn(lease, listener.released)
+
+	def test_wake_post_failure_still_drains_tasks_on_timeout(self):
+		realUser32 = ctypes.WinDLL("user32", use_last_error=True)
+		msgWait = realUser32.MsgWaitForMultipleObjects
+		fakeUser32 = SimpleNamespace(
+			PostThreadMessageW=lambda *args: 0,
+			MsgWaitForMultipleObjects=msgWait,
+		)
+		with mock.patch.object(module.ctypes, "windll", SimpleNamespace(user32=fakeUser32)):
+			service, _listener = self._service()
+			records = _records()
+			Window = _makeWindowClass(records)
+			lease = service.acquireLease("reading", Window)
+			self.assertTrue(lease.update(("eventual",)))
+			self.assertTrue(records["updated"].wait(2.0))
+			self.assertFalse(service._postWake(service._threadId))
+			self.assertTrue(lease.release())
+			self.assertTrue(lease.waitReleased(2.0))
 
 	def test_window_dpi_notification_is_dispatched_to_listener(self):
 		service, listener = self._service()
